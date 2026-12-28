@@ -2,63 +2,12 @@
 package desktop
 
 import (
-	"strings"
 	"testing"
 
+	backend "ally-dev/internal/app"
 	"ally-dev/locales"
-	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
-
-func TestWorkspacePromptPillsFitTheirAvailableRow(t *testing.T) {
-	const full = "ally 底部 Git 统计变更触发时机和工作区切换后自动刷新的验证"
-	items := []string{"你好", "更新仓库", full}
-	a := &desktop{prefs: defaultPrefs()}
-	theme := a.theme()
-	lastSent := ""
-	tt := ui.NewTester(func() {
-		ui.Current().SetTheme(theme)
-		workspacePromptRow(items, func(text string) { lastSent = text })
-	}, 700, 160)
-	t.Cleanup(tt.Close)
-	button := func(text string) ui.Rect {
-		t.Helper()
-		el, ok := tt.AccessByRole(ui.RoleButton, locales.Text("发送消息")+" · "+text)
-		if !ok {
-			t.Fatalf("missing suggestion for %q", text)
-		}
-		return el.Bounds
-	}
-
-	want := ui.ShapeText(full, s.Of(s.Font(theme.Font), s.FontSize(fsSmall)), 0).Width
-	wide := button(full)
-	painted, hasFull := tt.Find(full)
-	if !hasFull || painted.W+0.5 < want || wide.Y != button(items[0]).Y {
-		t.Errorf("roomy suggestion truncated or wrapped early: text bounds=%v natural width=%v button=%v", painted, want, wide)
-	}
-
-	tt.Resize(260, 160)
-	narrow := button(full)
-	if narrow.W >= wide.W || narrow.X < 0 || narrow.X+narrow.W > 260.5 {
-		t.Errorf("long suggestion must fit the narrowed row: wide=%v narrow=%v", wide, narrow)
-	}
-	if err := tt.Click(locales.Text("发送消息") + " · " + full); err != nil || lastSent != full {
-		t.Errorf("narrow suggestion must still send the full original: got %q (%v)", lastSent, err)
-	}
-}
-
-func TestDistinctWorkspacePromptsCanShareALongPrefix(t *testing.T) {
-	prefix := strings.Repeat("工作区", 8)
-	items := []string{prefix + "一", prefix + "二", prefix + "三"}
-	tt := ui.NewTester(func() { workspacePromptRow(items, nil) }, 260, 160)
-	t.Cleanup(tt.Close)
-	for _, text := range items {
-		el, ok := tt.AccessByRole(ui.RoleButton, locales.Text("发送消息")+" · "+text)
-		if !ok || el.Bounds.W <= 0 || el.Bounds.X < 0 || el.Bounds.X+el.Bounds.W > 260.5 {
-			t.Errorf("the cramped row lost a distinct suggestion: %q %v", text, el.Bounds)
-		}
-	}
-}
 
 func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	chat := &conversation{ID: "home-composer-size", Workspace: t.TempDir()}
@@ -73,8 +22,9 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 		}
 		return b
 	}
+	tt.Frame()
 	normal := input()
-	if normal.W >= 800 || normal.H >= 130 {
+	if normal.H >= 80 {
 		t.Errorf("the windowed homepage composer is still too large: %v", normal)
 	}
 
@@ -86,8 +36,8 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	a.windowExpanded.Set(true)
 	tt.Frame()
 	wide := input()
-	if wide.W < 820 || wide.H < 130 || wide.W <= normal.W || wide.H <= normal.H {
-		t.Errorf("the expanded window did not get the roomy composer: normal=%v expanded=%v", normal, wide)
+	if !nearWidth(wide.W, normal.W) || wide.H > 100 || wide.H <= normal.H {
+		t.Errorf("the expanded window should change only the composer height: normal=%v expanded=%v", normal, wide)
 	}
 	if chat.Draft != "draft before maximizing" || !tt.Focused(label) {
 		t.Fatal("expanding the window lost the draft or input focus")
@@ -99,6 +49,7 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	}
 
 	tt.Resize(620, 620)
+	tt.Frame()
 	narrow := input()
 	if narrow.X < 0 || narrow.X+narrow.W > 620.5 || narrow.W >= wide.W {
 		t.Errorf("the homepage must fit smaller windows: wide=%v narrow=%v", wide, narrow)
@@ -109,5 +60,110 @@ func TestHomeComposerUsesMoreSpaceOnlyOnHomepage(t *testing.T) {
 	tt.Frame()
 	if transcript := input(); transcript.H >= wide.H {
 		t.Errorf("the transcript composer must not inherit the homepage height: %v", transcript)
+	}
+}
+
+// The home configuration controls remain usable after the first turn: mode
+// moves to the welcome header and model/reasoning share the compact footer.
+func TestHomeComposerConfigurationMovesToConversation(t *testing.T) {
+	conv := &conversation{ID: "home-config", Workspace: t.TempDir(), Model: "provider / model", Reasoning: "high"}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		ui.Current().DisableAnimations()
+		a.chatColumn(1100)
+	}, 1100, 720)
+	t.Cleanup(tt.Close)
+	find := func(label string) {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok || r.W <= 0 || r.H <= 0 {
+			t.Fatalf("missing control %q (%v)", label, r)
+		}
+	}
+	modeLabel, modelLabel, reasonLabel, inputLabel := locales.Text("对话模式"), "provider · model", locales.Text("思考强度"), locales.Text("消息输入框")
+	checkHome := func() {
+		t.Helper()
+		for _, label := range []string{inputLabel, modeLabel, modelLabel, reasonLabel, locales.Text("新建会话")} {
+			find(label)
+		}
+	}
+	tt.Frame()
+	tt.Frame()
+	checkHome()
+	find(locales.Text("欢迎页头像"))
+	if err := tt.Click(modeLabel); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click(locales.Text("聊天模式")); err != nil {
+		t.Fatal(err)
+	}
+	if conv.ToolMode != backend.ChatMode {
+		t.Fatalf("mode not applied: %q", conv.ToolMode)
+	}
+	if err := tt.Click(reasonLabel); err != nil {
+		t.Fatal(err)
+	}
+	if err := tt.Click("medium"); err != nil {
+		t.Fatal(err)
+	}
+	if conv.Reasoning != "medium" {
+		t.Fatalf("reasoning not applied: %q", conv.Reasoning)
+	}
+	if err := tt.Click(modelLabel); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText(locales.Text("搜索模型或供应商")) {
+		t.Fatal("home model menu did not open")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if err := tt.Click(inputLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("draft stays")
+	tt.Resize(320, 720)
+	tt.Frame()
+	tt.Frame()
+	checkHome()
+	if err := tt.Click(modeLabel); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText(locales.Text("聊天模式")) {
+		t.Fatal("mode menu did not open in the narrow composer")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if err := tt.Click(inputLabel); err != nil {
+		t.Fatal(err)
+	}
+	conv.Messages = []map[string]any{{"role": "user", "content": "first turn"}}
+	conv.publishChatRows()
+	tt.Resize(1100, 720)
+	tt.Frame()
+	tt.Frame()
+	for _, label := range []string{modeLabel, modelLabel, reasonLabel} {
+		find(label)
+	}
+	if conv.Draft != "draft stays" || !tt.Focused(inputLabel) || conv.ToolMode != backend.ChatMode || conv.Reasoning != "medium" {
+		t.Fatal("moving the controls changed the draft, focus, or conversation configuration")
+	}
+	mode, _ := tt.Find(modeLabel)
+	input, _ := tt.Find(inputLabel)
+	if mode.Y >= input.Y {
+		t.Fatal("conversation mode remained in the composer instead of the welcome header")
+	}
+	count := 0
+	for _, node := range tt.AccessAll() {
+		if node.Name == modeLabel {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("expected one mode trigger, got %d", count)
+	}
+	if err := tt.Click(modeLabel); err != nil {
+		t.Fatal(err)
+	}
+	if !tt.HasText(locales.Text("标准模式")) {
+		t.Fatal("the header mode menu did not open")
 	}
 }

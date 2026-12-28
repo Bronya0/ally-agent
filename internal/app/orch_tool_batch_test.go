@@ -158,17 +158,20 @@ func TestBatchRetainsExclusiveConflict(t *testing.T) {
 func TestBatchCancellationDoesNotStartTools(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	var count atomic.Int32
+	var published atomic.Int32
 	a := &App{}
 	a.executeToolBatch(ctx, ConfigState{}, []openai.ToolCall{newToolCall("command", `{}`)}, nil,
-		func(context.Context, int, openai.ToolCall) toolResult { count.Add(1); return toolResult{OK: true} },
-		func(_ int, _ openai.ToolCall, r toolResult, _ int64) {
-			if r.ErrorCode != "E_CANCELLED" {
-				t.Errorf("unexpected cancellation: %+v", r)
+		func(context.Context, int, openai.ToolCall) toolResult {
+			t.Error("cancelled batch started a tool")
+			return toolResult{}
+		}, func(i int, _ openai.ToolCall, r toolResult, _ int64) {
+			published.Add(1)
+			if i != 0 || r.OK || r.ErrorCode != "E_CANCELLED" {
+				t.Errorf("unexpected cancellation at %d: %+v", i, r)
 			}
 		})
-	if count.Load() != 0 {
-		t.Fatal("cancelled batch started a tool")
+	if got := published.Load(); got != 1 {
+		t.Fatalf("published %d cancellation results, want 1", got)
 	}
 }
 
@@ -218,7 +221,7 @@ func TestBatchPublishesValidatedEditBeforePeerFinishes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	cfg := ConfigState{Workspace: t.TempDir(), ToolConcurrency: 2, AutoValidationJSON: boolPtr(true)}
-	writeToolTestFile(t, cfg.Workspace, "a.json", `{"status":"old"}`)
+	writeTestFile(t, cfg.Workspace, "a.json", `{"status":"old"}`)
 	calls := []openai.ToolCall{
 		newToolCall("edit", `{"path":"a.json","changes":[{"oldText":"old","newText":"new"}]}`),
 		newToolCall("remote_run_command", `{}`),
@@ -407,4 +410,84 @@ func TestBatchUsesDeclaredMutationPaths(t *testing.T) {
 		t.Errorf("only the declared path must conflict: %v", conflicts)
 	}
 
+}
+
+// Exercise the actual main-run event publisher and real tool handlers rather
+// than injecting result events into the desktop. A gated command cannot finish
+// before its release file exists; both unrelated receipts must reach the
+// native sink while the batch is still blocked.
+func TestMainToolBatchPublishesResultsBeforeSlowPeer(t *testing.T) {
+	a := newIsolatedToolTestApp(t)
+	cfg := a.config
+	cfg.ToolConcurrency = 3
+	command := "echo ready > ready.txt; while [ ! -f release.txt ]; do sleep 0.02; done; echo slow-finished"
+	if commandShell(command, cfg.GitBashPath).name == "powershell" {
+		command = "echo ready > ready.txt; while (-not (Test-Path -LiteralPath 'release.txt')) { Start-Sleep -Milliseconds 20 }; echo slow-finished"
+	}
+	args, _ := json.Marshal(map[string]any{"command": command, "timeout": 8, "purpose": "Gate slow command"})
+	calls := []openai.ToolCall{
+		newToolCall("command", string(args)),
+		newToolCall("calculate", `{"expression":"6*7","purpose":"Fast success"}`),
+		newToolCall("calculate", `{"expression":"(","purpose":"Fast failure"}`),
+	}
+	for i, id := range []string{"slow", "fast", "failed"} {
+		calls[i].ID = id
+	}
+	type event struct {
+		name    string
+		payload map[string]any
+	}
+	events := make(chan event, 16)
+	a.events = nativeEventSink{send: func(name string, p any) {
+		switch name {
+		case "tool:execute", "tool:result", "tool:error":
+			events <- event{name, p.(map[string]any)}
+		}
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	done := make(chan []toolOutcome, 1)
+	go func() { done <- a.executeMainToolBatch(ctx, cfg, "run", "session", "batch", calls) }()
+	started := map[string]bool{}
+	completed := map[string]bool{}
+	for !completed["fast"] || !completed["failed"] || !started["slow"] {
+		select {
+		case e := <-events:
+			id := e.payload["toolCallId"].(string)
+			if e.payload["toolBatchId"] != "batch" {
+				t.Fatalf("wrong batch: %+v", e)
+			}
+			if e.name == "tool:execute" {
+				started[id] = true
+				continue
+			}
+			if id == "slow" {
+				t.Fatal("slow command finished before being released")
+			}
+			if !started[id] {
+				t.Fatalf("receipt before execution: %+v", e)
+			}
+			if (id == "fast" && e.name != "tool:result") || (id == "failed" && e.name != "tool:error") {
+				t.Fatalf("wrong receipt: %+v", e)
+			}
+			completed[id] = true
+		case <-done:
+			t.Fatal("batch returned before gated command released")
+		case <-ctx.Done():
+			t.Fatal("fast tool results were blocked by their slow peer")
+		}
+	}
+	// The two fast calls have already published even though the command
+	// still owns its worker slot and cannot exit.
+	if err := os.WriteFile(filepath.Join(cfg.Workspace, "release.txt"), []byte("go"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case outcomes := <-done:
+		if len(outcomes) != 3 || outcomes[0].callID != "slow" || !outcomes[0].result.OK || !outcomes[1].result.OK || outcomes[2].result.OK {
+			t.Fatalf("model-facing call order or outcomes changed: %+v", outcomes)
+		}
+	case <-ctx.Done():
+		t.Fatal("command did not finish after release")
+	}
 }

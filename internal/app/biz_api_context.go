@@ -33,7 +33,7 @@ func (a *App) apiSessionReadState(id string) apiSessionRead {
 	if history != nil {
 		revision = history.revision
 	}
-	_, compacting := a.compactingSessions[id]
+	_, compacting := a.compactingCancels[id]
 	_, changing := a.sessionMutations[id]
 	runID := a.activeRunForSession(id)
 	queued := len(a.runInputs[runID])

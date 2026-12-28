@@ -36,14 +36,12 @@ ally-native --headless --host 127.0.0.1 --port 49000 --data-dir .ally-mvp
     "model": "<支持工具调用的上游模型名称>",
     "contextWindow": 512000,
     "maxTokens": 131072,
-    "reasoningEffort": "auto",
-    "tokenParam": "auto",
-    "visionCapable": false
+    "reasoningEffort": "auto"
   }
 }
 ```
 
-本例显式填写 `contextWindow`（上下文总窗口）和 `maxTokens`（输出上限）；此处配置 512K 上下文（512000 Token）和 128K 输出上限（131072 Token），上游模型必须支持所填数值。文本任务设 `visionCapable: false`，思考档位和输出参数选 `auto`。保存响应的 `data.modelId`。已有模型从 `GET /models` 取对应 ID，不用重建或设置全局默认。上下文窗口、输出上限、思考、视觉等见[模型完整字段](#post-apiv1models--新建或更新模型配置)。上游需要凭据时在 `model.apiKey` 中传入，它和 Ally 的 Bearer Token 不是同一个。
+本例显式填写 `contextWindow`（上下文总窗口）和 `maxTokens`（输出上限）；此处配置 512K 上下文（512000 Token）和 128K 输出上限（131072 Token），上游模型必须支持所填数值。思考档位选 `auto`，输出字段自动选择。保存响应的 `data.modelId`。已有模型从 `GET /models` 取对应 ID，不用重建或设置全局默认。上下文窗口、输出上限、思考等见[模型完整字段](#post-apiv1models--新建或更新模型配置)。上游需要凭据时在 `model.apiKey` 中传入，它和 Ally 的 Bearer Token 不是同一个。
 
 ### 3. 配置工具与自定义上下文
 
@@ -169,7 +167,7 @@ ally-native --headless --host 127.0.0.1 --port 49000 --data-dir .ally-mvp
 | 上游模型、输入窗口、最大输出、图片、思考档位、认证 | `GET /models`、`POST /models` | 模型预设。修改同一个 `modelId`，后续启动的任务使用新配置。 |
 | 未指明模型时用哪个 | `POST /models/activate` | 实例默认项。多客户端可在每轮显式传 `modelId`，不用争抢默认项。 |
 | 上下文加载、自定义提示词、工具禁用、自动压缩 | `GET /context/settings`、`PUT /context/settings` | 实例配置；禁用列表在会话首次执行时冻结，详见[上下文与统计](#上下文与统计)。 |
-| 代理、请求头开关、重试、工具并发、写入校验 | `GET /settings`、`PUT /settings` | 实例运行设置。不是某个模型的采样参数，也不是会话并发上限。 |
+| 代理、请求头开关、重试、工具/子代理并发、写入校验 | `GET /settings`、`PUT /settings` | 实例运行设置。不是某个模型的采样参数，也不是会话并发上限。 |
 | 自定义 MCP 连接、命令、认证、工具过滤 | `GET /mcp`、`PUT /mcp/servers/{name}` | 实例共享；同名条目整条替换。 |
 | 主工作区及附加目录 | `POST /sessions`；用 `GET /sessions/{id}` 确认 | 会话设置；`GET /workspace` 查询实例默认值，不是修改接口。 |
 | 主模型、子代理模型、任务与 Ask 超时 | `POST /sessions/{id}/messages` | 新启动的这一轮。不会写回模型预设。 |
@@ -451,9 +449,9 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 | `active` | 本地 HTTP API 默认使用的模型配置，字段与 `models[]` 相同。未选定时 `active.modelId` 为空字符串 |
 | `models[]` | 每个条目的 `modelId` 是 Ally 分配的稳定 ID，`model` 是发给供应商的模型名称 |
 | `count` | 模型配置数，即 `models.length`。 |
-| 条目公开字段 | `modelId`、`authType`、`oauthAccountId`、`displayName`、`visionCapable`、`providerName`、`apiFormat`、`baseUrl`、`model`、`maxTokens`、`contextWindow`、`reasoningTag`、`reasoningEffort`、`tokenParam`，以及下两行的凭据摘要。 |
+| 条目公开字段 | `modelId`、`authType`、`oauthAccountId`、`displayName`、`providerName`、`apiFormat`、`baseUrl`、`model`、`maxTokens`、`contextWindow`、`reasoningEffort`、`tokenField`、`customBodyNames`，以及下列凭据摘要。 |
 | `models[].hasApiKey` / `apiKeyCount` | 密钥配置状态（**响应永不回传密钥明文**） |
-| `models[].customHeaderNames` | 该条目自定义请求头的键名列表（**只回传键名，永不回传值**，值可能携带网关凭据） |
+| `models[].customHeaderNames` / `customBodyNames` | 自定义请求头和请求体字段名（**只回传键名，永不回传值**，值可能携带网关凭据） |
 
 模型配置的 `modelId` 在服务重启、增删其他模型、排序、编辑或改名后保持不变。删除该配置后再创建同名模型会分配新 ID，旧 ID 返回 404。旧配置自动获得 ID。请原样保存并传回 ID，不要根据模型名称或列表位置推算。旧版数字下标参数已移除，传入会返回 400。
 
@@ -477,15 +475,16 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 | `baseUrl` | string | 上游 API 根地址。留空时分别使用 `https://api.deepseek.com`、`https://api.openai.com/v1`、`https://api.anthropic.com`，以协议为准；配置读取仍可能为空。接本地模型或网关建议显式传入。 |
 | `apiKey` | string | 单密钥。提交此字段会替换原密钥池。 |
 | `apiKeys` | string[] | 有序密钥池，优先用首项；两字段都传时以此为准。空数组或 `null` 清空密钥池。 |
-| `maxTokens` | int | **输出**上限，不是上下文窗口。未配置或不为正时，模型请求的回退值为 131072；是否发送上限取决于协议和 `tokenParam`。建议填上游实际支持的值。 |
+| `maxTokens` | int | **输出**上限，不是上下文窗口。未配置或不为正时，模型请求的回退值为 131072；发送字段由协议、自动适配及高级设置 `tokenField` 决定。建议填上游实际支持的值。 |
 | `contextWindow` | int | **上下文总窗口**（Token），影响 Ally 的上下文用量判断和比例压缩阈值，不会改变供应商模型的原生窗口。填模型实际支持的值；留为 0 不声明窗口（ChatGPT OAuth 运行时回退到 512000）。 |
-| `visionCapable` | boolean / null | `true` 表示支持图片；`false` 会把图片降级为文字占位；`null` 或未配置表示未知，保留图片输入。 |
-| `reasoningTag` | string | OpenAI Chat 适配器解析正文里的自定义推理标签，例如 `think` 对应 `<think>…</think>`；缺省 `reasoning_content` 时不启用这种自定义标记解析。不用于选档或开启思考。 |
 | `reasoningEffort` | string | `auto`、`off`、`low`、`medium`、`high`、`xhigh`、`max`。空值或未识别值归一为 `auto`，不主动指定档位；`off` 表示关闭思考，能否生效取决于上游协议及模型。 |
-| `tokenParam` | string | `auto`（缺省）、`max_tokens`、`max_completion_tokens`、`omit`。决定如何发送输出上限；`omit` 只使 OpenAI Chat / Responses 不发送上限，Anthropic 仍会发送。 |
+| `tokenField` | string | 高级设置，空或 auto 自动选择；Chat 可用 max_tokens、max_completion_tokens、omit；Responses 可用 omit；Messages 必须发送 max_tokens。旧 tokenParam 被忽略。 |
+| `customBody` | object | 高级请求体顶层覆盖（提交整个对象，不做深度合并），支持任意 JSON 值；对象内的 null 删除对应上游请求字段；空对象或 null 清空配置。最多 32 项、64 KiB，不允许覆盖消息、工具、模型 ID、流式开关或输出上限等核心字段。GET 仅返回字段名 customBodyNames。 |
 | `customHeaders` | object | 字符串到字符串的映射，最多 32 项。提交整个映射，不按单个 header 合并；`{}` 清空。可覆盖 Authorization / User-Agent；Host / Content-Length 等由 HTTP 传输层管理，不会采用。 |
 | `authType` | string | 普通供应商省略或留空；`chatgpt_oauth` 引用 Ally 中已授权的 ChatGPT 账号。 |
 | `oauthAccountId` | string | `chatgpt_oauth` 调用所需的已授权账号 ID，不是 OAuth Token。授权流程不由此 API 发起。 |
+
+桌面主动选择内置 models.dev V2 预设时自动填充协议、地址和 Token 上限；自定义模型及 HTTP API 的模型配置由调用者填写，不会按模型名称擅自覆盖已保存的数值。默认协议适配仍会在发请求时执行。详细规则见[模型协议字段](model-protocol-fields.md#configuration)。ChatGPT OAuth 采用订阅协议，不启用这些手动覆盖。
 
 包括窗口、输出上限和思考设置的典型配置：
 
@@ -499,14 +498,12 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
     "model": "<上游模型名>",
     "contextWindow": 512000,
     "maxTokens": 131072,
-    "visionCapable": false,
-    "reasoningEffort": "auto",
-    "tokenParam": "auto"
+    "reasoningEffort": "auto"
   }
 }
 ```
 
-返回 `data.modelId`。顶层 `modelId` 是唯一更新标识，缺省为新增；空字符串、`null` 和数字 ID 返回 400。内层 `modelId` 和只读字段 `hasApiKey`、`apiKeyCount`、`customHeaderNames` 会忽略，方便用列表项回填。省略密钥或自定义头就保留原值。字段区分大小写，未知字段返回 400。重复配置身份（供应商、模型名、规范化地址及 OAuth 账号）返回 409。
+返回 `data.modelId`。顶层 `modelId` 是唯一更新标识，缺省为新增；空字符串、`null` 和数字 ID 返回 400。内层 `modelId` 和只读字段 `hasApiKey`、`apiKeyCount`、`customHeaderNames`、`customBodyNames` 会忽略，方便用列表项回填。省略密钥、自定义头或自定义请求体就保留原值。旧客户端提交的 `reasoningTag`、`tokenParam` 和 `visionCapable` 会被忽略。字段区分大小写，其他未知字段返回 400。重复配置身份（供应商、模型名、规范化地址及 OAuth 账号）返回 409。
 
 ### `POST /api/v1/models/activate` — 设置最近使用模型
 
@@ -588,6 +585,16 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 响应包含 `data.count` 和 `data.skills[]`：`{ name, description, source, type, whenToUse, enabled }`，`source` 取值 `project` / `user` / `builtin`。
 
+### `GET /api/v1/settings/skill-scan`、`PUT /api/v1/settings/skill-scan` — 技能扫描配置
+
+GET 返回 `disabledRules` 与 `extraDirs` 两个数组。PUT 替换完整扫描配置，两个数组必须显式提供；空数组分别恢复全部默认规则和清空额外目录，未知规则、相对路径、null 或未知字段返回 400。
+
+```json
+{"disabledRules":["claude","codex"],"extraDirs":["/opt/shared/skills","/home/user/custom-skills"]}
+```
+
+默认规则 `agents`、`claude`、`codex` 分别对应工作区和用户主目录下的 `.agents/skills`、`.claude/skills`、`.codex/skills`，旧配置默认全部启用。额外路径为本机绝对路径，每个目录包含 `<skill>/SKILL.md`，按数组顺序扫描；不可访问目录不阻断其他来源。扫描规则不影响内置技能。优先级：项目 > 用户 > 额外 > 内置，同一级默认规则按 agents、claude、codex 顺序。列表接口中额外目录的 `source` 为 `extra`。关闭规则或移除目录不删除文件，不开启任何额外工作区写权限。保存后技能列表立即更新，新会话使用新规则，已冻结的会话保持原技能快照。
+
 ### `GET /api/v1/skills/{name}` — 读取 skill 内容
 
 路径参数：`name`（大小写不敏感）。返回 `data.{name,description,source,content}`，其中 `content` 为 SKILL.md 正文。不存在返回 404。
@@ -606,7 +613,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 ### `GET /api/v1/subagents` — 查询子代理运行状态
 
-返回 `data.count` 和 `data.subagents[]`。每项包含 `id`、`description`、`profile`、`status`、`steps`、`startTime` 和 `durationMs`。可选字段包括 `sessionId`、`role`、`model`、`providerName`、`reasoningEffort`、`independentModel`、`stopReason`、`summary`、`error`、`totalTokens` 和 `toolCalls`。可通过 `sessionId` 在客户端筛选。此接口返回当前 Ally 进程保留的运行状态，重启后不能用它查询历史子代理。此接口只读；当前没有单独取消或控制子代理的 HTTP 接口。
+返回 `data.count` 和 `data.subagents[]`。每项包含 `id`、`description`、`profile`、`status`、`steps`、`startTime` 和 `durationMs`。可选字段包括 `sessionId`、`role`、`model`、`providerName`、`reasoningEffort`、`independentModel`、`stopReason`、`summary`、`error`、`totalTokens` 和 `toolCalls`。可通过 `sessionId` 在客户端筛选。此接口返回当前 Ally 进程保留的运行状态（全局最多 50 个结束记录），重启后不能用它查询历史子代理。展示淘汰不影响未确认报告在当前实例同会话内的补投。此接口只读；当前没有单独取消或控制子代理的 HTTP 接口。
 
 聊天子代理的 `status` 包括 `queued`、`running`、`waiting`、`completed`、`failed`、`cancelled` 和 `timed_out`。结合 `stopReason` 判断是否达到步数上限。`task` 给出任务。失败或取消时仍可包含部分成果。`progress`、`latestTool` 和 `blocker` 分别记录进展、最近的工具和卡点。`latestToolName` 与 `latestToolPurpose` 将最近一次实际工具调用和用途分开。`steps` / `maxSteps` 表示已用和可用步数，`contextTokens` / `contextWindow` 表示当前上下文用量和已知窗口上限，`durationMs` 是耗时。模型窗口未知时不显示上限。`inputTokens`、`outputTokens`、`totalTokens` 是整次运行的累计用量；`cacheHitTokens`、`cacheMissTokens` 是供应商报告的缓存用量。
 
@@ -699,7 +706,8 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 | `userAgent` | 出站请求的 User-Agent；空字符串使用默认值，不接受换行。 |
 | `sendSessionIdHeader`、`sendXSessionIdHeader` | 是否发送 `Session-Id` / `X-Session-Id` 会话亲和请求头，均为布尔值，默认开启。 |
 | `llmRetries` | 模型请求重试次数，0 表示不重试，默认 6 次，范围 0–10。 |
-| `toolConcurrency` | 单次工具批次的并发上限，范围 1–16，默认 4；不限制并发会话数。 |
+| `toolConcurrency` | 单个模型响应内工具批次及批量读取的并发上限，范围 1–128，默认 4；不限制整个实例的并发会话数。文件读取仍有独立的实例级 IO 限流。 |
+| `subagentConcurrency` | 全实例委派模型执行槽数量，范围 1–1000，默认 4；聊天子代理、专用委派模型任务和模型定时任务共用。待处理任务数量不限，超出可用槽时排队；修改即时生效，缩小时不取消已启动任务。 |
 | `autoValidationPython`、`autoValidationGo`、`autoValidationJavaScript`、`autoValidationTypeScript`、`autoValidationVue`、`autoValidationJava`、`autoValidationJson`、`autoValidationYaml`、`autoValidationXml` | 各语言文件写入后的自动校验开关，布尔值。 |
 | `autoUpdate` | 桌面端自动下载更新的偏好，布尔值。无头模式不运行桌面更新检查或自动安装流程。 |
 
@@ -787,7 +795,7 @@ PUT 至少提供一个可写字段。未提供的字段保留；三个数组是*
 
 返回 `sessionId`、`sessionUsage` 和 `context`。`sessionUsage` 是该会话已记录的模型用量汇总；`context` 与 `/context` 的当前上下文统计相同。可带 `?runId=<runId>`，额外返回 `runId` 和 `runUsage`，按发送消息时返回的运行 ID 统计该次任务。未知 runId 返回零用量，不表示任务一定存在。
 
-用量包括 `inputTokens`、`outputTokens`、`totalTokens`、`cacheHitTokens`、`cacheMissTokens`、`cacheWriteTokens`、`requests`、`avgPerRequest` 和 `cacheHitRate`。包含归属于该会话或运行的主代理、子代理及模型总结压缩；手动压缩归入会话，不归入某次运行。缓存写入属于未命中的一部分，不应重复加到总量。供应商未提供输入、缓存命中或缓存写入用量时无法补出；未提供输出用量时可能使用估算，未提供缓存未命中数量时会依据输入与命中数推算。
+用量包括 `inputTokens`、`outputTokens`、`totalTokens`、`cacheHitTokens`、`cacheMissTokens`、`cacheWriteTokens`、`requests`、`avgPerRequest` 和 `cacheHitRate`。包含归属于该会话或运行的主代理、子代理及模型总结压缩；手动压缩归入会话，不归入某次运行。缓存写入属于未命中的一部分，不应重复加到总量。供应商未提供输入、缓存命中或缓存写入用量时无法补出；未提供输出用量时可能使用估算，只有供应商报告了缓存计数时才依据输入与命中数推算缺失的未命中量；完全缺失缓存遥测的请求不参与命中率分母。
 
 该接口复用统计页面的有界异步记录：只包含升级后带会话身份的记录，历史旧记录不可按会话追溯；最多保留最近 90 天且受记录数量上限约束，高负载时队列可能丢弃统计。启动时统计数据后台加载，刚启动时查询可能尚未完整。它适合用量观测，不作为计费账本或完整审计记录。
 
@@ -853,6 +861,8 @@ PUT 至少提供一个可写字段。未提供的字段保留；三个数组是*
 | `GET /api/v1/events` | SSE。支持 `Last-Event-ID`，也可传 `since`（包含式序号）和 `instance`。普通事件的 `data:` 为 `{name,payload,seq,instance,ts}`；`stream:reset` 是例外，无事件 ID，数据为 `{instance,resyncRequired:true,reason}`。心跳是 SSE 注释，不是业务事件。 |
 | `GET /api/v1/events/poll` | 同样可传 `since`、`instance`；直接返回 `{events,next,instance,resyncRequired}`，不包 `ok/data`。 |
 | `POST /api/v1/shutdown` | 空请求体或 `{}`；`data.shuttingDown: true` 表示已开始关闭，宿主应再等进程退出。 |
+
+`run:waiting_children`（正常回复后等待）、`run:done`、`run:error` 的 `payload.steps` 为本轮主代理累计有效模型步骤数，不等于 `modelRequests`，不包括失败重试、压缩或子代理工作。主代理步数只用于统计，不设硬上限；运行超时和取消机制不变。
 
 详见[事件协议与断线恢复](headless.md#事件协议与断线恢复)及[退出与恢复](headless.md#退出与恢复)。生成图片的 `/generated-images/…` 资源地址不在 `/api/v1` 下，但也要携带 Bearer Token。
 

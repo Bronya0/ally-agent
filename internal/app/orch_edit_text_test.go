@@ -2,6 +2,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"ally-dev/internal/tools/edit"
+	"ally-dev/internal/tools/read"
 )
 
 func TestNoopEditNeverRewritesMixedLineEndings(t *testing.T) {
@@ -33,6 +35,88 @@ func TestNoopEditNeverRewritesMixedLineEndings(t *testing.T) {
 	})
 	if err != nil || remote.Classification != "noop" || remote.AfterSHA256 != remote.BeforeSHA256 {
 		t.Fatalf("remote no-op changed the source: %+v, %v", remote, err)
+	}
+}
+
+func TestEditRejectsMergedMixedLineEndings(t *testing.T) {
+	a := newIsolatedToolTestApp(t)
+	const original = "a\rb\nc"
+	target := filepath.Join(a.config.Workspace, "source.txt")
+	if err := os.WriteFile(target, []byte(original), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	req := FileTextEdits{Path: "source.txt", Changes: []TextChange{{OldText: "b", NewText: ""}}}
+	if _, err := a.editFilesWithConfig(a.config, []FileTextEdits{req}); err == nil || !strings.Contains(err.Error(), "E_EDIT_ENCODING") {
+		t.Fatalf("expected incompatible line endings to be rejected, got %v", err)
+	}
+	if got, err := os.ReadFile(target); err != nil || string(got) != original {
+		t.Fatalf("rejected edit changed source: %q, %v", got, err)
+	}
+}
+
+func TestRealEditPreservesMixedLineEndingsAndHashes(t *testing.T) {
+	utf16LE := func(s string) []byte {
+		// ASCII fixture intentionally exercises BOM-marked UTF-16.
+		out := []byte{0xff, 0xfe}
+		for _, c := range []byte(s) {
+			out = append(out, c, 0)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		name          string
+		before, after []byte
+		changes       []TextChange
+	}{
+		{"single", []byte("a\nb\r\nc\nd\n"), []byte("a\nb\r\nchanged\nd\n"), []TextChange{{OldText: "c", NewText: "changed"}}},
+		{"bom and multiple matches", []byte("\uFEFFsame\r\nsame\nkeep\r\nremove\nlast"), []byte("\uFEFFnew\r\nnew\nkeep\r\nlast"), []TextChange{{OldText: "same", NewText: "new", ReplaceAll: true}, {OldText: "remove\n", NewText: ""}}},
+		{"mixed shared lines", []byte("lead\nfirst\r\nkeep\nlast\r\nend\n"), []byte("lead\nnewfirst\r\nnewextra\r\nkeep\nnewlast\r\nend\n"), []TextChange{{OldText: "first\nkeep\nlast", NewText: "newfirst\nnewextra\nkeep\nnewlast"}}},
+		{"nearby insert", []byte("old\na\r\nb\n"), []byte("old\na\r\nextra\r\nb\n"), []TextChange{{OldText: "a", NewText: "a\nextra"}}},
+		{"legacy CR", []byte("old\na\rb\r\n"), []byte("old\nnew\rb\r\n"), []TextChange{{OldText: "a", NewText: "new"}}},
+		{"utf16", utf16LE("a\nb\r\nc\nd\n"), utf16LE("a\nb\r\nchanged\nd\n"), []TextChange{{OldText: "c", NewText: "changed"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newIsolatedToolTestApp(t)
+			path := filepath.Join(a.config.Workspace, "mixed.txt")
+			if err := os.WriteFile(path, tc.before, 0600); err != nil {
+				t.Fatal(err)
+			}
+			req := FileTextEdits{Path: "mixed.txt", Changes: tc.changes}
+			local, err := a.editFilesWithConfig(a.config, []FileTextEdits{req})
+			if err != nil {
+				t.Fatal(err)
+			}
+			actual, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(actual, tc.after) {
+				t.Fatalf("local bytes %q want %q; %v", actual, tc.after, err)
+			}
+			beforeDecoded, err := read.DecodeTextBytes(tc.before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			afterDecoded, err := read.DecodeTextBytes(tc.after)
+			if err != nil {
+				t.Fatal(err)
+			}
+			wantHash := read.HashBytes(afterDecoded)
+			if local.Files[0].AfterSHA256 != wantHash {
+				t.Fatalf("local hash %s want %s", local.Files[0].AfterSHA256, wantHash)
+			}
+			publishes := 0
+			remote, err := applyRemoteEdit("example.invalid", req, remoteRawFile{Path: "/mixed.txt", Data: beforeDecoded, RawData: tc.before}, func(raw []byte, expectedVersion string) error {
+				publishes++
+				if !bytes.Equal(raw, tc.after) || expectedVersion != read.HashBytes(tc.before) {
+					t.Fatalf("incorrect remote bytes %q or version %s", raw, expectedVersion)
+				}
+				return nil
+			})
+			if err != nil || publishes != 1 || remote.AfterSHA256 != wantHash {
+				t.Fatalf("remote receipt %+v, publishes %d, error %v", remote, publishes, err)
+			}
+			if tc.name == "single" && (local.Files[0].AddedLines != 1 || local.Files[0].RemovedLines != 1 || remote.AddedLines != 1 || remote.RemovedLines != 1) {
+				t.Fatalf("unexpected diff counts: local=%+v remote=%+v", local.Files[0], remote)
+			}
+		})
 	}
 }
 

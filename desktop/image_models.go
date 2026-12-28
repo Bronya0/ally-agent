@@ -31,10 +31,7 @@ func cloneImages(v *backend.ImageGenerationConfig) backend.ImageGenerationConfig
 	if v == nil {
 		return backend.ImageGenerationConfig{}
 	}
-	b, _ := json.Marshal(v)
-	var out backend.ImageGenerationConfig
-	_ = json.Unmarshal(b, &out)
-	return out
+	return *backend.CloneImageConfig(v)
 }
 func imageIdentity(m backend.ImageModelConfig) *backend.ModelIdentity {
 	return &backend.ModelIdentity{ProviderName: m.ProviderName, Model: m.Model}

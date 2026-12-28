@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -70,6 +71,8 @@ type SessionIndexEntry struct {
 // to tool cards and generated media that are not part of the model history
 // protocol.
 type SessionSnapshot struct {
+	ToolMode      string           `json:"toolMode,omitempty"`
+	ToolOverrides map[string]bool  `json:"toolOverrides,omitempty"`
 	Draft         string           `json:"draft,omitempty"`
 	ID            string           `json:"id"`
 	Title         string           `json:"title"`
@@ -288,6 +291,50 @@ func (a *App) LoadSession(sessionID string) (SessionSnapshot, error) {
 	return a.loadSessionLocked(sessionID)
 }
 
+// LoadSessionPrompts returns the newest visible user inputs, in transcript
+// order. Use the reduced disk projection for ordinary records and keep the
+// existing recovery path for history-only records and odd field types.
+func (a *App) LoadSessionPrompts(sessionID string, limit int) ([]string, error) {
+	if err := a.ensureInitialized(); err != nil {
+		return nil, err
+	}
+	sessionID = strings.TrimSpace(sessionID)
+	if sessionID == "" {
+		return nil, errors.New("session id is required")
+	}
+	limit = min(max(limit, 0), 200)
+	if limit == 0 {
+		return nil, nil
+	}
+	a.sessionMu.Lock()
+	defer a.sessionMu.Unlock()
+	if path := a.sessionSnapshotPath(sessionID); path != "" {
+		prompts, err := readDiskSessionPrompts(path, limit)
+		if errors.Is(err, os.ErrNotExist) {
+			prompts, err = readDiskSessionPrompts(a.legacySessionSnapshotPath(sessionID), limit)
+		}
+		if err == nil {
+			return prompts, nil
+		}
+	}
+	// Compatibility: LoadSession has the complete historical recovery and
+	// validation rules. Do not risk losing inputs from older records.
+	snapshot, err := a.loadSessionLocked(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	prompts := make([]string, 0, min(len(snapshot.Messages), limit))
+	for i := len(snapshot.Messages) - 1; i >= 0 && len(prompts) < limit; i-- {
+		row := snapshot.Messages[i]
+		text, _ := row["content"].(string)
+		if row["role"] == "user" && strings.TrimSpace(text) != "" {
+			prompts = append(prompts, text)
+		}
+	}
+	slices.Reverse(prompts)
+	return prompts, nil
+}
+
 func (a *App) loadSessionLocked(sessionID string) (SessionSnapshot, error) {
 	if path := a.sessionSnapshotPath(sessionID); path != "" {
 		if snapshot, err := a.readSessionSnapshot(sessionID); err == nil {
@@ -456,7 +503,7 @@ func (a *App) SaveSession(snapshot SessionSnapshot) error {
 
 // saveSessionLocked persists a normalized snapshot while sessionMu is held.
 func (a *App) saveSessionLocked(snapshot SessionSnapshot) error {
-	return a.writeSessionSnapshotLocked(a.sessionSnapshotForStorage(snapshot))
+	return a.writeSessionSnapshotLocked(snapshot)
 }
 
 // writeSessionSnapshotLocked preserves the stored conversation as-is for
@@ -840,33 +887,19 @@ func (a *App) writeNormalizedSessionIndexLocked(entries []SessionIndexEntry) err
 	return nil
 }
 
-// sessionIndexEncoder reuses one buffer and encoder for index writes.
-// MarshalIndent allocates the compact bytes and then a second indented copy,
-// and the index is rewritten for every session save.
-type sessionIndexEncoder struct {
-	buf *bytes.Buffer
-	enc *json.Encoder
-}
+// Reuse one encoding buffer for compact JSON. This eliminates the pretty
+// printer's extra full-index serialization without changing the disk format
+// or the existing atomic replacement semantics.
+var sessionIndexBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
 
-var sessionIndexEncoderPool = sync.Pool{New: func() any {
-	buf := new(bytes.Buffer)
-	enc := json.NewEncoder(buf)
-	enc.SetIndent("", "  ")
-	return &sessionIndexEncoder{buf: buf, enc: enc}
-}}
-
-// writeSessionIndexFile writes the indented index atomically. The pooled
-// buffer is only released after the file is written, so no other goroutine can
-// reuse it while the bytes are still in flight.
 func writeSessionIndexFile(path string, entries []SessionIndexEntry) error {
-	encoder := sessionIndexEncoderPool.Get().(*sessionIndexEncoder)
-	defer sessionIndexEncoderPool.Put(encoder)
-	encoder.buf.Reset()
-	if err := encoder.enc.Encode(entries); err != nil {
+	buf := sessionIndexBufferPool.Get().(*bytes.Buffer)
+	defer sessionIndexBufferPool.Put(buf)
+	buf.Reset()
+	if err := jsonv2.MarshalWrite(buf, &entries, json.DefaultOptionsV1()); err != nil {
 		return err
 	}
-	// Encoder appends a trailing newline that MarshalIndent does not write.
-	return writeAtomicBytes(path, bytes.TrimSuffix(encoder.buf.Bytes(), []byte{'\n'}), 0o600)
+	return writeAtomicBytes(path, buf.Bytes(), 0o600)
 }
 
 func normalizeSessionIndexEntries(entries []SessionIndexEntry) []SessionIndexEntry {
@@ -939,6 +972,12 @@ func normalizeSessionIndexText(value string, limit int) string {
 }
 
 func normalizeSessionSnapshot(snapshot SessionSnapshot, fallbackID string) SessionSnapshot {
+	if snapshot.ToolMode != "" {
+		snapshot.ToolMode = NormalizeToolMode(snapshot.ToolMode)
+	}
+	if snapshot.ToolOverrides != nil {
+		snapshot.ToolOverrides = NormalizeToolOverrides(snapshot.ToolOverrides)
+	}
 	snapshot.ID = strings.TrimSpace(snapshot.ID)
 	if snapshot.ID == "" {
 		snapshot.ID = strings.TrimSpace(fallbackID)
@@ -1054,15 +1093,18 @@ func summarizeSessionMessages(messages []map[string]any) (int, string, string) {
 
 // Index recovery and snapshot recovery must see the same original speakers.
 // Iterate lazily so backfilling a title doesn't build an entire UI snapshot.
-func historyTranscriptEntries(history []openai.ChatCompletionMessage) iter.Seq[fastCompactEntry] {
+func historyTranscriptEntries(history []openai.ChatCompletionMessage, keepInterrupts ...bool) iter.Seq[fastCompactEntry] {
+	skip := func(m openai.ChatCompletionMessage) bool {
+		return isTranscriptContext(m) && !(len(keepInterrupts) > 0 && keepInterrupts[0] && interruptedReplyOutcome(m) != "")
+	}
 	return func(yield func(fastCompactEntry) bool) {
 		for _, m := range history {
-			if isTranscriptContext(m) {
+			if skip(m) {
 				continue
 			}
 			if entries, ok := decodeFastCompactHistory(m); ok {
 				for _, e := range entries {
-					if isTranscriptContext(openai.ChatCompletionMessage{Role: e.Role, Content: e.Content}) {
+					if skip(openai.ChatCompletionMessage{Role: e.Role, Content: e.Content}) {
 						continue
 					}
 					if !yield(e) {
@@ -1191,7 +1233,22 @@ func (a *App) legacySessionIndexEntry(sessionID string) SessionIndexEntry {
 
 func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMessage) SessionSnapshot {
 	messages := make([]map[string]any, 0, len(history))
-	for entry := range historyTranscriptEntries(history) {
+	for entry := range historyTranscriptEntries(history, true) {
+		if outcome := interruptedReplyOutcome(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}); outcome != "" {
+			// The marker is not a visible user message. Mark the preceding
+			// unfinished reply instead (including a fast-compacted record).
+			for i := len(messages) - 1; i >= 0; i-- {
+				if messages[i]["role"] == "user" {
+					break
+				}
+				if messages[i]["role"] == "assistant" {
+					messages[i]["done"] = false
+					messages[i]["runOutcome"] = outcome
+					break
+				}
+			}
+			continue
+		}
 		if row := legacySessionMessageRow(entry); row != nil {
 			messages = append(messages, row)
 		}
@@ -1309,8 +1366,7 @@ func (a *App) saveHistory(sessionID string, messages []openai.ChatCompletionMess
 	if a.sessionsDir == "" {
 		return nil
 	}
-	disk := sanitizeHistoryMessagesForDisk(inMemory)
-	return a.writeSessionHistory(sessionID, a.modelHistoryForStorage(sessionID, disk, inMemory))
+	return a.writeSessionHistory(sessionID, a.modelHistoryForStorage(sessionID, inMemory))
 }
 
 func (a *App) publishHistoryLocked(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, breakdown ContextBreakdown) {
@@ -1552,7 +1608,7 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 	// Reserve the entire rewrite so a concurrent run or compaction cannot
 	// restore the deleted turns or publish an inconsistent result.
 	a.mu.Lock()
-	if _, compacting := a.compactingSessions[sessionID]; compacting {
+	if _, compacting := a.compactingCancels[sessionID]; compacting {
 		a.mu.Unlock()
 		return 0, codedToolError("E_SESSION_COMPACTING", errors.New("session is compacting; retry the deletion after the compaction finishes"))
 	}

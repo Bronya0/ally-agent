@@ -15,7 +15,7 @@ import (
 )
 
 func TestUnifiedProjectionPreservesRowsAndDeduplicatesVisibleText(t *testing.T) {
-	prompt := "Repeated question that exceeds the length of a short opening candidate"
+	prompt := "Repeated question"
 	prepared := buildAttachmentTextContext(prompt, []AttachmentInput{{Name: "example.txt", Type: "text/plain", Kind: "file"}})
 	history, err := json.Marshal([]openai.ChatCompletionMessage{
 		{Role: "user", Content: prompt},

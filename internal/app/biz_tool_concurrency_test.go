@@ -8,7 +8,7 @@ import (
 )
 
 func TestToolConcurrencyConfig(t *testing.T) {
-	for _, tc := range []struct{ input, want int }{{0, 4}, {-5, 1}, {1, 1}, {4, 4}, {12, 12}, {16, 16}, {100, 16}} {
+	for _, tc := range []struct{ input, want int }{{0, 4}, {-5, 1}, {1, 1}, {4, 4}, {12, 12}, {16, 16}, {128, 128}, {129, 128}} {
 		if got := clampToolConcurrency(tc.input); got != tc.want {
 			t.Errorf("clamp(%d) = %d, want %d", tc.input, got, tc.want)
 		}
@@ -21,7 +21,7 @@ func TestToolConcurrencyConfig(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
 	path := filepath.Join(dir, "config.json")
-	for _, input := range []string{`{}`, `{"toolConcurrency":0}`, `{"toolConcurrency":-1}`, `{"toolConcurrency":8}`, `{"toolConcurrency":99}`} {
+	for _, input := range []string{`{}`, `{"toolConcurrency":0}`, `{"toolConcurrency":-1}`, `{"toolConcurrency":8}`, `{"toolConcurrency":99}`, `{"toolConcurrency":999}`} {
 		if err := os.WriteFile(path, []byte(input), 0600); err != nil {
 			t.Fatal(err)
 		}

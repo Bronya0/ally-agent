@@ -202,8 +202,15 @@ func TestSSHAuthRefreshKeepsFilteringAndGrantDraft(t *testing.T) {
 	if a.sshF.AuthSearch.Peek() != "compass" || !tt.Focused(label) {
 		t.Fatalf("refresh interrupted typing: query=%q focused=%t", a.sshF.AuthSearch.Peek(), tt.Focused(label))
 	}
-	if !tt.HasExactText(renamed.Alias) || tt.HasExactText(compass.Alias) || tt.HasExactText(atlas.Alias) {
-		t.Fatal("refreshed server results did not follow the current search")
+	// Tester.Texts also includes the input's current value. Check the row
+	// controls by role and name, so the search term itself is not mistaken
+	// for a stale server result.
+	renamedCheck, renamedShown := tt.AccessByRole(ui.RoleCheckBox, renamed.Alias)
+	_, oldShown := tt.AccessByRole(ui.RoleCheckBox, compass.Alias)
+	_, atlasShown := tt.AccessByRole(ui.RoleCheckBox, atlas.Alias)
+	if !renamedShown || renamedCheck.Offscreen || renamedCheck.Checked || oldShown || atlasShown ||
+		!tt.HasExactText(renamed.Username+"@"+renamed.Host+":22") {
+		t.Fatalf("refreshed server results did not follow the current search: %v", tt.Texts())
 	}
 	if a.sshF.AuthDraft[compass.ID] || !a.sshF.AuthDraft[atlas.ID] {
 		t.Fatal("refresh should retain the draft revocation while incorporating unrelated new grants")

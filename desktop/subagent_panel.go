@@ -16,11 +16,12 @@ import (
 // Tabs own their panel independently of the mounted transcript and its
 // virtual rows. A summary rewrite can retire an inline card mid-flight.
 type agentPanel struct {
-	open     viewValue[bool]
+	card     *activityCard
 	selected viewValue[string]
 	items    viewData[[]*agentPanelItem]
-	// Counts depend on item identity and status, not per-agent progress.
+	// Counts depend on item identity, status and run ownership, not progress.
 	statusRevision viewValue[uint64]
+	lastRun        viewValue[string] // Remains current until the next parent run.
 	active         int
 	scroll         *ui.ScrollState
 }
@@ -56,7 +57,7 @@ func (p *agentPanel) publish(row map[string]any) {
 	if item := p.item(id); item != nil {
 		previous := item.data.peek()
 		wasActive := agentActive(str(previous, "status"))
-		statusChanged := agentCountBucket(previous) != agentCountBucket(copy)
+		statusChanged := wasActive != active || agentCountBucket(previous) != agentCountBucket(copy) || str(previous, "parentRunId") != str(copy, "parentRunId")
 		item.data.set(copy)
 		if statusChanged {
 			p.statusRevision.Set(p.statusRevision.Peek() + 1)
@@ -65,20 +66,53 @@ func (p *agentPanel) publish(row map[string]any) {
 			item.created = created
 			p.items.set(newestAgentItems(slices.Clone(p.items.peek())))
 		}
+		if !active && statusChanged {
+			p.pruneHistory()
+		}
 		p.updateActivity(wasActive, active)
 		return
 	}
 	item := &agentPanelItem{id: id, created: created}
 	item.data.set(copy)
 	items := newestAgentItems(append([]*agentPanelItem{item}, p.items.peek()...))
+	p.items.set(retainAgentHistory(items, p.lastRun.Peek()))
+	p.updateActivity(false, active)
+}
+
+// Keep every active worker and all completed rows of the latest parent run.
+// Only older terminal rows share the bounded history allowance.
+func retainAgentHistory(items []*agentPanelItem, lastRun string) []*agentPanelItem {
 	const keep = 50
-	for i := len(items) - 1; len(items) > keep && i >= 0; i-- {
-		if !agentActive(str(items[i].data.peek(), "status")) {
-			items = slices.Delete(items, i, i+1)
+	historical := 0
+	for i, item := range items {
+		if agentHistorical(item.data.peek(), lastRun) {
+			historical++
+			if historical > keep {
+				retained := slices.Clone(items[:i])
+				for _, later := range items[i+1:] {
+					if !agentHistorical(later.data.peek(), lastRun) {
+						retained = append(retained, later)
+					}
+				}
+				return retained
+			}
 		}
 	}
-	p.items.set(items)
-	p.updateActivity(false, active)
+	return items
+}
+
+func (p *agentPanel) pruneHistory() {
+	items := p.items.peek()
+	if kept := retainAgentHistory(items, p.lastRun.Peek()); len(kept) != len(items) {
+		p.items.set(kept)
+	}
+}
+
+func (p *agentPanel) beginRun(id string) {
+	if p.lastRun.Peek() != id {
+		p.lastRun.Set(id)
+		p.pruneHistory()
+	}
 }
 
 // Runtime events can arrive out of creation order. Start time is independent
@@ -97,23 +131,18 @@ func newestAgentItems(items []*agentPanelItem) []*agentPanelItem {
 	return items
 }
 
-// Only the edges of a batch change the disclosure: progress, another queued
-// child and partial completion must leave a manual toggle alone.
+// A progress event or another child in the same batch must not reopen the
+// card. Only update the combined activity state when its projection changes.
 func (p *agentPanel) updateActivity(wasActive, active bool) {
-	if wasActive == active {
-		return
+	if wasActive != active {
+		if active {
+			p.active++
+		} else {
+			p.active--
+		}
 	}
-	first := p.active == 0
-	if active {
-		p.active++
-		if first {
-			p.open.Set(true)
-		}
-	} else {
-		p.active--
-		if p.active == 0 {
-			p.open.Set(false)
-		}
+	if p.card != nil {
+		p.card.set(activityAgents, len(p.items.peek()) > 0, p.active > 0)
 	}
 }
 
@@ -141,9 +170,13 @@ func (p *agentPanel) detachedRows(messages []map[string]any) []map[string]any {
 }
 
 func (p *agentPanel) restore(messages, detached []map[string]any, reopened bool) {
+	if reopened {
+		p.lastRun.Set("")
+	}
 	p.items.set(nil)
 	p.selected.Set("")
-	hadActive := p.active > 0
+	card := p.card
+	p.card = nil // Rebuild the projection without replaying historical batch edges.
 	p.active = 0
 	if p.scroll != nil {
 		p.scroll.ScrollTo(0, 0)
@@ -159,8 +192,9 @@ func (p *agentPanel) restore(messages, detached []map[string]any, reopened bool)
 			p.publish(row)
 		}
 	}
-	if reopened || hadActive && p.active == 0 {
-		p.open.Set(false)
+	p.card = card
+	if card != nil {
+		card.set(activityAgents, len(p.items.peek()) > 0, p.active > 0)
 	}
 }
 
@@ -172,6 +206,12 @@ func agentActive(status string) bool {
 	return false
 }
 
+// A worker still running belongs in the foreground even if its parent run
+// has already changed. Only terminal rows from older (or restored) runs fade.
+func agentHistorical(row map[string]any, lastRun string) bool {
+	return !agentActive(str(row, "status")) && (lastRun == "" || str(row, "parentRunId") != lastRun)
+}
+
 func agentStatus(m map[string]any) (string, string) {
 	status := str(m, "status")
 	if str(m, "error") == "cancelled" {
@@ -181,20 +221,22 @@ func agentStatus(m map[string]any) (string, string) {
 	case "queued", "pending":
 		return "pending", "Queue"
 	case "waiting":
-		return "waiting", "Waiting"
+		return "waiting", "Wait"
 	case "cancelled", "canceled":
 		return "cancelled", "Cancel"
 	case "running":
 		if boolOf(m, "compacting") {
-			return status, "Compacting…"
+			return status, "Compact…"
 		}
-		return status, "Running"
+		return status, "Run"
+	case "timed_out":
+		return "error", "Timeout"
 	case "success", "completed", "partial":
 		if str(m, "error") == "" {
 			if status == "partial" || str(m, "stopReason") == "step_limit" {
-				return "partial", "Step limit"
+				return "partial", "Limit"
 			}
-			return "success", "Finish"
+			return "success", "Done"
 		}
 	}
 	return "error", "Fail"
@@ -207,15 +249,24 @@ func agentRole(m map[string]any) string {
 	return locales.Text("子代理")
 }
 
-func agentStatusDot(status string) {
-	if status == "running" {
-		runningToolStatusDot(6)
-		return
+// Completed and cancelled work recede into the transcript; only live work or
+// a state that needs attention earns a stronger semantic ink.
+func agentQuietStatusInk(status string, ink s.Color) s.Color {
+	switch status {
+	case "success", "cancelled", "":
+		return ink
+	case "running":
+		return s.Palette.Accent
+	default:
+		return pillColor(agentDotTone(status), ink)
 	}
+}
+
+func agentDotTone(status string) pillTone {
 	if status == "cancelled" {
-		status = "idle"
+		return pillNeutral
 	}
-	uikit.StatusDot(pillDotColor(pillToneOf(status)), 6)
+	return pillToneOf(status)
 }
 
 func agentError(m map[string]any) string {
@@ -235,23 +286,35 @@ func agentTask(m map[string]any) string {
 type agentCount int
 
 const (
-	agentCountActive agentCount = iota
+	agentCountRunning agentCount = iota
 	agentCountWaiting
 	agentCountFinished
 	agentCountFailed
 	agentCountCancelled
+	agentCountQueued
+	agentCountLimit
+	agentCountTimeout
 	agentCountSize
 )
 
 func agentCountBucket(row map[string]any) agentCount {
-	status, _ := agentStatus(row)
+	status, label := agentStatus(row)
 	switch status {
-	case "running", "pending":
-		return agentCountActive
+	case "running":
+		return agentCountRunning
+	case "pending":
+		return agentCountQueued
 	case "waiting":
 		return agentCountWaiting
-	case "success", "partial":
+	case "success":
 		return agentCountFinished
+	case "partial":
+		return agentCountLimit
+	case "error":
+		if label == "Timeout" {
+			return agentCountTimeout
+		}
+		return agentCountFailed
 	case "cancelled":
 		return agentCountCancelled
 	default:
@@ -259,24 +322,54 @@ func agentCountBucket(row map[string]any) agentCount {
 	}
 }
 
-func (p *agentPanel) counts() (counts [agentCountSize]int) {
+// The same status snapshot drives both total counts and foreground styling.
+// Progress-only row updates don't invalidate this aggregate.
+type agentCounts struct {
+	total, current [agentCountSize]int
+}
+
+func (p *agentPanel) counts() (counts agentCounts) {
 	p.statusRevision.Get()
+	lastRun := p.lastRun.Get()
 	for _, item := range p.items.get() {
-		counts[agentCountBucket(item.data.peek())]++
+		row := item.data.peek()
+		bucket := agentCountBucket(row)
+		counts.total[bucket]++
+		if !agentHistorical(row, lastRun) {
+			counts.current[bucket]++
+		}
 	}
 	return counts
 }
 
-func agentCountLabel(counts func() [agentCountSize]int, bucket agentCount, tone pillTone, label string) {
-	ui.Show(func() bool { return counts()[bucket] > 0 }, func() {
-		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			uikit.StatusDot(pillDotColor(tone), 6)
-			ink := pillColor(tone)
-			if tone == pillNeutral {
-				ink = s.Palette.Text
+// Header labels also supply the compact tooltip wording and status tone.
+var agentCountLabels = [agentCountSize]struct {
+	label string
+	tone  pillTone
+}{
+	agentCountRunning:   {"Run", pillAccent},
+	agentCountWaiting:   {"Wait", pillWarn},
+	agentCountQueued:    {"Queue", pillWarn},
+	agentCountFinished:  {"Done", pillOK},
+	agentCountFailed:    {"Fail", pillDanger},
+	agentCountTimeout:   {"Timeout", pillDanger},
+	agentCountLimit:     {"Limit", pillWarn},
+	agentCountCancelled: {"Cancel", pillNeutral},
+}
+
+func agentCountLabel(counts func() agentCounts, bucket agentCount, secondary s.Color) {
+	label, tone := agentCountLabels[bucket].label, agentCountLabels[bucket].tone
+	quiet := func() bool { return counts().current[bucket] == 0 }
+	ui.Show(func() bool { return counts().total[bucket] > 0 }, func() {
+		row := ui.Row().Style(s.Gap(4), s.Align(s.Center), s.NoShrink(true))
+		row.Children(func() {
+			ink := secondary
+			if tone != pillNeutral && tone != pillOK {
+				ink = pillColor(tone)
 			}
-			ui.Text(func() string { return fmt.Sprintf("%d %s", counts()[bucket], label) }).Style(
-				s.FontSize(fsSmall), s.FontWeight(s.Bold), s.TextColor(ink), s.SingleLine(true),
+			ui.Text(func() string { return fmt.Sprintf("%d %s", counts().total[bucket], label) }).Style(
+				s.FontSize(fsTiny), s.FontWeight(s.Regular), s.TextColor(secondary), s.SingleLine(true),
+				s.When(func() bool { return !quiet() }, s.TextColor(ink)),
 			)
 		})
 	})
@@ -286,38 +379,23 @@ func agentListHeightCap(windowHeight float32) float32 {
 	return min(220, max(96, windowHeight*0.31))
 }
 
-func (a *desktop) subagentPanel(t *conversation) {
+func (a *desktop) subagentPanelBody(t *conversation, counts func() [agentCountSize]int) {
 	p := &t.uiState().agents
 	size := ui.Current().Size()
-	counts := ui.NewMemo(p.counts)
-	uikit.CollapsibleCard(uikit.CollapsibleCardOptions{
-		Key: t.ID + "-agents", Title: locales.Text("子代理"), Open: p.open.signal(),
-		Hidden: func() bool { return len(p.items.get()) == 0 },
-		Icon:   iconImage("chat"), Chevron: iconImage("chevrondown"), Ink: a.secondaryInk(),
-		HeaderExtras: func() {
-			ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Overflow(s.ClipX), s.Gap(9), s.Align(s.Center)).Children(func() {
-				agentCountLabel(counts.Get, agentCountActive, pillAccent, "Running")
-				agentCountLabel(counts.Get, agentCountFailed, pillDanger, "Fail")
-				agentCountLabel(counts.Get, agentCountFinished, pillOK, "Finish")
-				agentCountLabel(counts.Get, agentCountWaiting, pillWarn, "Waiting")
-				agentCountLabel(counts.Get, agentCountCancelled, pillNeutral, "Cancel")
-			})
-		},
-	}, func() {
-		// Keep the rows mounted for collapse without ticking a closed or idle panel.
-		now := secondClockWhile(func() bool {
-			v := counts.Get()
-			return p.open.Get() && (v[agentCountActive]+v[agentCountWaiting] > 0)
-		})
-		if p.scroll == nil {
-			p.scroll = ui.NewScrollState()
-		}
-		ui.ScrollView().Key("agent-feed").TrackScroll(p.scroll).Style(
-			s.MaxHeight(func() float32 { return agentListHeightCap(size.Get().Height) }), s.NoShrink(true), s.Width(s.Fill), s.Padding(0, 6, 4),
-		).Children(func() {
-			ui.For(p.items.get, func(item *agentPanelItem) string { return item.id }, func(item *agentPanelItem) {
-				a.agentPanelRow(t, item, now)
-			})
+	// The ticker belongs to the visible agent pane and stops on collapse or
+	// when switching to the plan. The scroll state survives tab switches.
+	now := secondClockWhile(func() bool {
+		v := counts()
+		return p.card.open.Get() && (v[agentCountRunning]+v[agentCountWaiting]+v[agentCountQueued] > 0)
+	})
+	if p.scroll == nil {
+		p.scroll = ui.NewScrollState()
+	}
+	ui.ScrollView().Key("agent-feed").TrackScroll(p.scroll).Style(
+		s.MaxHeight(func() float32 { return agentListHeightCap(size.Get().Height) }), s.NoShrink(true), s.Width(s.Fill), s.Padding(0, 6, 4),
+	).Children(func() {
+		ui.For(p.items.get, func(item *agentPanelItem) string { return item.id }, func(item *agentPanelItem) {
+			a.agentPanelRow(t, item, now)
 		})
 	})
 }
@@ -378,6 +456,7 @@ func (a *desktop) agentPanelRow(t *conversation, item *agentPanelItem, now func(
 	ink := a.secondaryInk()
 	expanded := func() bool { return panel.selected.Get() == item.id }
 	active := func() bool { return agentActive(str(item.data.get(), "status")) }
+	historical := func() bool { return agentHistorical(item.data.get(), panel.lastRun.Get()) }
 	compactText := s.Of(s.FontSize(fsSmall), s.MinWidth(0), s.SingleLine(true))
 	ui.Column().Key("agent-"+item.id).Style(s.Width(s.Fill), s.MinWidth(0)).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(gapTight), s.Padding(0, 4, 0, 0)).Children(func() {
@@ -389,39 +468,39 @@ func (a *desktop) agentPanelRow(t *conversation, item *agentPanelItem, now func(
 				}
 			}).Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(9), s.Align(s.Center)).Children(func() {
-					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0), s.MaxWidth(s.Percent(22)), s.Shrink(1)).Children(func() {
-						ui.Dynamic(func() {
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.MinWidth(0), s.MinHeight(16), s.MaxWidth(s.Percent(22)), s.Shrink(1)).Children(func() {
+						ui.Show(func() bool {
 							status, _ := agentStatus(item.data.get())
-							agentStatusDot(status)
-						})
+							return !historical() && status == "running"
+						}, func() { a.planMark("in_progress") })
 						ui.Text(func() string { _, label := agentStatus(item.data.get()); return label }).Style(s.FontSize(fsTiny), s.MinWidth(0), s.Shrink(1), s.SingleLine(true), s.TextColor(func() s.Color {
 							status, _ := agentStatus(item.data.get())
-							switch status {
-							case "running":
-								return s.Palette.Accent
-							case "cancelled":
-								return s.Palette.Text
+							if historical() || status == "running" {
+								return ink
 							}
-							return toneColor(status, ink)
+							return agentQuietStatusInk(status, ink)
 						}))
 					})
 					title := func() string { return agentRole(item.data.get()) }
-					uikit.Tooltip(ui.Text(title).Style(compactText, s.MaxWidth(s.Percent(24)), s.Shrink(1), s.FontWeight(s.Bold), s.TextColor(func() s.Color {
+					ui.Text(title).Style(compactText, s.MaxWidth(s.Percent(24)), s.Shrink(1), s.FontWeight(s.Regular), s.When(func() bool { return !historical() }, s.FontWeight(s.Bold)), s.TextColor(func() s.Color {
+						if historical() {
+							return ink
+						}
 						if status, _ := agentStatus(item.data.get()); status == "success" {
 							return ink
 						}
 						return s.Palette.Text
-					})), title)
+					})).TooltipTruncated()
 					latest := func() string { return agentLatestTool(item.data.get()) }
-					uikit.Tooltip(ui.Text(func() string {
+					ui.Text(func() string {
 						if label := latest(); label != "" {
 							return label
 						}
 						return "—"
-					}).Style(compactText, s.Grow(1), s.Shrink(1), s.TextColor(ink)), latest)
+					}).Style(compactText, s.Grow(1), s.Shrink(1), s.TextColor(ink)).TooltipTruncated()
 					elapsed := func() string { return agentElapsed(item.data.get(), now) }
 					metric := s.Of(s.FontSize(fsTiny), s.TextColor(ink), s.SingleLine(true), s.NoShrink(true))
-					uikit.Tooltip(ui.Text(elapsed).Style(metric), locales.Text("本轮耗时"))
+					ui.Text(elapsed).Style(metric)
 					uikit.Tooltip(ui.Text(func() string { return agentContextUsage(item.data.get()) }).Style(metric), locales.Text("上下文窗口"))
 					ui.Text(func() string { return agentSteps(item.data.get()) }).Style(metric)
 

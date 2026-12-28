@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"ally-dev/internal/tools/schemautil"
 	toolerrors "ally-dev/internal/tools/shared"
 )
 
@@ -69,7 +70,7 @@ func pageMcpDefinitions(matches []mcpSearchMatch, offset int) (mcpSearchResult, 
 		}
 		remaining -= cost
 		if match.Definition != nil {
-			match.Definition = deepCopyJSONValue(match.Definition).(map[string]any)
+			match.Definition = schemautil.CloneMap(match.Definition)
 		}
 		result.Tools = append(result.Tools, match)
 	}

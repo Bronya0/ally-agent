@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 
@@ -19,61 +20,47 @@ import (
 // 未分组被列成两个标签的来由——后端把空分组存成这个字面量，界面又无条件补一次。
 const sshUngrouped = backend.SSHUngroupedGroup
 
-func (a *desktop) sshPageBody() {
-	ui.Row().Key("ssh-supported-platforms").Style(s.Gap(gapInline), s.Align(s.Center), s.Wrap(true)).Children(func() {
-		uikit.TitleText(locales.Text("支持的远端系统"), uikit.TitleSection)
-		accentChip("Linux")
-		accentChip("macOS")
-		accentChip("Windows")
+func (a *desktop) sshPageActions() {
+	pageAction(locales.Text("导入"), "download").OnClick(func() { a.importSSH() })
+	a.viewRegion("ssh-nodes", func() {
+		pageAction(locales.Text("导出"), "upload").Disabled(len(a.sshServers) == 0).OnClick(a.openSSHExport)
 	})
-	uikit.FilterBar(uikit.FilterBarOptions{Search: a.sshF.Search.signal(), SearchKey: "ssh-search", SearchLabel: locales.Text("搜索 SSH 服务器"), Placeholder: locales.Text("搜索")}, nil, func() {
-		flat(locales.Text("导入")).OnClick(func() { a.importSSH() })
-		a.viewRegion("ssh-nodes", func() {
-			flat(locales.Text("导出")).Disabled(len(a.sshServers) == 0).OnClick(a.openSSHExport)
-		})
-		flat(locales.Text("刷新")).OnClick(func() { a.refreshSSH(true) })
-		primary(locales.Text("添加")).OnClick(func() { a.openSSHEditor("", "") })
-	})
-	ui.Dynamic(func() {
-		a.viewRevision("ssh-nodes").Get()
-		a.sshNodeList(a.sshF.GroupName.Get())
-	})
-	a.viewRegion("ssh-editor", a.sshEditorDialog)
-	a.sshExportDialog(a.exportText)
+	pageAction(locales.Text("刷新"), "refresh").OnClick(func() { a.refreshSSH(true) })
+	addEntryButton().OnClick(func() { a.openSSHEditor("", "") })
 }
 
-func (a *desktop) sshNodeList(selected string) {
-	groups := a.sshGroups(true)
-	if len(a.sshServers) == 0 {
-		emptyState(locales.Text("暂无配置的 SSH 服务器"), locales.Text("点击“添加”录入第一台服务器。"), a.secondaryInk())
-		return
-	}
-	group := ""
-	if len(groups) > 0 {
-		group = groups[0]
-	}
-	if len(groups) > 1 {
-		index := 0
-		for i, g := range groups {
-			if g == selected {
-				index = i
+func (a *desktop) sshPageBody() {
+	groups := ui.NewMemoFunc(func() []string {
+		a.viewRevision("ssh-nodes").Get()
+		return a.sshGroups(true)
+	}, nil)
+	// The unnamed group is always available, including when the list is empty.
+	groupIndex := func(names []string) int { return max(0, slices.Index(names, a.sshF.GroupName.Get())) }
+	uikit.FilterBar(uikit.FilterBarOptions{Search: a.sshF.Search.signal(), SearchKey: "ssh-search", SearchLabel: locales.Text("搜索 SSH 服务器"), Placeholder: locales.Text("搜索 SSH 服务器"), Tabs: func() {
+		ui.Dynamic(func() {
+			names := groups.Get()
+			if len(names) < 2 {
+				return
 			}
+			index := groupIndex(names)
+			a.scrollTabs("ssh-groups", &index, func() { a.sshF.GroupName.Set(names[index]) }, sshGroupLabels(names)...)
+		})
+	}}, nil, nil)
+	ui.Dynamic(func() {
+		names := groups.Get()
+		if len(a.sshServers) == 0 {
+			uikit.EmptyPanel(iconImage("server"), locales.Text("暂无配置的 SSH 服务器"), locales.Text("点击“添加”录入第一台服务器。"), nil)
+			return
 		}
-		if index >= len(groups) {
-			index = 0
-		}
-		a.scrollTabs("ssh-groups", &index, func() {
-			a.sshF.GroupName.Set(groups[index])
-		}, sshGroupLabels(groups)...)
-		group = groups[index]
-	}
-	a.pageScroller(pagePane{section: group}).Children(func() {
-		ui.Column().Style(s.Gap(gapInline)).Children(func() {
-			ui.Dynamic(func() {
-				a.sshResults(groups, group, a.sshF.Search.Get())
+		group := names[groupIndex(names)]
+		a.pageScroller(pagePane{section: group}).Children(func() {
+			ui.Column().Style(s.Gap(uikit.GapList)).Children(func() {
+				ui.Dynamic(func() { a.sshResults(names, group, a.sshF.Search.Get()) })
 			})
 		})
 	})
+	a.viewRegion("ssh-editor", a.sshEditorDialog)
+	a.sshExportDialog(a.exportText)
 }
 
 func sshNodeMatches(node backend.SSHServerNode, query string) bool {
@@ -97,17 +84,19 @@ func (a *desktop) sshResults(groups []string, active, search string) {
 		}
 		shown++
 		node := node
-		uikit.ListItemCard("ssh-"+node.ID, uikit.ListHeaderOptions{TitleContent: func() {
-			uikit.Tooltip(uikit.ListItemTitle(node.Host).Style(s.Font(monoFamily)), fmt.Sprintf("%s@%s:%d", node.Username, node.Host, node.Port))
+		distinctAlias := node.Alias != "" && !strings.EqualFold(node.Alias, node.Host)
+		title := node.Host
+		if distinctAlias {
+			title = node.Alias
+		}
+		uikit.SummaryRow("ssh-"+node.ID, uikit.ListHeaderOptions{TitleContent: func() {
+			uikit.Tooltip(uikit.ListItemTitle(title), fmt.Sprintf("%s@%s:%d", node.Username, node.Host, node.Port))
 		}, Metadata: func() {
 			if node.RiskLevel != "" {
 				sshRiskBadge(node.RiskLevel)
 			}
 			neutralChip(node.Username)
 			neutralChip(fmt.Sprintf(":%d", node.Port))
-			if node.Alias != "" {
-				neutralChip(node.Alias)
-			}
 			if node.Status == "pending_approval" {
 				statusBadge(locales.Text("待审批"), "warn")
 			}
@@ -119,19 +108,23 @@ func (a *desktop) sshResults(groups []string, active, search string) {
 				a.confirmAction(locales.Text("删除服务器"), node.Alias, func() error { return a.core.DeleteSSHServer(node.ID) }, nil)
 			})
 		}}, func() {
-			if node.Description != "" {
-
-				uikit.EllipsisText(node.Description, uikit.EllipsisOptions{Size: fsSmall, Ink: []s.Color{a.secondaryInk()}})
-			}
-		})
+			ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.GapX(gapPage), s.GapY(gapTight)).Children(func() {
+				if distinctAlias {
+					uikit.CodeText(node.Host, uikit.CodeTextOptions{Muted: true, Selectable: true, Font: monoFamily}).Style(s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
+				}
+				if node.Description != "" {
+					uikit.EllipsisText(node.Description, uikit.EllipsisOptions{})
+				}
+			})
+		}, nil)
 	}
 	if shown == 0 {
 		// shown counts search hits, so it cannot say whether the group holds
 		// any server: an empty 未分组 tab used to report a search that never ran.
 		if query != "" {
-			emptyState(locales.Text("无匹配结果"), "", a.secondaryInk())
+			uikit.EmptyPanel(iconImage("search"), locales.Text("无匹配结果"), locales.Text("清空搜索框可查看全部结果。"), nil)
 		} else {
-			emptyState(locales.Text("这个分组还没有服务器"), locales.Text("在“添加”里把服务器归到这个分组。"), a.secondaryInk())
+			uikit.EmptyPanel(iconImage("server"), locales.Text("这个分组还没有服务器"), locales.Text("在“添加”里把服务器归到这个分组。"), nil)
 		}
 	}
 }

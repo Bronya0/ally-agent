@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -105,5 +106,53 @@ func TestIdleTimeoutReader(t *testing.T) {
 	_, err2 := reader2.Read(buf2)
 	if !errors.Is(err2, errStreamIdleTimeout) {
 		t.Fatalf("expected errStreamIdleTimeout, got %v", err2)
+	}
+}
+
+func TestMislabeledModelStreamStillTimesOut(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-req.Context().Done()
+	}))
+	defer server.Close()
+	client := &http.Client{Transport: &streamIdleTimeoutTransport{base: server.Client().Transport, timeout: 30 * time.Millisecond}, Timeout: time.Second}
+	resp, err := client.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if _, err := resp.Body.Read(make([]byte, 1)); !errors.Is(err, errStreamIdleTimeout) {
+		t.Fatalf("mislabeled stream did not time out: %v", err)
+	}
+}
+
+func TestModelErrorBodyUsesAbsoluteBudget(t *testing.T) {
+	pr, pw := io.Pipe()
+	defer pw.Close()
+	body := modelResponseBody(&http.Response{StatusCode: 503, Body: pr}, time.Hour).(*idleTimeoutReader)
+	defer body.Close()
+	// Use a millisecond-scale deadline, preserving the actual policy selected for the error.
+	body.mu.Lock()
+	body.deadline = time.Now().Add(30 * time.Millisecond)
+	body.timer.Reset(30 * time.Millisecond)
+	deadline := body.deadline
+	body.mu.Unlock()
+	go func() {
+		_, _ = pw.Write([]byte("x"))
+	}()
+	buf := make([]byte, 1)
+	if n, err := body.Read(buf); n != 1 || err != nil {
+		t.Fatalf("error body first chunk: n=%d err=%v", n, err)
+	}
+	body.mu.Lock()
+	renewed := body.deadline != deadline
+	body.mu.Unlock()
+	if renewed {
+		t.Fatal("error response extended its absolute deadline")
+	}
+	if _, err := body.Read(buf); !errors.Is(err, errStreamIdleTimeout) {
+		t.Fatalf("stalled error response: %v", err)
 	}
 }

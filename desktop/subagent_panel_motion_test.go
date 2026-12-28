@@ -16,7 +16,7 @@ func TestSubagentCardAnimatesOnAppearanceAndLastCompletion(t *testing.T) {
 	panel := &chat.uiState().agents
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			app.subagentPanel(chat)
+			app.activityPanel(chat)
 			ui.Text("composer below")
 		})
 	}, 750, 650)
@@ -38,7 +38,7 @@ func TestSubagentCardAnimatesOnAppearanceAndLastCompletion(t *testing.T) {
 	}
 	publish("First worker", "completed")
 	tt.Advance(time.Second)
-	if !panel.open.Peek() || y() != expanded {
+	if !panel.card.open.Peek() || y() != expanded {
 		t.Fatal("the first completion must not collapse an active batch")
 	}
 	publish("Second worker", "completed")

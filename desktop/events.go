@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"encoding/json"
@@ -136,34 +137,41 @@ func (t *conversation) pendingDelegateNoticeRange() (start, end int) {
 
 func (a *desktop) removePendingDelegateNotice(t *conversation) {
 	if start, end := t.pendingDelegateNoticeRange(); start < end {
+		st := t.uiState()
+		shines := maps.Clone(st.toolShines)
 		t.Messages = slices.Delete(t.Messages, start, end)
 		invalidateChatSearch(t)
 		resetTranscriptTail(t, start)
+		for index, shine := range shines {
+			if index >= end {
+				st.toolShines[index-(end-start)] = shine
+			}
+		}
 		a.refreshRewrittenSearch(t)
 	}
 }
 
+// Delivery notices carry the same structured terminal/waiting status as the
+// child update. Older snapshots lack it; never infer a status from role text.
+func delegateNoticeState(update map[string]any) (status, label string) {
+	switch str(update, "status") {
+	case "completed", "failed", "cancelled", "timed_out", "waiting":
+		return agentStatus(update)
+	default:
+		return "", ""
+	}
+}
+
 func delegateNoticeText(update map[string]any) string {
+	_, label := delegateNoticeState(update)
+	if label == "" {
+		return ""
+	}
 	role := strings.Join(strings.Fields(str(update, "role")), " ")
 	if role == "" {
 		role = locales.Text("子代理")
 	}
-	var label string
-	switch str(update, "status") {
-	case "completed":
-		label = locales.Text("%s 已完成")
-	case "failed":
-		label = locales.Text("%s 失败")
-	case "cancelled":
-		label = locales.Text("%s 已取消")
-	case "timed_out":
-		label = locales.Text("%s 超时")
-	case "waiting":
-		label = locales.Text("%s 有问题待确认")
-	default:
-		return ""
-	}
-	return fmt.Sprintf(label, role)
+	return role + " · " + label
 }
 
 func (a *desktop) discardResponse(t *conversation, runID string) {
@@ -173,6 +181,7 @@ func (a *desktop) discardResponse(t *conversation, runID string) {
 		return // No proven boundary: never guess which earlier answer to delete.
 	}
 	st.attempt = nil
+	clear(st.toolShines)
 	if attempt.first >= len(t.Messages) {
 		return
 	}
@@ -225,6 +234,11 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	case "mcp:status":
 		a.applyMCPStatus(p)
 		a.invalidateDraftFooters()
+		return
+	case backend.SkillScanChangedEvent:
+		if a.core != nil && a.win != nil && a.ready {
+			a.loadSkills()
+		}
 		return
 	case backend.ContextChangedEvent:
 		a.invalidateDraftFooters()
@@ -301,7 +315,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	case "plan:update":
 		var steps []backend.PlanStep
 		if raw, err := json.Marshal(p["plan"]); err == nil && json.Unmarshal(raw, &steps) == nil {
-			ui.setPlan(steps)
+			ui.setPlan(steps, true)
 		}
 	case "run:start":
 		a.removePendingDelegateNotice(t)
@@ -323,6 +337,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			ui.supersededRunIDs = append(ids, t.RunID)
 		}
 		t.RunID = id
+		ui.agents.beginRun(id)
 		a.setConversationBusy(t, true)
 		t.Status = locales.Text("正在连接模型…")
 		if a.dispatchPendingConversationCancel(t) {
@@ -353,6 +368,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			invalidateChatSearch(t)
 			t.Messages = append(t.Messages, map[string]any{
 				"role": "notice", "tone": "subagent", "delegatePending": true, "content": text,
+				"status": str(m, "status"), "stopReason": str(m, "stopReason"),
 			})
 		}
 	case "run:delegate_received":
@@ -390,7 +406,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			ui.ThinkingBytes += n
 			t.Status = locales.Text("正在思考…")
 		}
-	case "tool:start", "tool:update", "tool:result", "tool:error":
+	case "tool:start", "tool:update", "tool:execute", "tool:result", "tool:error":
 		if name == "tool:start" {
 			t.finishChatBody()
 		}
@@ -414,10 +430,11 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			}
 		}
 	case "run:retry":
+		// An adapter retry/key switch continues the same response attempt.
+		// Keep its pending delivery notices until the model acknowledges them;
+		// a replacement attempt or terminal event removes unconfirmed notices.
 		if boolOf(p, "discardCurrentResponse") {
 			a.discardResponse(t, str(p, "runId"))
-		} else {
-			a.removePendingDelegateNotice(t)
 		}
 		ui.ThinkingBytes = 0
 		ui.Retry = &retryInfo{
@@ -545,7 +562,7 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			}
 		}
 		ui.ThinkingBytes = 0
-		ui.planOpen.Set(false)
+		ui.card.set(activityPlan, len(ui.plan.peek().steps) > 0, false)
 		settleRunningToolMessages(t, str(p, "status"), str(p, "error"))
 		a.setConversationBusy(t, false)
 		t.RunID = ""
@@ -557,6 +574,12 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		// keeping it would hold one extra copy of the whole answer per tab.
 		t.finishChatBody()
 		ui.Stream = nil
+		// Preserve terminal completion separately from display-only round
+		// timing. On cancellation the partial reply remains in the transcript,
+		// and on failure a separate error row follows it.
+		if idx := lastContentIndex(t.Messages); idx >= 0 && str(t.Messages[idx], "role") == "assistant" && t.Messages[idx]["error"] == nil {
+			t.Messages[idx]["runOutcome"] = t.trayOutcome
+		}
 		if name == "run:done" {
 			t.Status = locales.Text("任务完成")
 		} else {
@@ -593,6 +616,7 @@ func (t *conversation) setRoundStats(idx int, p map[string]any, atReply, save bo
 		CompletedAt:     finishedAt.Format(time.RFC3339),
 		DurationMS:      int64(num(p, "durationMs")),
 		ModelDurationMS: int64(num(p, "modelDurationMs")),
+		Steps:           roundStepCount(p),
 		InputTokens:     int(num(p, "inputTokens")),
 		OutputTokens:    int(num(p, "outputTokens")),
 		CacheHit:        int(num(p, "cacheHit")),
@@ -608,27 +632,60 @@ func (t *conversation) setRoundStats(idx int, p map[string]any, atReply, save bo
 		if !atReply {
 			m["roundDoneAt"] = finishedAt.UnixMilli()
 		}
-		m["roundStats"] = map[string]any{
+		stats := map[string]any{
 			"completedAt": stat.CompletedAt, "durationMs": stat.DurationMS, "modelDurationMs": stat.ModelDurationMS,
 			"inputTokens": stat.InputTokens, "outputTokens": stat.OutputTokens, "cacheHit": stat.CacheHit,
 			"cacheMiss": stat.CacheMiss, "atReply": atReply,
 		}
+		if stat.Steps != nil {
+			stats["steps"] = *stat.Steps
+		}
+		m["roundStats"] = stats
+	}
+}
+
+func (st *chatUI) finishToolShine(index int, now time.Time) {
+	shine := st.toolShines[index].Finish(now)
+	if shine.Start.IsZero() {
+		delete(st.toolShines, index)
+	} else {
+		st.toolShines[index] = shine
 	}
 }
 
 func settleRunningToolMessages(t *conversation, status, reason string) {
+	st, now := t.uiState(), time.Now()
+	for index := range st.toolShines {
+		st.finishToolShine(index, now)
+	}
 	for index, call := range t.Messages {
-		if str(call, "role") != "tool_call" || toolState(call) != "running" {
+		if str(call, "role") != "tool_call" {
+			continue
+		}
+		state := toolState(call)
+		queued := state == "pending" && str(call, "status") == "pending" && str(call, "toolState") != ""
+		if state != "running" && !queued {
 			continue
 		}
 		if readGrepGroupName(call) == "remote_run_command" && sshCommandAwaitingArgs(call) {
 			delete(call, "argsStreaming")
 			t.markHistoryAt(index)
 		}
-		call["status"], call["toolState"] = "success", "tool:result"
-		if status == "error" || status == "cancelled" {
-			call["status"], call["error"] = status, reason
+		// No individual receipt arrived. Freeze the elapsed frontend time
+		// at this terminal event rather than losing the visible running timer.
+		if started, ok := call["startedAt"].(time.Time); ok && !started.IsZero() && toolDuration(call, toolResult(call)) == 0 {
+			if elapsed := time.Since(started).Milliseconds(); elapsed > 0 {
+				call["durationMs"] = elapsed
+			}
 		}
+		// A run ending is not proof that an individual call succeeded. A missing
+		// receipt remains unknown rather than being turned into a fake result.
+		if status == "cancelled" || status == "error" {
+			call["status"], call["error"] = status, reason
+		} else {
+			call["status"], call["outcome"], call["error"] = "error", "unknown", locales.Text("当前上下文暂不可用")
+		}
+		call["toolState"] = "tool:error"
 		t.refreshTranscriptTool(index, -1)
 	}
 }
@@ -701,8 +758,11 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	if index >= 0 {
 		m = t.Messages[index]
 	}
-	if name == "tool:update" && m != nil && (str(m, "status") == "success" || str(m, "status") == "error") {
-		return // a delayed progress event must not overwrite completed arguments/results
+	if m != nil && (name == "tool:start" || name == "tool:update" || name == "tool:execute") {
+		switch toolState(m) {
+		case "success", "error", "cancelled":
+			return // a late nonterminal event cannot reopen a completed call
+		}
 	}
 	previousOwner := t.mountedToolOwner(index)
 	if m == nil {
@@ -719,6 +779,24 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		m["toolCallId"] = id
 		t.resetTranscriptLookup()
 		t.markHistoryAt(index)
+	}
+	activity, now := t.uiState(), time.Now()
+	// Reclaim completed sweeps on activity, without a timer per finished tool.
+	if !now.Before(activity.shineCleanup) {
+		maps.DeleteFunc(activity.toolShines, func(_ int, shine uikit.ActivityShine) bool {
+			return !shine.Active(now)
+		})
+		activity.shineCleanup = now.Add(uikit.ActivityShineSweep)
+	}
+	if name == "tool:start" || name == "tool:update" || name == "tool:execute" {
+		if activity.toolShines == nil {
+			activity.toolShines = make(map[int]uikit.ActivityShine)
+		}
+		if activity.toolShines[index].Start.IsZero() {
+			activity.toolShines[index] = uikit.ActivityShine{Start: now}
+		}
+	} else if name == "tool:result" || name == "tool:error" {
+		activity.finishToolShine(index, now)
 	}
 	// Tool kind, SSH target and sub-agent identity can arrive after the
 	// transcript has already decided which rows open a block.
@@ -755,7 +833,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	t.uiState().ThinkingBytes = 0
 	m["toolState"] = name
 	if name == "tool:result" || name == "tool:error" {
-		if started, ok := m["startedAt"].(time.Time); ok && num(m, "durationMs") == 0 {
+		if started, ok := m["startedAt"].(time.Time); ok && p["durationMs"] == nil && num(m, "durationMs") == 0 {
 			m["durationMs"] = time.Since(started).Milliseconds()
 		}
 	}
@@ -771,10 +849,25 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		m["body"] = p["error"]
 	}
 	if name == "tool:start" {
-		m["startedAt"] = time.Now()
+		if boolOf(p, "streaming") {
+			// Generated arguments are visible immediately, but the tool has not
+			// yet acquired a worker. Do not start its elapsed timer early.
+			m["status"] = "pending"
+		} else {
+			m["startedAt"] = time.Now() // older event producers
+			m["status"] = "running"
+		}
+	}
+	if name == "tool:execute" {
+		delete(m, "argsStreaming")
+		if ms := int64(num(p, "startedAtMs")); ms > 0 {
+			m["startedAt"] = time.UnixMilli(ms)
+		} else {
+			m["startedAt"] = time.Now()
+		}
 		m["status"] = "running"
 	}
-	if name == "tool:update" && m["status"] != "success" && m["status"] != "error" {
+	if name == "tool:update" && m["status"] != "pending" {
 		m["status"] = "running"
 	}
 	normalizeToolMessage(m)
@@ -1024,6 +1117,9 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	}
 	switch name {
 	case "sub:spawn":
+		if runID := str(p, "runId"); runID != "" {
+			row["parentRunId"] = runID
+		}
 		row["subagentName"] = str(p, "name")
 		if str(p, "status") == "" {
 			row["status"] = "running"
@@ -1035,7 +1131,9 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	case "sub:done":
 		delete(row, "compacting")
 		row["status"] = "success"
-		if stop := str(p, "stopReason"); strings.Contains(strings.ToLower(stop), "limit") {
+		if str(p, "status") == "timed_out" {
+			row["status"] = "timed_out"
+		} else if stop := str(p, "stopReason"); strings.Contains(strings.ToLower(stop), "limit") {
 			row["status"] = "partial"
 		}
 		// Only a terminal event may put an error on the row; a clean finish also
@@ -1050,6 +1148,8 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 		row["status"] = "error"
 		if str(p, "status") == "cancelled" || str(p, "error") == "cancelled" {
 			row["status"] = "cancelled"
+		} else if str(p, "status") == "timed_out" {
+			row["status"] = "timed_out"
 		}
 		if e := str(p, "error"); e != "" {
 			row["error"] = e
@@ -1102,17 +1202,18 @@ func (a *desktop) loadSessionFooter(t *conversation, draftOnly bool) {
 	}
 	ui.FooterBusy, ui.FooterDirty = true, false
 	sid, workspace := t.ID, t.Workspace
+	mode, revision := t.ToolMode, t.toolModeRevision
 	backend.GoSafe("session footer refresh", func() {
 		var breakdown backend.ContextBreakdown
 		valid := true
 		if draftOnly {
-			breakdown, valid = a.core.DraftContextBreakdown(sid, workspace)
+			breakdown, valid = a.core.DraftContextBreakdown(sid, workspace, mode)
 		} else {
-			breakdown = a.core.GetContextBreakdown(sid, workspace)
+			breakdown = a.core.GetContextBreakdown(sid, workspace, mode)
 		}
 		usage := a.core.GetWorkspaceTokenUsage(workspace)
 		a.win.Update(func() {
-			a.completeSessionFooter(t, sid, workspace, draftOnly, valid, breakdown, usage)
+			a.completeSessionFooter(t, sid, workspace, draftOnly, valid && t.toolModeRevision == revision, breakdown, usage)
 		})
 	}, func() {
 		a.win.Update(func() { ui.FooterBusy = false })

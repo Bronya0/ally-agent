@@ -23,7 +23,7 @@ func TestSubagentTaskOnlyShowsAnActiveBlocker(t *testing.T) {
 		tt := ui.NewTester(func() {
 			ui.Current().DisableAnimations()
 			ui.Current().SetTheme(a.theme())
-			a.subagentPanel(chat)
+			a.activityPanel(chat)
 		}, 780, 400)
 		defer tt.Close()
 		if collapsed {
@@ -41,7 +41,7 @@ func TestSubagentTaskOnlyShowsAnActiveBlocker(t *testing.T) {
 		}
 	}
 	t.Run("waiting", func(t *testing.T) {
-		check(t, chat, false, true, "Waiting")
+		check(t, chat, false, true, "Wait")
 	})
 	waiting := snapshot(chat)
 	t.Run("reopened", func(t *testing.T) {

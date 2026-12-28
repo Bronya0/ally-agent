@@ -372,7 +372,9 @@ func TestSubagentChildIsFoundByAgentIDToo(t *testing.T) {
 // draws nothing would cost the list its gap for an empty band.
 func TestTranscriptRowsOnlyDraw(t *testing.T) {
 	conv := &conversation{}
+	var questions []int
 	for block := 0; block < 4; block++ {
+		questions = append(questions, len(conv.Messages))
 		conv.Messages = append(conv.Messages,
 			map[string]any{"role": "user", "content": "question"},
 			map[string]any{"role": "assistant", "content": ""},
@@ -391,5 +393,11 @@ func TestTranscriptRowsOnlyDraw(t *testing.T) {
 		if rows.kindAt(row.message) == rowSkipped {
 			t.Fatalf("row %d draws nothing", row.message)
 		}
+		if len(questions) > 0 && row.message == questions[0] {
+			questions = questions[1:]
+		}
+	}
+	if len(questions) != 0 {
+		t.Fatalf("missing or out-of-order questions: %v", questions)
 	}
 }

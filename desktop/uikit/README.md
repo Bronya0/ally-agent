@@ -58,11 +58,11 @@ element too, for the few call sites whose label colour is not the button's own.
 IconButton takes an IconTone and a *ui.SVG: the kit does not know an app's icon table,
 so the caller resolves names to images. WarningInk and FaintInk fill the two tones
 ui.Theme does not carry. `IconButton` derives the glyph from the requested visual
-size (`IconGlyphScale`) and guarantees at least `IconButtonMinHit` (22 DIP) for
+size (`IconGlyphScale`) and guarantees at least `IconButtonMinHit` (24 DIP) for
 the pressable square. `IconButtonSized` and `IconButtonOn` allow callers to set
 the hit area and glyph independently when the layout requires it.
 
-ControlHeight, Radius, the Font and Gap scales and the RadiusCard / RadiusSmall pair
+ControlHeight, Radius, the Font and Gap scales and the RadiusLarge / RadiusCard / RadiusSmall scale
 are shared sizing tokens; components take padding and radius as arguments rather than
 baking one page's spacing into them. Choice rows use a subtle accent fill plus a check
 for selection; hover and keyboard highlight use the surface hover color. CompactMenu
@@ -71,6 +71,49 @@ opening or changing the value without dimming or moving the trigger. Tabs set
 pointer cursors on each interactive item and label.
 
 工作区标签使用 WorkspaceTab，页面内 Tabs 使用 tabs.go 的两套独立样式。
+
+## Desktop visual standards
+
+Follow [Apple HIG](https://developer.apple.com/design/human-interface-guidelines/designing-for-macos),
+[Windows Fluent](https://learn.microsoft.com/en-us/windows/apps/design/basics/content-basics),
+[Carbon spacing](https://www.carbondesignsystem.com/building-blocks/foundations/spacing/overview)
+and [Nielsen usability heuristics](https://www.nngroup.com/articles/ten-usability-heuristics/)
+as design guidance. Use [WCAG 2.2](https://www.w3.org/TR/WCAG22/) contrast and target-size
+criteria as desktop design targets, not a claim of web accessibility conformance.
+
+- Hierarchy: body 14 DIP; dense list/supporting text 13; metadata 12; title 18,
+  page heading 22, display 28. Reserve 11 for tiny title-bar captions, not
+  essential information. Host chat prose uses 16 by default. Use weight and
+  spacing before adding colors or decorations.
+- Spacing: use 4/8/12/16/24 DIP for groups, 6/10 for compact inner alignment;
+  use shared 6/12/16 radii for controls, cards and large message/input surfaces.
+  Keep trees, tabs and toolbars dense rather than expanding all controls.
+- Appearance: neutral reading surfaces; separate secondary ink from placeholder
+  ink, with ordinary readable text targeting at least 4.5:1 against its surface.
+  Essential icons and focus/selection cues target 3:1. Use accent for actions,
+  selection and links, semantic colors for status; don't convey state by
+  decoration alone. Check both light and dark, including tinted hover fills.
+- Interaction: normal icon hit areas at least 24 DIP; keep the glyph size
+  independent. Tight existing rows may use explicit smaller targets with
+  sufficient surrounding space. Keep high-frequency actions visible,
+  uncommon actions contextual, and native keyboard focus visible without
+  highlighting the entire composer. Hover must not shift layout.
+- Tooltip: provide missing information, not echo the visible label; use native
+  truncation handling for clipped values. Preserve meaningful details and
+  accessible labels for icon-only actions.
+- Distinguish initial loading, empty collections, empty search results and errors.
+  Give the user a short next action for an empty result; never show 'no data'
+  during an initial load. Keep destructive actions directly reachable, but
+  confirm irreversible removal through the host's existing confirmation flow.
+  Provide extra context for compact metadata through a label/tooltip, and
+  preserve the full name of a truncated tag.
+- Localize fixed UI and accessibility labels, not user paths, model IDs or
+  response content. Check translated long labels and device scaling, and let
+  native text composition own candidate keys before any app-level picker.
+- Avoid extra layers, custom scroll/focus machinery, per-item assets and
+  continuous decorative animation. Reuse native controls, shared SVGs and
+  mounted state. Review the existing Gallery, narrow windows, long labels,
+  keyboard flow, light/dark themes and the relevant layout/performance tests.
 
 ## Composite components
 
@@ -83,19 +126,36 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `FormDialogPanel`, `DialogBody`, `DialogTitle`, `DialogActions` | Bounded form body, fixed title / action area | Open signal, labels, controls, actions |
 | `FormField`, `RequiredFormField`, `FormGrid` | Native caption association, stretch and column layout | Draft, validation and stable keys |
 | `FilterBar`, `ListItemHeader`, `ListItemCard`, `CardGrid`, `WrapGrid`, `GridCard` | Management toolbar, title/metadata/actions, card layout | Query signal, list data, actions and column choice |
-| `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll / gesture state and contents |
+| `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollTabs`, `ScrollTabsSignal`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll state and contents |
 | `CollapsibleCard` | Shared framed disclosure with mounted body and motion | Open/hidden signal and body content |
+| `TabbedCard` | Framed tab list with separate shared disclosure | Stable tab keys, selected index, open signal, header and body slots |
 | `FindBar`, `FindExcerpt` | Search control, flags, count, previous/next and close shortcuts | Search results, focus integration, navigation callbacks |
 | `NavItem`, `CaptionButton`, `NavRailToggle`, `RowActions`, `HoverAction`, `QuietTree`, `IndentedTreeRow` | Native navigation and tree row presentation | Current selection, icons, item identity and action callbacks |
 | `ChoiceChipOn`, `SelectionRow`, `ChoiceCard`, `StatusDot`, `StatusInk`, `IndicatorInk`, `FooterBadge` | Consistent state / selection presentation | Tone mapping, label, value, enabled state |
 | `EllipsisText`, `PropertyRow`, `PropertySection`, `AttachmentChip`, `CompactNotice`, `CodePreview` | Bounded content display, tooltip, optional actions | Text/image and its resource lifetime |
 | `MetricCard`, `MetricValue`, `MetricPair`, `MetricProgress`, `LegendSwatch`, `StackedBars`, `CalendarHeatmap`, `Donut` | Dashboard typography, reusable charts and legend layout | Calculated metrics, formatting, time range |
-| `AdaptiveInputCard`, `AdaptiveTextAreaChrome`, `BoundedContent`, `ChipLane` | Framed/inline editor chrome and bounded auxiliary content; keep input mounted during mode switches | Bound native text area, heights, drop callback and draft state |
-| `MessageBubble`, `TranscriptRow`, `HoverFooter`, `SuggestionChip` | Selectable message surface, stable action area and hover/focus reveal | Message content, labels, optional actions |
+| `AdaptiveInputCard`, `AdaptiveInputHeader`, `AdaptiveInputBody`, `AdaptiveTextAreaChrome`, `BoundedContent`, `ChipLane` | Framed/inline editor chrome, optional transparent header with reactive themed decorative motif; bounded auxiliary content; keep input mounted during mode switches | Bound native text area, heights, header content/motif, drop callback, shared file hover signal and draft state |
+| `MessageBubble`, `TranscriptRow`, `HoverFooter` | Selectable message surface, stable action area and hover/focus reveal | Message content, labels, optional actions |
 | `PickerPopover`, `PickerHeader`, `PickerList` | Bounded native popover and virtualized selectable rows | Anchor and signal, item keys, callbacks and matching |
-| `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow` | Compact hierarchical event rows, status marks and selectable detail presentation | Event data, formatting, expanded states and labels |
+| `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityLiveTitle`, `ActivityLiveSummary`, `ActivityLiveText`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow` | Compact hierarchical event rows, status marks and selectable detail presentation | Event data, formatting, expanded states and labels |
 | `TitleBar`, `NavigationRail`, `SidebarSectionHeader`, `DocumentTabsBar`, `PreviewHeader`, `ToolPane` | Native window and pane layout, insets, navigation slots and section actions | Window/route/workspace state, logo, native actions and page contents |
 | `TitleText`, `TitleRole`, `SupportingText`, `CodeText`, `CommandValue`, `FieldGroup`, `RequiredFieldGroup` | Semantic text hierarchy, literal code and compound input shells | Text, platform font, actions, control state and validation |
+
+`PanelPage` centers management content up to 1024 DIP wide. Use `Icon` and
+`Accessory` for the heading and `HeaderActions` for page actions. Use `Secondary`
+with the `Primary` tone for an add action in the header and `Quaternary`
+for adjacent commands. Reserve solid `ButtonPrimary` for confirmation.
+Inactive `NavItem` labels use a softer foreground in dark mode.
+`FilterBarOptions.Tabs`
+shares the filter row with search. Use `SummaryRow` with compact `ColorTag` metadata for
+aligned list details, and `EmptyPanel` for an empty list with optional actions.
+Use `CaptionBadge` in the heading accessory for a short count.
+
+`LayoutWidth()` reads a constrained parent's width during native layout. Use
+it inside the parent's children for first-frame sizing or breakpoints that
+would visibly jump with a previous-frame `Element.Size()`. Keep the parent's
+width independent of the result. `ScrollToolbar` uses it to reserve room for
+the trailing group before painting the leading controls.
 
 For example, a management row and a form grid can be composed without custom
 visual styles:
@@ -174,11 +234,21 @@ control inside that cell.
 Prefer MyGo components before composing a replacement. Select and editable
 Combobox use `SelectBase` / `ComboboxBase`; Tabs use `TabsBase`; input fields use
 MyGo text inputs. This package styles their parts and preserves their native
-keyboard navigation, focus, popup dismissal and value binding. Use MyGo's
-`ui.ScrollView` for overflow rather than implementing wheel handling.
+keyboard navigation, focus, popup dismissal and value binding. Select and editable
+combobox popups with more than 50 matching options use the native virtual
+option list. Its rows own scrolling; the outer popup does not scroll.
+Short popups retain intrinsic option sizing; truncated labels reveal their full
+text on hover. Use MyGo's
+`ui.ScrollView` for other overflow rather than implementing wheel handling.
 `SelectField` supports per-option `Disabled`; editable comboboxes show an empty
 result hint while still allowing a custom value. Popup entry/exit motion stays on
 the framework-owned panel, with pointer and keyboard activation tested during entry.
+
+For file-drop feedback, share a hover signal between `AdaptiveInputCard` and
+`AdaptiveTextAreaOptions.FileHover`. The native textarea is the sole drop target;
+passive drag hover changes the outer card border in integrated mode or the textarea
+border in inline mode without changing layout or accepting drops over the footer.
+The integrated card does not change border color on keyboard focus.
 
 PasswordInput combines a native text input and a visibility button. NumberInput
 is a thin wrapper around MyGo's NumberInput: numeric editing,
@@ -247,6 +317,7 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 - 使用稳定的 `.Key(id)`；动画状态交给 MyGo，Element 只由挂载期所有者保存，不创建后台动画线程或手工 sleep。
 - 显隐退出期间保留稳定父容器；退出快照不能接收点击或焦点。通知使用原生 ToastViewportBase 管理生命周期。
 - 尊重系统 Preferences.ReduceMotion，原生动画 API 自动立即完成；自绘持续动画在 Draw 回调读取 Painter.ReduceMotion()，不在挂载期缓存偏好，实时切换时停止或恢复请求帧。
+- 工具标题扫光用于等待和运行中的可见行，活跃满 1 秒后以 180ms 淡入，单条倾斜高光以 2 秒从左向右扫过文字，再停顿 1 秒；扫动时请求 24 FPS，不改变布局、字体、图标或结果样式，结束时状态立即更新，正在扫动的高光扫完当前这一趟即停，不再开启下一趟；等待、停顿或减少动态效果时不补闪。
 - 复杂代码编辑器、diff 和长列表保持滚动、输入即时响应，不强制对内容重排添加高度动画。
 - 长清单或占据剩余空间的滚动区可用 `FadeReveal`：用只重绘的淡入淡出代替逐帧高度重排，关闭时立即停止交互，动效结束后释放内容；减少动态效果时立即收起。
 - 验证至少覆盖过渡中间帧、最终状态、减少动态效果，以及加载期间按钮位置／尺寸不变。
@@ -255,7 +326,7 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 
 浅色主题强调色须由宿主提供独立配色，不能把深色主题的浅强调色直接与灰色正文混合，否则会失去色相。文字／图标强调色与浅色背景、白色面板对比至少 4.5:1；主操作与开关、选中项共享强调色。普通操作保留中性色，避免整页所有按钮都变成主操作。
 
-Tooltip 必须使用 `uikit.Tooltip(anchor, text)` 或侧栏的 `RightTooltip`，不要直接调用 Element.Tooltip 绕过公共动效。统一 180ms 淡入淡出，保留原生 600ms 悬停延迟、键盘焦点和点击／Esc 关闭行为；右侧菜单提示保持右侧定位。公共入口提前挂载原生 overlay 父容器，保证第一个提示也有入场动画、最后一个提示有退场动画。
+有额外信息的 Tooltip 使用 `uikit.Tooltip(anchor, text)` 或侧栏的 `RightTooltip`；重复可见文字的提示改用 MyGo 原生 `TooltipTruncated()`，仅在文字确实被截断时显示。普通提示统一 180ms 淡入淡出，宿主设置 900ms 悬停延迟并关闭连续提示预热，保留键盘焦点和点击／Esc 关闭行为；右侧菜单提示保持右侧定位。公共入口提前挂载原生 overlay 父容器，保证第一个提示也有入场动画、最后一个提示有退场动画。
 
 需要指定方向时，使用 `TooltipWithPlacement(anchor, text, TooltipBottom)`；可选 `TooltipTop`、`TooltipBottom`、`TooltipLeft`、`TooltipRight`。方向为优先位置，空间不足时由 MyGo 自动避让。`Tooltip` 和 `RightTooltip` 分别保持原有上方、右侧行为。
 
@@ -265,7 +336,7 @@ Tooltip 必须使用 `uikit.Tooltip(anchor, text)` 或侧栏的 `RightTooltip`�
 
 - 普通操作、链接、工作区历史、附加目录、插件分组和 Git 仓库菜单统一走 `MenuButton`，内部使用 MyGo `MenuBase`；`MenuItem` 负责统一外观，框架负责键盘导航、选择后关闭、焦点归还和滚动。
 - 动态菜单用 `.Key(id)`；`open` 为 nil 时由控件持有，旧 `*bool` 只接收菜单事件，宿主主动开关用 `MenuButtonSignal`。不要再给菜单触发器挂 OnClick 手工切换开关，也不要给普通菜单项写关闭回调。触发器最终 Disabled 会关闭菜单，锁定外观可用 DimDisabled(false)。
-- 选中项保留淡底色与强调色字重，不画前置勾；未选中的悬停和键盘高亮用 SurfaceHover。副标题、尾部文本、图标与危险操作颜色在 `MenuItemOptions` 配置，次要文字显式接收宿主色，不借用占位色 TextMuted。
+- 选中项保留淡底色与强调色字重，不画前置勾；菜单、Select 和 Combobox 的高亮使用 MyGo 的 MenuHighlight。宿主设好 SurfaceHover 与 Text 后调用 ApplyMenuHighlight，让框架绘制的菜单与 UIKit 使用相同的中性底色和正文色，独立于 Accent。副标题、尾部文本、图标与危险操作颜色在 `MenuItemOptions` 配置，次要文字显式接收宿主色，不借用占位色 TextMuted。
 - `MenuOptions` 保留固定宽度、窗口限宽、高度上限、At/Self 对齐和间距；`MenuRow` 给自绘的 Git 状态行等内容提供同一份外观。信息面板仍用 PopoverBase，但其外观可复用 MenuPanel/MenuItemOn，不把信息列表变成可选菜单项。
 - 菜单里要固定的表头或底栏用 `NoScroll` 关掉面板整块滚动，固定分组用 `MenuFixedGroup`，中间的列表用 `MenuScrollingRows(窗口百分比, 高度上限, 固定分组高度)`。sticky 分组仍然让面板自己滚，滚动条会跨过表头与底栏，看起来像放错了位置：滚动条要始终属于它实际滚动的那个列表。
 - Windows/macOS 托盘右键菜单用 `TrayMenu` + 按需 `NewFlyout` 自绘，保持中性浅色外观；Windows 以本次右键的鼠标位置为锚点，优先对齐菜单面板左下角（不含阴影），在鼠标所在显示器边缘翻边或避让；FitContent/DPI 尺寸变化后保持同一锚点。macOS 仍按托盘图标居中弹出并由平台避让。基础尺寸为 140 DIP 宽、28 DIP 行高、12 DIP 字号和 16 DIP 图标；显示 DPI 由平台缩放，系统大字体仍参与文字测量与 FitContent。圆角、边框、阴影只画一层，复用 ContextMenuBase 的导航与关闭。Linux AppIndicator 保留可靠系统菜单入口。左键仍唤回主窗口，不全局切换 SetMenuPresentation；桌宠菜单及组件自带菜单不变。
@@ -300,7 +371,7 @@ mygo.App.WhenReady(func() {
 
 `TabsWithOptions(&state.Tab, TabOptions{Style: TabNative}, labels...)` 保留
 MyGo 原生外观。框架允许通过 `Choice(i)` 配置单个标签，但原生选中下划线仍由组件绘制。
-需要底色代替下划线、或需要 `TabOptions.Gesture` 拖动平移时，使用 A / C 的 `TabsBase`。
+需要底色代替下划线时使用 A / C 的 `TabsBase`。横向拖动使用 `ScrollTabs` 或 `ScrollTabsSignal`，宿主只保留 ScrollState，MyGo 通过父容器的 DragAxis 区分点击与拖动。
 
 ```go
 // A：笔直细线一级导航；二级只以文字色强调。
@@ -316,13 +387,19 @@ uikit.TabsWithOptions(&state.Provider,
 - 选中用原生 `Checked` 样式，与 `Hover` 分开；鼠标停在刚选中的项上时仍显示选中色。
 - 一级和二级使用不同强调方式，不叠加两条下划线或两层完整底框。
 - 标签字重固定，切换时不改变文字测量宽度；仅颜色／底色／底边平滑变化。
-- 页面水平溢出使用 `HorizontalScroller` 与调用方持有的滚动状态，不换行挤压内容区。
+- 页面水平溢出使用 `HorizontalScroller` 与调用方持有的滚动状态，不换行挤压内容区。滚轮与标签平移使用 MyGo `ScrollState.Target()` 累加尚未到达的目标位置，保留原生横向/Shift 滚动；到达边缘后将纵向滚轮交还外围滚动容器。
 - 当前页面统一采用 C；窗口顶端的工作区标签保持独立样式。
 
 ## 标题栏标签与窗口控件
 
-`WorkspaceTabOn`、`WorkspaceTabLabelOn` 和 `FileTabLabelOn` 提供独立的标题栏标签外观；页面内 Tabs 保留 A/C 变体。标题栏标签常规尺寸为 44 DIP 高、64–220 DIP 宽，活跃和悬停背景只改变绘制，不改变命中区和文字布局。关闭动作、标签文字、是否可关闭及提示由调用方提供。
+`WorkspaceTabOn`、`WorkspaceTabLabelOn` 和 `FileTabLabelOn` 提供独立的标题栏标签外观；页面内 Tabs 保留 A/C 变体。标题栏标签常规尺寸为 40 DIP 高、64–220 DIP 宽，活跃和悬停背景只改变绘制，不改变命中区和文字布局。关闭动作、标签文字、是否可关闭及提示由调用方提供。工作区原生拖拽采用 8 DIP 启动距离和不透明主题拖影，文件标签仍保留其自有交互。分栏统一使用 `SplitHandleWidth`（10 DIP 命中范围），不增加 1 DIP 分隔线的视觉厚度或改变面板布局。
 
 主题色、状态色、图标按钮和 Tooltip 统一走组件入口。文本对比和状态灯填充是不同的视觉语义，不以固定深色模式色值绘制浅色主题。Tooltip 身份绑定锚点，正文更新不重播动画，且不抢锚点悬停。
 
 Ally 特有的标题栏、工作区历史、终端、通知与启动策略见宿主仓库的 [应用界面约定](../../docs/native-ui-host.md)（复制组件包到其他项目不需要该文档）。
+
+`DragHandle` is a compact native in-window drag grip for editable lists.
+Pass an opaque row token instead of row data, and attach native `OnDrop`
+and `OnDragOver` to the destination row. The host owns validation, order
+updates, and rebinding after a structural edit; the grip never drags the
+row contents or native/system clipboard data.

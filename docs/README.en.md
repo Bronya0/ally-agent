@@ -45,9 +45,9 @@ Download a Windows, macOS or Linux package from [GitHub Releases](https://github
 ### Models and conversations
 
 - OpenAI Chat Completions, OpenAI Responses, Anthropic Messages and compatible services, plus ChatGPT login for models available to your authorized account.
-- Choose models independently per workspace. Provider and model presets include configurable reasoning effort, output limits, context windows and custom request headers.
-- Multiple API Keys with priority-based failover and recovery after cooldown. View provider reasoning fields or configure tags such as `reasoning_content`, `think` and `sink`.
-- Attach images for vision models and preview generated images in chat. On Windows, configure a speech transcription model and hold a shortcut to dictate into the composer.
+- Choose models independently per workspace. Selecting a built-in models.dev V2 provider and model preset fills the API format, URL and token limits; custom models remain manually configurable. Advanced settings support custom headers, output-limit fields and JSON request-body overrides.
+- Multiple API Keys with priority-based failover and recovery after cooldown. Automatically recognize structured reasoning and a leading `<think>…</think>` block.
+- Attach images as native multimodal input; the upstream model determines support. Preview generated images in chat. On Windows, configure a speech transcription model and hold a shortcut to dictate into the composer.
 - Save chat history and compact long conversations using a model-generated summary or local trimming. Track usage trends in the Token dashboard.
 - The session system prompt, workspace directory tree and tool set are frozen on the first request, so reusing a stable prefix can reach up to a 99.9% prompt cache hit rate.
 
@@ -75,6 +75,8 @@ Download a Windows, macOS or Linux package from [GitHub Releases](https://github
 2. Launch Ally and choose a project directory.
 3. Open **Models**, add a provider and enter the model name, API URL and API Key, or sign in with ChatGPT.
 4. Select a model below the chat composer and send your task. For remote development, add an SSH node and authorize it in the current workspace.
+
+**System requirements:** The current macOS release requires macOS 13 Ventura or later on both Intel and Apple Silicon. macOS 12 Monterey is not supported.
 
 On Windows, extract the ZIP and run `Ally.exe`. On macOS, open the DMG and drag `Ally.app` into Applications. The app uses ad-hoc signing and is not notarized; if macOS blocks the first launch, verify the download source and choose **Open Anyway** in **System Settings → Privacy & Security**. Linux packages are available for x64 and ARM64 and currently require manual downloads and replacement.
 

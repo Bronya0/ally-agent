@@ -8,7 +8,6 @@
 package app
 
 import (
-	"ally-dev/internal/tools/schemautil"
 	"bytes"
 	"context"
 	"crypto/sha256"
@@ -33,7 +32,9 @@ import (
 	"github.com/mark3labs/mcp-go/mcp"
 
 	"ally-dev/internal/tools/pathutil"
+	"ally-dev/internal/tools/schemautil"
 	toolshared "ally-dev/internal/tools/shared"
+
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -786,7 +787,8 @@ func (m *McpManager) newMcpClient(ctx context.Context, name string, cfg McpServe
 		// 私网许可与 http_request / web_fetch 同一个开关：关掉 allowPrivateNetwork
 		// 时 MCP 服务端也不该能把请求打到 localhost / 内网（旧实现写死放行，等于
 		// 绕过用户刚关掉的那道 SSRF 围栏）。
-		httpClient := proxyHTTPClient(networkCfg, allowPrivate, 0)
+		httpClient := proxyHTTPClientWithHeaderTimeout(networkCfg, allowPrivate, 0, 0)
+		restrictProviderRedirects(httpClient)
 		mcpClient, err = client.NewSSEMCPClient(cfg.URL, client.WithHeaders(cfg.Headers), client.WithHTTPClient(httpClient))
 		if err != nil {
 			return nil, fmt.Errorf("sse client failed: %w", err)
@@ -802,10 +804,12 @@ func (m *McpManager) newMcpClient(ctx context.Context, name string, cfg McpServe
 		// （mcpToolCallTimeout），握手与 tools/list 各有 initCtx/toolsCtx 上限，
 		// 都不依赖这里。WithHTTPTimeout 与 WithHTTPBasicClient 不能并用——后者
 		// 直接替换 client，会把前者的赋值整个丢掉。
+		httpClient := proxyHTTPClientWithHeaderTimeout(networkCfg, allowPrivate, 0, 0)
+		restrictProviderRedirects(httpClient)
 		mcpClient, err = client.NewStreamableHttpClient(
 			cfg.URL,
 			transport.WithHTTPHeaders(cfg.Headers),
-			transport.WithHTTPBasicClient(proxyHTTPClient(networkCfg, allowPrivate, 0)),
+			transport.WithHTTPBasicClient(httpClient),
 		)
 		if err != nil {
 			return nil, fmt.Errorf("http client failed: %w", err)
@@ -1896,34 +1900,13 @@ func cloneTools(tools []openai.Tool) []openai.Tool {
 		if t.Function != nil {
 			fn := *t.Function
 			if params, ok := fn.Parameters.(map[string]any); ok {
-				fn.Parameters = deepCopyJSONValue(params)
+				fn.Parameters = schemautil.CloneMap(params)
 			}
 			t.Function = &fn
 		}
 		out[i] = t
 	}
 	return out
-}
-
-// deepCopyJSONValue 递归拷贝 JSON Schema 的容器节点（map 与 slice）；标量本就
-// 不可变，原样返回。
-func deepCopyJSONValue(value any) any {
-	switch typed := value.(type) {
-	case map[string]any:
-		out := make(map[string]any, len(typed))
-		for key, val := range typed {
-			out[key] = deepCopyJSONValue(val)
-		}
-		return out
-	case []any:
-		out := make([]any, len(typed))
-		for i, val := range typed {
-			out[i] = deepCopyJSONValue(val)
-		}
-		return out
-	default:
-		return value
-	}
 }
 
 func (a *App) GetMcpServers() []map[string]any {
@@ -2385,6 +2368,19 @@ func (a *App) mcpWorkspaceRoot(cfg ConfigState) (string, error) {
 	return workspaceRoot(cfg)
 }
 
+func (a *App) newConfiguredMcpManager(root string) *McpManager {
+	manager := NewMcpManager(root, func() {
+		a.emitMcpStatus()
+	})
+	// Pin the config file to this App rather than the process-wide default.
+	manager.configPaths = []string{a.mcpUserConfigPath()}
+	manager.SetNetworkConfigProvider(func() ConfigState { return a.effectiveConfig(ConfigState{}) })
+	manager.SetWarningHandler(func(message string) {
+		a.emit("config:warning", map[string]any{"field": "mcp", "message": message})
+	})
+	return manager
+}
+
 func (a *App) RestartMcpServers() error {
 	a.mcpRestartMu.Lock()
 	defer a.mcpRestartMu.Unlock()
@@ -2403,16 +2399,7 @@ func (a *App) restartMcpServersLocked() error {
 	if a.ctx == nil {
 		return errors.New("application context is not ready")
 	}
-	manager := NewMcpManager(root, func() {
-		a.emitMcpStatus()
-	})
-	// Same pin as the startup path: the manager's default user config file is the
-	// process-wide one, which an App owning its own data directory must not use.
-	manager.configPaths = []string{a.mcpUserConfigPath()}
-	manager.SetNetworkConfigProvider(func() ConfigState { return a.effectiveConfig(ConfigState{}) })
-	manager.SetWarningHandler(func(message string) {
-		a.emit("config:warning", map[string]any{"field": "mcp", "message": message})
-	})
+	manager := a.newConfiguredMcpManager(root)
 	err = manager.startAll(a.ctx, func() {
 		if old := a.activeMcpManager(); old != nil {
 			old.Shutdown()

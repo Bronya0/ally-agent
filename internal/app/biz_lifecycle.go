@@ -114,18 +114,9 @@ func (a *App) startRuntime(ctx context.Context) error {
 	// Initialize MCP manager.
 	cfg, err := a.getConfig()
 	if err == nil {
-		root, _ := a.mcpWorkspaceRoot(a.runtimeConfig(cfg))
+		root, _ := a.mcpWorkspaceRoot(cfg)
 		if root != "" {
-			manager := NewMcpManager(root, func() {
-				a.emitMcpStatus()
-			})
-			// Pin the user config file to this App's data directory: the package
-			// default is the process-wide directory, which a test App must not share.
-			manager.configPaths = []string{a.mcpUserConfigPath()}
-			manager.SetNetworkConfigProvider(func() ConfigState { return a.effectiveConfig(ConfigState{}) })
-			manager.SetWarningHandler(func(message string) {
-				a.emit("config:warning", map[string]any{"field": "mcp", "message": message})
-			})
+			manager := a.newConfiguredMcpManager(root)
 			// 指针发布持 a.mu，读点统一走 activeMcpManager：启动期前端绑定
 			// 与聊天可能已经开始并发读这个字段。
 			a.mu.Lock()
@@ -166,6 +157,44 @@ func (a *App) runStartupMaintenance(ctx context.Context, workspace string) {
 	}
 }
 
+// cancelActiveRuns snapshots cancellable tasks under the admission lock, then
+// cancels outside it. Exiting closes admission; an update has its own guard.
+func (a *App) cancelActiveRuns(stopAdmission bool) {
+	a.mu.Lock()
+	if stopAdmission {
+		a.stopping = true
+	}
+	cancels := make([]context.CancelFunc, 0, len(a.runs)+len(a.compactingCancels))
+	for _, cancel := range a.runs {
+		cancels = append(cancels, cancel)
+	}
+	for _, cancel := range a.compactingCancels {
+		cancels = append(cancels, cancel)
+	}
+	a.mu.Unlock()
+	for _, cancel := range cancels {
+		cancel()
+	}
+}
+
+// waitActiveRuns returns the remaining task count when the deadline expires.
+func (a *App) waitActiveRuns(ctx context.Context) int {
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		a.mu.Lock()
+		remaining := len(a.runs) + len(a.compactingCancels)
+		a.mu.Unlock()
+		if remaining == 0 || ctx.Err() != nil {
+			return remaining
+		}
+		select {
+		case <-ctx.Done():
+		case <-tick.C:
+		}
+	}
+}
+
 // stopRuntime closes admission before cancelling runs, and waits for runChat's
 // deferred checkpoints before tearing down resources or releasing the data lock.
 func (a *App) stopRuntime(timeout time.Duration) error {
@@ -184,19 +213,7 @@ func (a *App) stopRuntime(timeout time.Duration) error {
 		a.runtime.cancel()
 	}
 
-	a.mu.Lock()
-	a.stopping = true
-	cancels := make([]context.CancelFunc, 0, len(a.runs)+len(a.compactingCancels))
-	for _, cancel := range a.runs {
-		cancels = append(cancels, cancel)
-	}
-	for _, cancel := range a.compactingCancels {
-		cancels = append(cancels, cancel)
-	}
-	a.mu.Unlock()
-	for _, cancel := range cancels {
-		cancel()
-	}
+	a.cancelActiveRuns(true)
 	deadline, stopDeadline := context.WithTimeout(context.Background(), timeout)
 	defer stopDeadline()
 	end, _ := deadline.Deadline()
@@ -205,22 +222,8 @@ func (a *App) stopRuntime(timeout time.Duration) error {
 	servicesDone := make(chan error, 1)
 	go func() { servicesDone <- a.stopAllServicesWithError() }()
 	shutdownErr := a.shutdownScheduledTasks(time.Until(end))
-	tick := time.NewTicker(20 * time.Millisecond)
-	defer tick.Stop()
-waitRuns:
-	for {
-		a.mu.Lock()
-		pending := len(a.runs) + len(a.compactingSessions)
-		a.mu.Unlock()
-		if pending == 0 {
-			break
-		}
-		select {
-		case <-deadline.Done():
-			shutdownErr = errors.Join(shutdownErr, errors.New("shutdown timed out waiting for task checkpoints"))
-			break waitRuns
-		case <-tick.C:
-		}
+	if a.waitActiveRuns(deadline) != 0 {
+		shutdownErr = errors.Join(shutdownErr, errors.New("shutdown timed out waiting for task checkpoints"))
 	}
 	var servicesErr error
 	resourceErr := waitRuntimeShutdown(deadline, func() error {

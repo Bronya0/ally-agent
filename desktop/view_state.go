@@ -175,7 +175,6 @@ func (a *desktop) setConversationBusy(t *conversation, busy bool) {
 	}
 	t.Busy = busy
 	t.publishActivity()
-	a.touchUI("rail-workspace-tree")
 	t.publishFooter()
 }
 

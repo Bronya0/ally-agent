@@ -15,6 +15,11 @@ func WorkspaceTabOn(row ui.Element, label, tip string, active, busy, canClose fu
 
 // WorkspaceTabLabelOn accepts a reactive label without remounting the tab.
 func WorkspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, active, busy, canClose func() bool, closeIcon *ui.SVG, close func(), secondary ...s.Color) ui.Element {
+	// Tabs are both click targets and drag sources. Use GTK's 8 DIP
+	// threshold rather than MyGo's 4 DIP default to keep a slightly moving
+	// click a click. The drag copy has its own opaque themed backing; the
+	// tab's normal appearance and native insertion guide do not change.
+	row.DragStartDistance(8).DragLook(s.Opacity(1), s.Background(s.Palette.Surface), s.Radius(8))
 	return workspaceTabLabelOn(row, label, tip, active, busy, canClose, closeIcon, close, secondary...)
 }
 
@@ -27,7 +32,7 @@ func FileTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, activ
 func workspaceTabLabelOn[V ui.StringValue](row ui.Element, label V, tip string, active, busy, canClose func() bool, closeIcon *ui.SVG, close func(), secondary ...s.Color) ui.Element {
 	c := ui.Current()
 	hover := ui.NewSignal(false)
-	row.Group().Label(label).Style(s.Height(44), s.NoShrink(true), s.MinWidth(64), s.MaxWidth(220),
+	row.Group().Label(label).Style(s.Height(CaptionHeight), s.NoShrink(true), s.MinWidth(64), s.MaxWidth(220),
 		s.Padding(0, GapSection), s.Gap(5), s.Align(s.Center), s.Cursor(s.CursorPointer)).OnHover(hover.Set)
 	Tooltip(row, func() string {
 		if busy() {

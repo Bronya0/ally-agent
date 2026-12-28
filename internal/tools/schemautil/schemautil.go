@@ -276,7 +276,8 @@ func sortedNames(names map[string]bool) []string {
 	return out
 }
 
-func cloneMap(m map[string]any) map[string]any {
+// CloneMap copies a JSON object and its nested JSON containers without projecting its schema.
+func CloneMap(m map[string]any) map[string]any {
 	if m == nil {
 		return nil
 	}
@@ -290,7 +291,7 @@ func cloneMap(m map[string]any) map[string]any {
 func cloneValue(v any) any {
 	switch val := v.(type) {
 	case map[string]any:
-		return cloneMap(val)
+		return CloneMap(val)
 	case []any:
 		out := make([]any, len(val))
 		for i, item := range val {
@@ -312,7 +313,7 @@ func deref(root map[string]any) map[string]any {
 	if root == nil {
 		return nil
 	}
-	cloned := cloneMap(root)
+	cloned := CloneMap(root)
 	// Without a local $ref there is nothing to resolve, and rebuilding the tree
 	// here would copy data cloneMap already made private. Tool schemas take this
 	// path on every chat request, so the skipped copy is the common case.

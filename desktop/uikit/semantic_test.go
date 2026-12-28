@@ -105,3 +105,26 @@ func TestRadioKeyboardAndSwitchLock(t *testing.T) {
 		t.Fatal("loading switch changed")
 	}
 }
+
+func TestToastLongTitleKeepsActionVisible(t *testing.T) {
+	clicked := false
+	tt := chineseTester(func() {
+		ui.Current().DisableAnimations()
+		ui.Button("show long toast").OnClick(func() {
+			ui.Current().AddToast(ui.Toast{Title: "The connection could not be completed. Check the configuration and try again.", Type: "error", Timeout: -1, Action: "Try again", OnAction: func() { clicked = true }})
+		})
+		Messages()
+	}, 320, 240)
+	t.Cleanup(tt.Close)
+	if err := tt.Click("show long toast"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	action, ok := tt.AccessNamed("Try again")
+	if !ok || action.Offscreen || action.Bounds.X < 0 || action.Bounds.X+action.Bounds.W > 321 {
+		t.Fatalf("toast action clipped: %+v", action)
+	}
+	if err := tt.Click("Try again"); err != nil || !clicked {
+		t.Fatalf("action not reachable: %v", err)
+	}
+}

@@ -36,9 +36,7 @@ func fadeColor(e ui.Element, key string, target style.Color) style.Color {
 // ---- Design tokens -------------------------------------------------------
 
 const (
-	chatMaxWidth         float32 = 1120
-	chatContentMaxWidth  float32 = chatMaxWidth - 40
-	settingsMaxWidth     float32 = 1040
+	settingsMaxWidth             = uikit.PageWidth
 	settingsControlWidth         = uikit.FormControlWidth
 	settingsNumberWidth  float32 = 200
 	// 间距与圆角刻度也只有一份，在 uikit 的 Gap*/Pad*/Radius*；这里只是别名。
@@ -48,7 +46,7 @@ const (
 	gapInline             = uikit.GapInline
 	gapField              = uikit.GapField
 	gapSection            = uikit.GapSection
-	gapPage       float32 = 18
+	gapPage               = uikit.PageGap
 	padRow                = uikit.PadRow
 	padCard               = uikit.PadCard
 	padPage               = uikit.PagePadding
@@ -68,7 +66,7 @@ const (
 	// collapses: 45 - 1 border - 4 padding leaves 40, and (40-32)/2 = 4 puts the
 	// square at 2 + 4 = 6, exactly where the expanded row starts.
 	widthRailCollapsed float32 = 45
-	railDividerWidth   float32 = 1
+	paneDividerWidth   float32 = 1
 	// railPadH is the collapsed rail's horizontal padding.
 	railPadH float32 = 2
 	// heightRailItemCollapsed is the side of a collapsed entry: a square badge,
@@ -133,7 +131,12 @@ const (
 // It stays at the palette's muted while Theme.TextMuted carries the fainter
 // placeholder tone, so pass it down to leaf helpers that only see the context.
 func (a *desktop) secondaryInk() style.Color { return a.currentPalette().muted }
-func colChrome(a *desktop) style.Color       { return a.currentPalette().chromeColor() }
+
+// Tool names use the existing appearance-aware accent; parameters, purposes
+// and timing remain secondary. Destructive and failed states use semantic ink.
+func (a *desktop) toolTitleInk() style.Color { return a.currentPalette().accent }
+
+func colChrome(a *desktop) style.Color { return a.currentPalette().chromeColor() }
 
 func colDanger() style.Color { return errCol }
 
@@ -172,16 +175,12 @@ func (p palette) chromeColor() style.Color {
 	return p.bg
 }
 
-func (p palette) homeBackground() style.Color {
-	return p.bg.Mix(p.panel, 0.55)
-}
-
 func (p palette) headerColor() style.Color {
 	if p.dark {
 		// One fixed neutral charcoal for every dark palette. Keep it distinct
 		// from the background-filled active workspace tab, and keep window
 		// controls on the same surface.
-		return style.Hex("#353535")
+		return style.Hex("#28282a")
 	}
 	if p.header.A != 0 {
 		return p.header
@@ -190,7 +189,7 @@ func (p palette) headerColor() style.Color {
 	if base.A == 0 {
 		base = p.panel
 	}
-	return base.Mix(p.accent, 0.18)
+	return base.Mix(p.accent, 0.08)
 }
 
 // Resting edges — cards, chips, inputs, buttons, popups — are the palette line
@@ -377,6 +376,10 @@ func (a *desktop) theme() *ui.Theme {
 	t.SurfaceHover = p.hover
 	t.SurfacePressed = p.hover
 	t.Border = p.line
+	// Give each tooltip its own dwell time instead of flashing a chain of
+	// prompts as the pointer moves across the toolbar.
+	t.TooltipDelay = 900 * time.Millisecond
+	t.TooltipWarm = -1
 	t.ScrollbarWidth = 4
 	t.Scrollbar = p.text.Alpha(0.24)
 	t.Accent = p.accent
@@ -396,6 +399,7 @@ func (a *desktop) theme() *ui.Theme {
 	}
 	t.AccentText = p.accentText
 	t.Text = p.text
+	uikit.ApplyMenuHighlight(t)
 	// TextMuted carries the placeholder tone: MyGo paints empty inputs in it.
 	// Secondary text keeps muted through secondaryInk, passed down from the
 	// palette by the caller.
@@ -432,7 +436,7 @@ var (
 	faint          = style.Hex("#6f6f74")
 	okColor        = style.Hex("#4ec87e")
 	warnCol        = style.Hex("#d9a441")
-	errCol         = style.Hex("#e85454")
+	errCol         = style.Hex("#f07878")
 )
 
 // ---- Icons ---------------------------------------------------------------
@@ -483,15 +487,21 @@ var iconPaths = map[string]string{
 	"play":        `<path d="m6 4 14 8-14 8z"/>`,
 	"microphone":  `<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5m-4 0h8"/>`,
 	"stop":        `<rect x="6" y="6" width="12" height="12" rx="1"/>`,
+	"fileplus":    `<path d="M6 3h8l4 4v14H6zM14 3v5h4M8.5 14h7M12 10.5v7"/>`,
+	"calculator":  `<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M9 12h.5m5 0h.5M9 17h.5m5 0h.5"/>`,
+	"camera":      `<rect x="3" y="6" width="18" height="14" rx="2"/><path d="M8 6l2-3h4l2 3"/><circle cx="12" cy="13" r="3.5"/>`,
+	"transfer":    `<path d="M3 8h18l-4-4M21 16H3l4 4"/>`,
 	"file":        `<path d="M6 2h8l4 4v16H6zM14 2v5h5"/>`,
 	"code":        `<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>`,
 	"image":       `<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 16-5-5-6 6"/>`,
+	"fork":        `<circle cx="5" cy="12" r="2.5"/><circle cx="18" cy="5" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="m7.2 11 8.6-4.8M7.2 13l8.6 4.8"/>`,
 	"link":        `<path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1"/>`,
 	"external":    `<path d="M14 3h7v7M21 3l-9 9M18 14v6H4V6h6"/>`,
 	"search":      `<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>`,
 	"filter":      `<path d="M3 5h18l-7 8v6l-4 2v-8z"/>`,
 	"chevron":     `<path d="m9 6 6 6-6 6"/>`,
 	"chevrondown": `<path d="m6 9 6 6 6-6"/>`,
+	"chevronup":   `<path d="m6 15 6-6 6 6"/>`,
 	"arrowup":     `<path d="M12 19V5m-7 7 7-7 7 7"/>`,
 	"arrowdown":   `<path d="M12 5v14m7-7-7 7-7-7"/>`,
 	"dot":         `<circle cx="12" cy="12" r="4"/>`,
@@ -519,6 +529,8 @@ var icons = func() map[string]*ui.SVG {
 	for k, p := range iconPaths {
 		m[k] = ui.MustParseSVG([]byte(`<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">` + p + `</svg>`))
 	}
+	// Expose the existing speech-bubble glyph separately from the Agent rail icon.
+	m["chat-bubble"] = m["chat"]
 	return m
 }()
 

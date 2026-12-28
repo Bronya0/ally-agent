@@ -15,7 +15,7 @@ func TestPlanPanelSpringsOpenAsThePlanArrives(t *testing.T) {
 	a := &desktop{page: "chat", tabs: []*conversation{conv}, prefs: defaultPrefs()}
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			a.planPanel(conv)
+			a.activityPanel(conv)
 			ui.Text("below")
 		})
 	}, 900, 700)

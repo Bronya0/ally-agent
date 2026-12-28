@@ -369,13 +369,14 @@ func TestStatsHeatmapKeepsFirstDayOf31DayMonth(t *testing.T) {
 	}
 }
 
-func TestStatsLegacyUncachedInputCountsTowardsHitRate(t *testing.T) {
+func TestStatsMissingCacheTelemetryDoesNotCountTowardsHitRate(t *testing.T) {
 	summary := summarizeStatsRecords([]statsRecord{
 		{InputTokens: 100, CacheHitTokens: 80, CacheMissTokens: 20},
+		{InputTokens: 100, CacheHitTokens: 80}, // older hit-only record
 		{InputTokens: 100},
 	})
-	if summary.CacheHitRate != 0.4 || summary.CacheMissTokens != 120 {
-		t.Fatalf("legacy uncached input was omitted: %+v", summary)
+	if summary.CacheHitRate != 0.8 || summary.CacheMissTokens != 40 || summary.InputTokens != 300 {
+		t.Fatalf("missing cache telemetry affected the hit rate or input total: %+v", summary)
 	}
 }
 

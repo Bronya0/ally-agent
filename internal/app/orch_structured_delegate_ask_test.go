@@ -135,7 +135,13 @@ func TestStructuredDelegateAskUsesSameToolCallAndOnlyParentPopup(t *testing.T) {
 					qid, oid = "q1", "o2"
 				}
 				answer, _ := json.Marshal(delegateAskAnswer{AskID: notice.askID, Answers: []AskSubmittedAnswer{{QuestionID: qid, SelectedOptionIDs: []string{oid}}}})
-				calls.WriteString(sseChatToolCallChunk("send-"+role, "subagent", string(mustDelegateTestJSON(map[string]any{"action": "send", "id": notice.id, "task": string(answer)}))))
+				args := map[string]any{"action": "send", "id": notice.id}
+				if role == "storage" {
+					args["answer"] = json.RawMessage(answer)
+				} else {
+					args["task"] = string(answer) // Legacy double-encoded answer.
+				}
+				calls.WriteString(sseChatToolCallChunk("send-"+role, "subagent", string(mustDelegateTestJSON(args))))
 			}
 			fmt.Fprint(w, calls.String()+sseChatFinishChunk("tool_calls")+sseDone)
 			return
@@ -155,8 +161,8 @@ func TestStructuredDelegateAskUsesSameToolCallAndOnlyParentPopup(t *testing.T) {
 	defer a.CancelRun(runID)
 	popup := awaitChildTest(t, userAsks)
 	notices := awaitChildTest(t, questionsSeen)
-	if len(a.subSem) != 0 {
-		t.Fatalf("waiting children still hold slots: %d", len(a.subSem))
+	if slotsInUse(a) != 0 {
+		t.Fatalf("waiting children still hold slots: %d", slotsInUse(a))
 	}
 	first, second := notices["storage"], notices["style"]
 	wrong, _ := json.Marshal(delegateAskAnswer{AskID: second.askID, Answers: []AskSubmittedAnswer{{QuestionID: "q1", SelectedOptionIDs: []string{"o2"}}}})
@@ -249,7 +255,7 @@ func TestStructuredDelegateAskCancelReleasesWaitAndRejectsReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	askID := awaitChildTest(t, waiting)
-	if len(a.subSem) != 0 {
+	if slotsInUse(a) != 0 {
 		t.Fatal("pending child ask retained its execution slot")
 	}
 	if err := a.CancelSubagent("s", receipt.AgentID); err != nil {
@@ -261,7 +267,7 @@ func TestStructuredDelegateAskCancelReleasesWaitAndRejectsReply(t *testing.T) {
 		t.Fatal("cancelled ask accepted a stale reply")
 	}
 	children := a.GetSubagents()
-	if len(children) != 1 || children[0].Status != "cancelled" || len(a.subSem) != 0 || len(h.recorded()) != 1 {
-		t.Fatalf("cancelled worker did not cleanly stop: children=%+v slots=%d requests=%d", children, len(a.subSem), len(h.recorded()))
+	if len(children) != 1 || children[0].Status != "cancelled" || slotsInUse(a) != 0 || len(h.recorded()) != 1 {
+		t.Fatalf("cancelled worker did not cleanly stop: children=%+v slots=%d requests=%d", children, slotsInUse(a), len(h.recorded()))
 	}
 }

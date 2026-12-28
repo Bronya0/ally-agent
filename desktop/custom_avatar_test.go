@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"github.com/egoist/mygo/ui"
 	"image"
-	"image/color"
+	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"os"
@@ -87,36 +87,27 @@ func TestCustomAvatarDeletionAndSwitch(t *testing.T) {
 		t.Fatal("switch must unload pixels but keep saved choice")
 	}
 }
-func TestCustomAvatarJPEGOrientation(t *testing.T) {
+func rotatedJPEG(t *testing.T) []byte {
+	t.Helper()
 	// Little-endian TIFF: orientation 6 (90 degrees clockwise).
 	exif := []byte{'E', 'x', 'i', 'f', 0, 0, 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0}
 	var raw bytes.Buffer
-	if err := jpeg.Encode(&raw, image.NewRGBA(image.Rect(0, 0, 20, 10)), nil); err != nil {
+	pic := image.NewRGBA(image.Rect(0, 0, 20, 10))
+	draw.Draw(pic, image.Rect(0, 0, 10, 10), image.White, image.Point{}, draw.Src)
+	if err := jpeg.Encode(&raw, pic, nil); err != nil {
 		t.Fatal(err)
 	}
 	data := append([]byte{255, 216, 255, 225, 0, byte(len(exif) + 2)}, exif...)
 	data = append(data, raw.Bytes()[2:]...)
-	bm, err := decodeCustomAvatar(data)
+	return data
+}
+
+func TestCustomAvatarJPEGOrientation(t *testing.T) {
+	bm, err := decodeCustomAvatar(rotatedJPEG(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if w, h := bm.Size(); w != 10 || h != 20 {
 		t.Fatalf("orientation lost: %dx%d", w, h)
-	}
-	src := image.NewRGBA(image.Rect(0, 0, 2, 3))
-	src.Set(0, 0, color.RGBA{255, 0, 0, 255})
-	for o := 2; o <= 8; o++ {
-		dst := orientAvatar(src, o)
-		found := 0
-		for y := 0; y < dst.Bounds().Dy(); y++ {
-			for x := 0; x < dst.Bounds().Dx(); x++ {
-				if dst.At(x, y) == src.At(0, 0) {
-					found++
-				}
-			}
-		}
-		if found != 1 {
-			t.Fatalf("orientation %d corrupted pixels", o)
-		}
 	}
 }

@@ -27,7 +27,8 @@ type ImageGenerationConfig struct {
 	EditModel     *ModelIdentity     `json:"editModel"`
 }
 
-func cloneImageConfig(source *ImageGenerationConfig) *ImageGenerationConfig {
+// CloneImageConfig returns a private copy of the image registry and identities.
+func CloneImageConfig(source *ImageGenerationConfig) *ImageGenerationConfig {
 	if source == nil {
 		return nil
 	}

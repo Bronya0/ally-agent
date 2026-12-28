@@ -8,6 +8,7 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -18,7 +19,6 @@ import (
 func surfaceBorder() s.Color {
 	return s.Palette.Border
 }
-func surfaceFill() s.Color { return s.Palette.Surface }
 
 // Composer pickers share native dismissal and track the width and position of
 // the row they belong to, without changing transcript layout.

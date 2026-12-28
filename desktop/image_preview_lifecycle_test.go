@@ -44,6 +44,53 @@ func TestImagePreviewDecodeBoundsAndInvalidInput(t *testing.T) {
 	}
 }
 
+func TestImagePreviewScalesAndOrientsJPEG(t *testing.T) {
+	a := &desktop{core: &backend.App{}}
+	data := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(rotatedJPEG(t))
+	bitmap, err := a.decodeImagePreviewBitmap("", data, 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w, h := bitmap.Size(); w != 5 || h != 10 {
+		t.Fatalf("expected upright 5x10 preview, got %dx%d", w, h)
+	}
+}
+
+func TestAttachmentJPEGOrientationSurvivesCompressionAndRestore(t *testing.T) {
+	data := rotatedJPEG(t)
+	// Force the upload path to re-encode the JPEG without its EXIF metadata.
+	data = append(data, make([]byte, modelImagePassthroughBytes)...)
+	prepared := prepareImageData(preparedAttachment{}, data)
+	if prepared.input.Error != "" || prepared.preview == nil {
+		t.Fatalf("prepare: %s", prepared.input.Error)
+	}
+	if b := prepared.preview.Bounds(); b.Dx() >= b.Dy() {
+		t.Fatalf("composer preview is sideways: %v", b)
+	}
+	a := &desktop{core: &backend.App{}}
+	for _, url := range []string{"data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(data), prepared.input.DataURL} {
+		bm, restore, err := a.decodeAttachmentBitmap("", url, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w, h := bm.Size(); w != 5 || h != 10 {
+			t.Fatalf("sideways thumbnail: %dx%d", w, h)
+		}
+		restored, err := restore()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b := restored.Bounds(); b.Dx() != 5 || b.Dy() != 10 {
+			t.Fatalf("restored thumbnail: %v", b)
+		}
+		top, _, _, _ := restored.At(2, 1).RGBA()
+		bottom, _, _, _ := restored.At(2, 8).RGBA()
+		if top <= bottom {
+			t.Fatal("JPEG lost its clockwise orientation or content")
+		}
+	}
+}
+
 func TestImagePreviewDecodeWaiterCancels(t *testing.T) {
 	slot := make(chan struct{}, 1)
 	slot <- struct{}{}

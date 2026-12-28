@@ -139,15 +139,22 @@ func TestCollapsibleCardPreservesHostState(t *testing.T) {
 
 func TestAdaptiveInputCardPreservesFocusedEditorAndDrop(t *testing.T) {
 	integrated, draft := ui.NewSignal(true), ui.NewSignal("")
+	hover := ui.NewSignal(false)
 	var paths []string
+	drops := 0
 	tt := ui.NewTester(func() {
 		ui.Current().DisableAnimations()
-		AdaptiveInputCard("card", integrated.Get).Children(func() {
-			input := ui.TextAreaBase(draft)
-			input.Label("Draft").Key("draft")
-			AdaptiveTextAreaChrome(input, AdaptiveTextAreaOptions{
-				Integrated: integrated.Get, IntegratedHeight: func() (float32, float32) { return 140, 200 },
-				InlineMinHeight: 58, InlineMaxHeight: 200, OnFileDrop: func(p []string) { paths = p },
+		AdaptiveInputCard("card", integrated.Get, hover.Get).Children(func() {
+			ui.Show(integrated.Get, func() { AdaptiveInputHeader("greeting", nil).Children(func() { ui.Text("Welcome") }) })
+			AdaptiveInputBody(integrated.Get).Children(func() {
+				input := ui.TextAreaBase(draft)
+				input.Label("Draft").Key("draft")
+				AdaptiveTextAreaChrome(input, AdaptiveTextAreaOptions{
+					Integrated: integrated.Get, IntegratedHeight: func() (float32, float32) { return 140, 200 },
+					InlineMinHeight: 58, InlineMaxHeight: 200, FileHover: hover,
+					OnFileDrop: func(p []string) { paths = p; drops++ },
+				})
+				ui.Text("Footer")
 			})
 		})
 	}, 500, 260)
@@ -158,6 +165,18 @@ func TestAdaptiveInputCardPreservesFocusedEditorAndDrop(t *testing.T) {
 	tt.Type("AB")
 	tt.Key(0, ui.KeyLeft)
 	before, _ := tt.Find("Draft")
+	if !tt.DragFiles(before.Center()) || !hover.Peek() {
+		t.Fatal("integrated input did not accept the drag and indicate hover")
+	}
+	tt.Frame()
+	during, _ := tt.Find("Draft")
+	if before != during {
+		t.Fatal("hover changed the input's layout")
+	}
+	footer, _ := tt.Find("Footer")
+	if tt.DragFiles(footer.Center()) || hover.Peek() {
+		t.Fatal("non-drop footer falsely advertised a drop")
+	}
 	integrated.Set(false)
 	tt.Frame()
 	after, ok := tt.Find("Draft")
@@ -168,11 +187,15 @@ func TestAdaptiveInputCardPreservesFocusedEditorAndDrop(t *testing.T) {
 	if draft.Peek() != "AXB" {
 		t.Fatalf("lost caret: %q", draft.Peek())
 	}
-	if !tt.DragFiles(after.Center()) {
-		t.Fatal("drop target inactive")
+	if !tt.DragFiles(after.Center()) || !hover.Peek() {
+		t.Fatal("inline drop target inactive")
 	}
-	if !tt.DropFiles(after.Center(), "/example.txt") || len(paths) != 1 || paths[0] != "/example.txt" {
-		t.Fatalf("drop callback: %v", paths)
+	tt.DragFilesOut()
+	if hover.Peek() {
+		t.Fatal("hover remained after drag leave")
+	}
+	if !tt.DropFiles(after.Center(), "/example.txt") || len(paths) != 1 || paths[0] != "/example.txt" || drops != 1 || hover.Peek() {
+		t.Fatalf("drop callbacks=%d paths=%v hover=%v", drops, paths, hover.Peek())
 	}
 }
 

@@ -240,16 +240,9 @@ func (a *desktop) editModel(index int) {
 	} else {
 		a.modelDraft = backend.ModelConfig{AuthType: "api_key", ProviderName: customProviderName, APIFormat: backend.APIFormatOpenAIChat, BaseURL: "https://api.deepseek.com", Model: defaultChatModelID, MaxTokens: 131072, ContextWindow: 1000000}
 	}
-	if a.modelDraft.TokenParam == "" {
-		a.modelDraft.TokenParam = "auto"
-	}
-	if a.modelDraft.ReasoningTag == "" {
-		a.modelDraft.ReasoningTag = "reasoning_content"
-	}
-	// Only a fresh draft is empty here: saved entries went through the backend's
-	// normalizeModelEntry, which rewrites every spelling of "none" to "auto".
+	// Let the provider choose its default unless the user selects an effort.
 	if a.modelDraft.ReasoningEffort == "" {
-		a.modelDraft.ReasoningEffort = "max"
+		a.modelDraft.ReasoningEffort = "auto"
 	}
 	a.modelAuthChoice = "API Key"
 	if a.modelDraft.AuthType == "chatgpt_oauth" {
@@ -258,6 +251,11 @@ func (a *desktop) editModel(index int) {
 	a.modelKeys = append([]string(nil), a.modelDraft.APIKeys...)
 	if len(a.modelKeys) == 0 {
 		a.modelKeys = []string{a.modelDraft.APIKey}
+	}
+	a.modelBody = ""
+	if len(a.modelDraft.CustomBody) > 0 {
+		raw, _ := json.MarshalIndent(a.modelDraft.CustomBody, "", "  ")
+		a.modelBody = string(raw)
 	}
 	a.modelHeaders = ""
 	if len(a.modelDraft.CustomHeaders) > 0 {
@@ -335,9 +333,20 @@ func (a *desktop) updateModelLabels(before *backend.ModelIdentity, after backend
 		update(t)
 	}
 }
+func (a *desktop) reconcileTokenField() {
+	switch a.modelDraft.APIFormat {
+	case backend.APIFormatAnthropicMessages:
+		a.modelDraft.TokenField = ""
+	case backend.APIFormatOpenAIResponses:
+		if a.modelDraft.TokenField != "omit" {
+			a.modelDraft.TokenField = ""
+		}
+	}
+}
+
 func (a *desktop) preparedModelDraft() (backend.ModelConfig, error) {
 	m := a.modelDraft
-	maxTokens, err := parseModelNumberInput(a.modelForm.MaxTokensInput, 2_000_000, "Max Tokens")
+	maxTokens, err := parseModelNumberInput(a.modelForm.MaxTokensInput, maxModelOutputTokens, "Max Tokens")
 	if err != nil {
 		return m, err
 	}
@@ -360,6 +369,12 @@ func (a *desktop) preparedModelDraft() (backend.ModelConfig, error) {
 		m.APIKey = ""
 		if len(m.APIKeys) > 0 {
 			m.APIKey = m.APIKeys[0]
+		}
+		m.CustomBody = nil
+		if strings.TrimSpace(a.modelBody) != "" {
+			if err := json.Unmarshal([]byte(a.modelBody), &m.CustomBody); err != nil || m.CustomBody == nil {
+				return m, fmt.Errorf("%s", locales.Text("自定义请求体必须是 JSON 对象"))
+			}
 		}
 		m.CustomHeaders = nil
 		if strings.TrimSpace(a.modelHeaders) != "" {
@@ -401,11 +416,16 @@ func (a *desktop) preparedModelDraft() (backend.ModelConfig, error) {
 		m.APIKey = ""
 		m.APIKeys = nil
 		m.CustomHeaders = nil
+		m.TokenField = ""
+		m.CustomBody = nil
 		if m.ContextWindow <= 0 {
 			m.ContextWindow = 512000
 		}
 	} else if strings.TrimSpace(m.Model) == "" || strings.TrimSpace(m.BaseURL) == "" {
 		return m, fmt.Errorf("%s", locales.Text("请填写模型 ID 和 API 地址"))
+	}
+	if err := backend.ValidateModelOverrides(m); err != nil {
+		return m, err
 	}
 	return m, nil
 }

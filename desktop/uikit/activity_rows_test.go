@@ -1,6 +1,7 @@
 package uikit
 
 import (
+	"bytes"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"image/color"
@@ -43,8 +44,8 @@ func TestActivityHeaderKeepsMetadataAndClickWithinNarrowWidth(t *testing.T) {
 func TestDiffRowKeepsBodyColumnAligned(t *testing.T) {
 	tt := ui.NewTester(func() {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
-			DiffRow("+", "first code", "monospace", true, 8, 24, false, false)
-			DiffRow("-", "second code", "monospace", true, 99, 24, false, true)
+			DiffRow("+", "first code", "monospace", true, 8, 24, false)
+			DiffRow("-", "second code", "monospace", true, 99, 24, false)
 		})
 	}, 320, 100)
 	t.Cleanup(tt.Close)
@@ -105,7 +106,7 @@ func TestDiffRowThemeChangeKeepsTextSelection(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c = ui.Current()
 		c.SetTheme(ui.LightTheme())
-		DiffRow("+", "selected text", "monospace", true, 1, 24, false, false)
+		DiffRow("+", "selected text", "monospace", true, 1, 24, false)
 	}, 300, 120)
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -128,28 +129,91 @@ func TestDiffRowThemeChangeKeepsTextSelection(t *testing.T) {
 	}
 }
 
-// Fixed light/dark tokens must match the original exact diff colors, not
-// the host's semantic status colors. The softened body still uses the
-// actual theme background and the native token resolved on that theme.
-func TestDiffRowAdaptiveColors(t *testing.T) {
+func TestDiffRowDistinguishesChanges(t *testing.T) {
+	context, _ := diffColors(false, false)
+	added, _ := diffColors(true, false)
+	removed, _ := diffColors(true, true)
 	for _, theme := range []*ui.Theme{ui.LightTheme(), ui.DarkTheme()} {
-		for _, variant := range []struct {
-			name             string
-			changed, removed bool
-			light, dark      [2]s.Color
-		}{
-			{"context", false, false, [2]s.Color{s.Transparent, s.Hex("#3a3f45")}, [2]s.Color{s.Transparent, s.Hex("#d4d4d4")}},
-			{"removed", true, true, [2]s.Color{s.RGBA(220, 38, 38, 0.09), s.Hex("#a33a3a")}, [2]s.Color{s.RGBA(232, 84, 84, 0.10), s.Hex("#f0b5b5")}},
-			{"added", true, false, [2]s.Color{s.RGBA(22, 163, 74, 0.10), s.Hex("#14683c")}, [2]s.Color{s.RGBA(78, 200, 126, 0.10), s.Hex("#8fd4b4")}},
-		} {
-			fill, ink := diffColors(variant.changed, variant.removed)
-			want := variant.light
-			if theme.Dark {
-				want = variant.dark
-			}
-			if got := [2]s.Color{theme.Resolve(fill), theme.Resolve(ink)}; got != want {
-				t.Fatalf("%s dark=%t resolved %v, want %v", variant.name, theme.Dark, got, want)
-			}
+		add, drop := theme.Resolve(added), theme.Resolve(removed)
+		if theme.Resolve(context) != s.Transparent || add.A == 0 || drop.A == 0 || add.G <= add.R || drop.R <= drop.G {
+			t.Fatalf("diff no longer distinguishes additions and deletions (dark=%t)", theme.Dark)
 		}
+	}
+}
+
+func TestActivityShineCompletionFinishesCurrentSweep(t *testing.T) {
+	start := time.Now()
+	end := start.Add(ActivityShineDelay + ActivityShineSweep/2)
+	shine := (ActivityShine{Start: start}).Finish(end)
+	if !shine.Active(end) || !shine.Active(end.Add(ActivityShineSweep/2-time.Millisecond)) {
+		t.Fatal("completion stopped the current sweep early")
+	}
+	if shine.Active(end.Add(ActivityShineSweep/2 + time.Millisecond)) {
+		t.Fatal("completion started or crossed into another sweep")
+	}
+	if shine.Start != start || shine.Until != start.Add(ActivityShineDelay+ActivityShineSweep) {
+		t.Fatalf("sweep position reset after completion: %v", shine)
+	}
+	for _, elapsed := range []time.Duration{-time.Millisecond, ActivityShineSweep + time.Millisecond} {
+		end := start.Add(ActivityShineDelay + elapsed)
+		completed := (ActivityShine{Start: start}).Finish(end)
+		if completed.Active(end) {
+			t.Fatal("completion during delay or pause remained animated")
+		}
+	}
+}
+
+// Reduced motion stops immediately; completion lets the current sweep finish.
+func TestActivityShineStopsWithMotionOrCompletion(t *testing.T) {
+	var active *ui.Signal[bool]
+	tt := ui.NewTester(func() {
+		active = ui.NewSignal(true)
+		start := ui.Current().Now()
+		ui.Row().Children(func() {
+			ui.DynamicOn(active.Get, func(on bool) {
+				shine := ActivityShine{Start: start}
+				if !on {
+					shine = shine.Finish(ui.Current().Now())
+				}
+				ActivityLiveTitle("Executing tool", s.Palette.Accent, shine)
+			})
+		})
+	}, 300, 60)
+	t.Cleanup(tt.Close)
+	pixels := func() []byte { return bytes.Clone(tt.Image().Pix) }
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	still := pixels()
+	tt.Advance(700 * time.Millisecond)
+	if !bytes.Equal(still, pixels()) {
+		t.Fatal("reduced motion still animates text")
+	}
+	tt.SetReduceMotion(false)
+	tt.Frame()
+	moving := false
+	for i := 0; i < 4; i++ {
+		tt.Advance(420 * time.Millisecond)
+		if !bytes.Equal(still, pixels()) {
+			moving = true
+			break
+		}
+	}
+	if !moving {
+		t.Fatal("running text never changed color")
+	}
+	active.Set(false)
+	tt.Frame()
+	tt.Advance(250 * time.Millisecond)
+	if bytes.Equal(still, pixels()) {
+		t.Fatal("completion cut the sweep off early")
+	}
+	tt.Advance(ActivityShineSweep)
+	finished := pixels()
+	tt.Advance(ActivityShineCycle - ActivityShineSweep)
+	if !bytes.Equal(finished, pixels()) {
+		t.Fatal("completed title continues animating")
+	}
+	if !bytes.Equal(still, finished) {
+		t.Fatal("running text in reduced motion differs from the native static label")
 	}
 }

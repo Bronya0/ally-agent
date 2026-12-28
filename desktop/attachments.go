@@ -191,7 +191,7 @@ func prepareImageData(result preparedAttachment, data []byte) preparedAttachment
 		result.input.Error = e.Error()
 		return result
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
+	img, err := decodeAttachmentPixels(data, modelImageMaxEdge)
 	if err != nil {
 		result.input.Error = locales.Text("无法读取图片：") + err.Error()
 		return result
@@ -213,7 +213,7 @@ func prepareImageData(result preparedAttachment, data []byte) preparedAttachment
 	// than a few hundred DIPs.
 	if typ == "" || len(data) > modelImagePassthroughBytes || max(cfg.Width, cfg.Height) > modelImageMaxEdge {
 		var out bytes.Buffer
-		err = jpeg.Encode(&out, opaqueOnWhite(img, modelImageMaxEdge), &jpeg.Options{Quality: modelImageJPEGQuality})
+		err = jpeg.Encode(&out, opaqueOnWhite(img), &jpeg.Options{Quality: modelImageJPEGQuality})
 		if err != nil {
 			result.input.Error = locales.Text("图片转换失败：") + err.Error()
 			return result
@@ -229,26 +229,40 @@ func prepareImageData(result preparedAttachment, data []byte) preparedAttachment
 	return result
 }
 
-// opaqueOnWhite scales src to fit edge and flattens it onto white. JPEG has no
+// decodeAttachmentPixels runs on a worker after the header budget check.
+// JPEG must be upright before re-encoding strips EXIF. Draw only the bounded
+// bitmap to obtain the pixels needed by the upload and thumbnail encoders.
+func decodeAttachmentPixels(data []byte, limit int) (image.Image, error) {
+	if bytes.HasPrefix(data, []byte{0xff, 0xd8}) {
+		bm, err := ui.DecodeBitmapScaled(data, limit)
+		if err != nil {
+			return nil, err
+		}
+		w, h := bm.Size()
+		return ui.RenderDraw(w, h, 1, func(p *ui.Painter, r ui.Rect) { p.Image(bm, r, ui.Contain) }), nil
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return nil, err
+	}
+	return resizeImage(img, limit), nil
+}
+
+// opaqueOnWhite flattens a bounded image onto white. JPEG has no
 // alpha channel and Go's encoder writes a transparent pixel as black, so a
 // transparent PNG (an icon, a screenshot with rounded corners) would reach the
 // model as a dark block.
-func opaqueOnWhite(src image.Image, edge int) image.Image {
-	scaled := resizeImage(src, edge)
-	b := scaled.Bounds()
+func opaqueOnWhite(src image.Image) image.Image {
+	b := src.Bounds()
 	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
 	for i := 0; i < len(dst.Pix); i += 4 {
 		dst.Pix[i], dst.Pix[i+1], dst.Pix[i+2], dst.Pix[i+3] = 0xff, 0xff, 0xff, 0xff
 	}
-	draw.Draw(dst, dst.Bounds(), scaled, b.Min, draw.Over)
+	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Over)
 	return dst
 }
 
 func resizeImage(src image.Image, limit int) image.Image {
-	return resizeImageWithScaler(src, limit, draw.CatmullRom)
-}
-
-func resizeImageWithScaler(src image.Image, limit int, scaler draw.Scaler) image.Image {
 	b := src.Bounds()
 	w, h := b.Dx(), b.Dy()
 	if w <= limit && h <= limit {
@@ -262,7 +276,7 @@ func resizeImageWithScaler(src image.Image, limit int, scaler draw.Scaler) image
 		h = limit
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	scaler.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
+	draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
 	return dst
 }
 
@@ -782,6 +796,12 @@ func (t *conversation) publishAttachmentTiles() {
 	}
 }
 
+// attachmentIsToolImage reports images produced by tools, including rows saved
+// before the explicit mark existed.
+func attachmentIsToolImage(att map[string]any) bool {
+	return boolOf(att, "toolImage") || boolOf(att, "generated") || strings.HasSuffix(str(att, "id"), "-image")
+}
+
 type attachmentTileState struct {
 	bitmap   *ui.Bitmap
 	ref, err string
@@ -817,6 +837,9 @@ func (a *desktop) messageAttachmentTile(t *conversation, att map[string]any, lon
 				w, h := bm.Size()
 				dw, dh := fitBox(float32(w), float32(h), maxW, maxH)
 				tip := fmt.Sprintf("%s\n%d×%d", name, w, h) + locales.Text(" · 点击放大")
+				if attachmentIsToolImage(att) {
+					tip = fmt.Sprintf("%d×%d", w, h) + locales.Text(" · 点击放大")
+				}
 
 				uikit.Tooltip(ui.Image(bm).Fit(ui.Contain).Style(style.Width(dw), style.Height(dh), style.MaxWidth(style.Percent(100)), style.Cursor(style.CursorPointer)), tip).
 					OnClick(func() { a.openImagePreview(t, att) })
@@ -831,8 +854,9 @@ func (a *desktop) messageAttachmentTile(t *conversation, att map[string]any, lon
 				})
 			}
 			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
-
-				uikit.Tooltip(ui.Text(short(name, 18)).Style(style.FontSize(fsAux), style.TextColor(a.secondaryInk())), name)
+				if !attachmentIsToolImage(att) {
+					uikit.Tooltip(ui.Text(short(name, 18)).Style(style.FontSize(fsAux), style.TextColor(a.secondaryInk())), name)
+				}
 				if !state.hasImage {
 					if size := int64(num(att, "size")); size > 0 {
 						fieldNote(fmtBytes(size), a.secondaryInk())
@@ -900,7 +924,7 @@ func (a *desktop) recordGeneratedImage(t *conversation, p map[string]any) {
 		}
 	}
 	if att == nil {
-		att = map[string]any{"id": id, "name": locales.Text("生成的图片"), "kind": "image", "generated": true}
+		att = map[string]any{"id": id, "name": locales.Text("生成的图片"), "kind": "image", "generated": true, "toolImage": true}
 		m["attachments"] = appendAttachment(m["attachments"], att)
 		// The row draws an image now, where a text-only row may draw nothing.
 		t.markHistory()
@@ -1086,11 +1110,14 @@ func (a *desktop) completeAttachmentImage(t *conversation, id string, version ui
 // paint, after dropping the GPU texture. It must never reopen the original
 // file, decode its full-size bytes or rescale it there.
 func (a *desktop) decodeAttachmentBitmap(ref, dataURL string, limit int) (*ui.Bitmap, func() (image.Image, error), error) {
-	img, err := a.decodeAttachmentImage(ref, dataURL)
+	source, err := a.readAttachmentImage(ref, dataURL)
 	if err != nil {
 		return nil, nil, err
 	}
-	thumbnail := resizeImage(img, limit)
+	thumbnail, err := decodeAttachmentPixels(source, limit)
+	if err != nil {
+		return nil, nil, err
+	}
 	var encoded bytes.Buffer
 	if err := png.Encode(&encoded, thumbnail); err != nil {
 		return nil, nil, err
@@ -1102,7 +1129,7 @@ func (a *desktop) decodeAttachmentBitmap(ref, dataURL string, limit int) (*ui.Bi
 	return ui.NewBitmap(thumbnail), restore, nil
 }
 
-func (a *desktop) decodeAttachmentImage(ref, dataURL string) (image.Image, error) {
+func (a *desktop) readAttachmentImage(ref, dataURL string) ([]byte, error) {
 	var data []byte
 	var err error
 	switch {
@@ -1138,8 +1165,7 @@ func (a *desktop) decodeAttachmentImage(ref, dataURL string) (image.Image, error
 	if err := oversizedImageError(cfg, format); err != nil {
 		return nil, err
 	}
-	img, _, err := image.Decode(bytes.NewReader(data))
-	return img, err
+	return data, nil
 }
 
 // attachmentPixelReleaseDelay gives a preview the frames that paint it before

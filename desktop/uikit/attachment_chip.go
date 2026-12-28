@@ -48,18 +48,18 @@ func AttachmentChip(o AttachmentChipOptions) ui.Element {
 			ui.Text(name).Style(s.FontSize(FontSmall))
 		} else {
 			ui.Column().Style(s.Gap(2), s.MinWidth(0), s.Shrink(1)).Children(func() {
-				Tooltip(ui.Text(name).Style(s.FontSize(FontTiny), s.TextColor(s.Palette.Text), s.SingleLine(true)), o.Name)
+				OverflowTooltip(ui.Text(name).Style(s.FontSize(FontTiny), s.TextColor(s.Palette.Text), s.SingleLine(true)), name, o.Name)
 				if errText != "" {
 					tip := o.Error
 					if tip == "" {
 						tip = errText
 					}
-					Tooltip(ui.Text(errText).Style(s.FontSize(FontMicro), s.TextColor(s.Palette.Danger)), tip)
+					OverflowTooltip(ui.Text(errText).Style(s.FontSize(FontMicro), s.TextColor(s.Palette.Danger)), errText, tip)
 				}
 			})
 		}
 		if o.OnRemove != nil {
-			button := IconButtonSized(o.RemoveKey, o.RemoveLabel, o.RemoveIcon, 22, 20*IconGlyphScale, IconDanger, o.OnRemove)
+			button := IconButtonSized(o.RemoveKey, o.RemoveLabel, o.RemoveIcon, IconButtonMinHit, 20*IconGlyphScale, IconDanger, o.OnRemove)
 			if o.RemoveIcon == nil {
 				button.Children(func() { ui.Text("×").Style(s.FontSize(FontBody)).Unselectable() })
 			}

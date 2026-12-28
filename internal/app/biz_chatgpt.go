@@ -95,4 +95,6 @@ func normalizeModelAuth(cfg *ConfigState) {
 	cfg.APIKey = ""
 	cfg.APIKeys = nil
 	cfg.CustomHeaders = nil
+	cfg.TokenField = ""
+	cfg.CustomBody = nil
 }

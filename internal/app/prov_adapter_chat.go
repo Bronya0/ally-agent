@@ -101,15 +101,16 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 	// (chatReasoningBackfillKey).
 	replayKey := reasoningReplayKey(cfg, model)
 	var turnDetails map[string]json.RawMessage
+	extras := chatRequestExtras{reasoningSplit: vendorProtocolForEndpoint(cfg).reasoningSplit}
 	if payload := a.reasoningStash.get(replayKey); payload != nil {
-		turnDetails = payload.chatDetailsByCallID()
+		turnDetails, extras.toolCalls = payload.chatReplayByCallID()
 	}
 	reasoningKey := chatReasoningBackfillKey(cfg)
 	// The plan owns both spellings of the selected level: an effort value resolved
 	// against this model's vendor, and what a compatible endpoint gets for "off" —
 	// the vendor's stop-thinking field, or its lowest level where the docs say the
 	// model cannot stop thinking (see reasoningWireForAdapter and
-	// reasoningEffortFamilies).
+	// vendorProtocolRules).
 	reasoningWire := reasoningWireForAdapter(cfg, apiFormatOpenAIChat, model, cfg.ReasoningEffort)
 	stopThinking := reasoningWire.StopThinking
 	promptCacheKey := promptCacheKeyForRequest(cfg, apiFormatOpenAIChat, model)
@@ -129,24 +130,19 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 	if chatStreamOptionsUnsupported(cfg, model, false) {
 		streamReq.StreamOptions = nil
 	}
-	// Route the token limit to the field the target provider accepts. Both
-	// fields are `omitempty`, so only the selected one is serialized — never
-	// both. "auto" automatically routes to max_completion_tokens for OpenAI
-	// o-series and newer models (which reject max_tokens with a 400 error),
-	// and uses max_tokens for other models. Explicit "max_tokens" or
-	// "max_completion_tokens" overrides auto-detection.
-	if normalizeTokenParam(cfg.TokenParam) == tokenParamOmit {
-		// Let the upstream choose its output limit.
-	} else if shouldUseMaxCompletionTokens(cfg.TokenParam, model) {
+	// Send exactly the cap field selected for this route.
+	if normalizeTokenField(cfg.TokenField) == "omit" {
+		// Explicitly let the upstream choose the cap.
+	} else if shouldUseMaxCompletionTokens(cfg, model) {
 		streamReq.MaxCompletionTokens = cfg.MaxTokens
 	} else {
 		streamReq.MaxTokens = cfg.MaxTokens
 	}
 	// Thinking strength: the plan already resolved the level against this model's
-	// vendor (see reasoningEffortFamilies) — verbatim, translated, or clamped onto
+	// vendor (see vendorProtocolRules) — verbatim, translated, or clamped onto
 	// what the vendor declares — so a non-empty value is exactly what belongs on
-	// the wire, while "auto" and a vendor that declares no effort field leave it
-	// unset.
+	// the wire; unknown aliases pass the selected level through, while "auto"
+	// and known unsupported models leave it unset.
 	if reasoningWire.Effort != "" {
 		streamReq.ReasoningEffort = reasoningWire.Effort
 	}
@@ -157,11 +153,12 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 	// when one of its normalizations can actually apply. Deciding that from the
 	// typed request keeps plain prompts on the SDK's original replayable body
 	// instead of copying and re-parsing the encoded JSON once more.
-	skipRewrite := !chatRequestRewriteNeeded(streamReq, reasoningKey, turnDetails, promptCacheKey, pinStore, stopThinking)
+	skipRewrite := !chatRequestRewriteNeeded(streamReq, reasoningKey, turnDetails, promptCacheKey, pinStore, stopThinking, extras)
 	base.Transport = chatSSEFramingTransport{base: &chatRequestRewriteTransport{
 		base:           rt,
 		reasoningKey:   reasoningKey,
 		turnDetails:    turnDetails,
+		extras:         extras,
 		headers:        sessionAffinityHeaders(cfg),
 		promptCacheKey: promptCacheKey,
 		pinStore:       pinStore,
@@ -247,7 +244,7 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 	// the {finish_reason, [DONE]} check and be persisted as a complete turn.
 	streamDone.reset()
 	stream, err := client.CreateChatCompletionStream(ctx, streamReq)
-	if err != nil && streamReq.StreamOptions != nil && isStreamOptionsRejectedError(err) {
+	if _, custom := cfg.CustomBody["stream_options"]; !custom && err != nil && streamReq.StreamOptions != nil && isStreamOptionsRejectedError(err) {
 		chatStreamOptionsUnsupported(cfg, streamReq.Model, true)
 		log.Printf("[llm] gateway rejected stream_options: %v", err)
 	}
@@ -267,18 +264,7 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 	// reasoning text arrives; the wire field for the next request is filled by
 	// the rewrite transport instead (see chatReasoningBackfillKey).
 	reasoningPresent := false
-	var reasoningState struct {
-		tag      string
-		openTag  string
-		closeTag string
-		inTag    bool
-		partial  string
-	}
-	if cfg.ReasoningTag != "" && cfg.ReasoningTag != "reasoning_content" {
-		reasoningState.tag = cfg.ReasoningTag
-		reasoningState.openTag = "<" + cfg.ReasoningTag + ">"
-		reasoningState.closeTag = "</" + cfg.ReasoningTag + ">"
-	}
+	var inlineReasoning chatInlineReasoning
 	// toolAcc 把流式增量归入对应调用;它必须在整个流期间保持存活,否则只带
 	// index、不带 id 的增量无法跨块匹配。id 表先由对话历史播种:中转跨回合复用
 	// 同一个 id 时会被改写成唯一 id,而不是让下一个请求带上重复的 tool_call id。
@@ -377,98 +363,35 @@ func (a *App) openAIChatStreamAttempt(ctx context.Context, cfg ConfigState, clie
 			reasoningText = streamReasoningText
 		}
 		reasoningPresent = reasoningPresent || reasoningText != ""
-		hasTagContent := reasoningState.tag != "" &&
-			(reasoningState.inTag || reasoningState.partial != "" || strings.Contains(delta.Content, "<"))
-		if hasTagContent {
-			// Parse inline tags even when the relay also sends reasoning in a
-			// separate delta field. Prefer the structured text for that chunk
-			// so a duplicated inline copy does not render twice.
-			appendText("", reasoningText)
-			appendInlineReasoning := func(text string) {
-				if reasoningText == "" {
-					appendText("", text)
-				}
-			}
-			text := delta.Content
-			if reasoningState.partial != "" {
-				text = reasoningState.partial + text
-				reasoningState.partial = ""
-			}
-			remaining := text
-			for len(remaining) > 0 {
-				if reasoningState.inTag {
-					// Look for close tag.
-					idx := strings.Index(remaining, reasoningState.closeTag)
-					if idx >= 0 {
-						appendInlineReasoning(remaining[:idx])
-						remaining = remaining[idx+len(reasoningState.closeTag):]
-						reasoningState.inTag = false
-					} else {
-						// Check if remaining ends with a partial close tag.
-						overlap := partialTagMatch(remaining, reasoningState.closeTag)
-						if overlap > 0 {
-							appendInlineReasoning(remaining[:len(remaining)-overlap])
-							reasoningState.partial = remaining[len(remaining)-overlap:]
-							remaining = ""
-						} else {
-							appendInlineReasoning(remaining)
-							remaining = ""
-						}
-					}
-				} else {
-					// Look for open tag.
-					idx := strings.Index(remaining, reasoningState.openTag)
-					if idx >= 0 {
-						if idx > 0 {
-							appendText(remaining[:idx], "")
-						}
-						remaining = remaining[idx+len(reasoningState.openTag):]
-						reasoningState.inTag = true
-					} else {
-						// Check if remaining ends with a partial open tag.
-						overlap := partialTagMatch(remaining, reasoningState.openTag)
-						if overlap > 0 && overlap < len(reasoningState.openTag) {
-							appendText(remaining[:len(remaining)-overlap], "")
-							reasoningState.partial = remaining[len(remaining)-overlap:]
-							remaining = ""
-						} else {
-							appendText(remaining, "")
-							remaining = ""
-						}
-					}
-				}
-			}
-			// Refusal text is visible output, not an inline reasoning fragment.
-			appendText(delta.Refusal, "")
-		} else {
-			// Keep the chunk atomic: its last reasoning must not follow its answer.
-			appendText(delta.Content+delta.Refusal, reasoningText)
-		}
+		content, thinking := inlineReasoning.split(delta.Content, reasoningText)
+		// Keep the chunk atomic: its last reasoning must not follow its answer.
+		appendText(content+delta.Refusal, thinking)
 		if len(delta.ToolCalls) > 0 {
-			toolCalls = toolAcc.merge(delta.ToolCalls)
+			toolCalls = toolAcc.mergeChatExtras(delta.ToolCalls, chatToolCallExtras(raw))
 			toolEventGate.emit(modelStreamEvent{ToolCalls: toolCalls})
 		}
 	}
 
-	// Flush any residual partial tag content left in the streaming parser.
-	if reasoningState.tag != "" && reasoningState.partial != "" {
-		if reasoningState.inTag {
-			appendText("", reasoningState.partial)
-		} else {
-			appendText(reasoningState.partial, "")
-		}
-	}
+	content, thinking := inlineReasoning.flush()
+	appendText(content, thinking)
 
 	// Record this response's OpenRouter-style reasoning details as one turn of
 	// the session ledger, keyed by the turn's tool-call ids: every later
 	// request replays them on this turn's own assistant message, so the
 	// message prefix stays byte-identical across agent steps (the key is
-	// model-scoped). A response without details records no turn; earlier
-	// turns keep theirs.
-	if detailsJSON := chatReasoningDetailsJSON(mergedDetails); len(detailsJSON) > 0 && len(toolCalls) > 0 {
+	// model-scoped). Record either kind of replay metadata; earlier turns keep theirs.
+	var callExtras map[string]json.RawMessage
+	for slot, extra := range toolAcc.chatExtras {
+		if callExtras == nil {
+			callExtras = make(map[string]json.RawMessage)
+		}
+		callExtras[toolCalls[slot].ID] = extra
+	}
+	if detailsJSON := chatReasoningDetailsJSON(mergedDetails); (len(detailsJSON) > 0 || len(callExtras) > 0) && len(toolCalls) > 0 {
 		a.reasoningStash.appendTurn(reasoningReplayKey(cfg, streamReq.Model), reasoningTurn{
 			callIDs:     toolCallIDsOf(toolCalls),
 			chatDetails: detailsJSON,
+			chatExtras:  callExtras,
 		})
 	}
 
@@ -496,7 +419,12 @@ var chatStreamOptionsCache = struct {
 
 func chatStreamOptionsUnsupported(cfg ConfigState, model string, rejected bool) bool {
 	headers, _ := json.Marshal(normalizeCustomHeaders(cfg.CustomHeaders))
-	key := sha256.Sum256([]byte(baseURLForAPIFormat(cfg) + "\x00" + model + "\x00" + cfg.APIKey + "\x00" + string(headers)))
+	scope := baseURLForAPIFormat(cfg) + "\x00" + model + "\x00" + cfg.APIKey + "\x00" + string(headers)
+	if len(cfg.CustomBody) > 0 {
+		body, _ := json.Marshal(cfg.CustomBody)
+		scope += "\x00" + string(body)
+	}
+	key := sha256.Sum256([]byte(scope))
 	now := time.Now()
 	chatStreamOptionsCache.Lock()
 	defer chatStreamOptionsCache.Unlock()
@@ -576,62 +504,122 @@ func extractChoiceUsageFromRaw(raw []byte) *legacyopenai.Usage {
 	return nil
 }
 
-// modelUsageFromLegacy maps the OpenAI-compatible usage struct. DeepSeek returns
-// cache counters as top-level prompt_cache_{hit,miss}_tokens (not parsed by the
-// sashabaranov struct), and Moonshot (Kimi) returns top-level cached_tokens (or
-// choices[0].usage.cached_tokens in streaming chunks), so raw is re-scanned to
-// recover them when present; OpenAI/MiMo carry them nested under
-// prompt_tokens_details.cached_tokens.
+// chatInlineReasoning is compatibility for relays that emit an initial
+// <think> block as content instead of a structured reasoning field. Only the
+// leading block is recognized; normal answer text is never searched for tags.
+type chatInlineReasoning struct {
+	pending  string
+	inThink  bool
+	finished bool
+}
+
+const chatThinkOpen = "<think>"
+const chatThinkClose = "</think>"
+
+func (s *chatInlineReasoning) split(content, structured string) (visible, thinking string) {
+	if s.finished {
+		return content, structured
+	}
+	if s.pending != "" {
+		content = s.pending + content
+		s.pending = ""
+	}
+	if !s.inThink {
+		// A structured field is authoritative. Literal markup then stays visible.
+		if structured != "" {
+			s.finished = true
+			return content, structured
+		}
+		if strings.HasPrefix(chatThinkOpen, content) && len(content) < len(chatThinkOpen) {
+			s.pending = content
+			return "", ""
+		}
+		if !strings.HasPrefix(content, chatThinkOpen) {
+			s.finished = true
+			return content, ""
+		}
+		content = content[len(chatThinkOpen):]
+		s.inThink = true
+	}
+	if end := strings.Index(content, chatThinkClose); end >= 0 {
+		thinking, visible = content[:end], content[end+len(chatThinkClose):]
+		s.inThink, s.finished = false, true
+	} else {
+		n := partialTagMatch(content, chatThinkClose)
+		thinking, s.pending = content[:len(content)-n], content[len(content)-n:]
+	}
+	if structured != "" {
+		thinking = structured
+	}
+	return visible, thinking
+}
+
+func (s *chatInlineReasoning) flush() (visible, thinking string) {
+	pending := s.pending
+	s.pending = ""
+	if s.inThink {
+		return "", pending
+	}
+	return pending, ""
+}
+
+// modelUsageFromLegacy uses the same raw cache-counter decoder as Responses.
+// The SDK usage remains the fallback for callers without a raw event.
 func modelUsageFromLegacy(usage *legacyopenai.Usage, raw []byte) *modelUsage {
 	if usage == nil {
 		return nil
 	}
-	hit, miss := 0, 0
-	if usage.PromptTokensDetails != nil {
-		hit = usage.PromptTokensDetails.CachedTokens
-	}
-	// DeepSeek 与 Moonshot 顶层字段（sashabaranov 不解析，从原始 JSON 补取）。
-	// 支持顶层 usage 与 choices[0].usage（Moonshot 流式专有格式）。
 	var extra struct {
-		Usage *struct {
-			PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"`
-			PromptCacheMissTokens int `json:"prompt_cache_miss_tokens"`
-			CachedTokens          int `json:"cached_tokens"`
-		} `json:"usage"`
+		Usage   *openAIUsageWire `json:"usage"`
 		Choices []struct {
-			Usage *struct {
-				PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"`
-				PromptCacheMissTokens int `json:"prompt_cache_miss_tokens"`
-				CachedTokens          int `json:"cached_tokens"`
-			} `json:"usage"`
+			Usage *openAIUsageWire `json:"usage"`
 		} `json:"choices"`
 	}
+	var result *modelUsage
 	if len(raw) > 0 && json.Unmarshal(raw, &extra) == nil {
 		target := extra.Usage
 		if target == nil && len(extra.Choices) > 0 {
 			target = extra.Choices[0].Usage
 		}
-		if target != nil {
-			if target.PromptCacheHitTokens > 0 || target.PromptCacheMissTokens > 0 {
-				hit = target.PromptCacheHitTokens
-				miss = target.PromptCacheMissTokens
-			} else if target.CachedTokens > 0 {
-				hit = target.CachedTokens
-			}
+		result = target.modelUsage()
+	}
+	if result == nil {
+		result = &modelUsage{PromptTokens: usage.PromptTokens, CompletionTokens: usage.CompletionTokens, TotalTokens: usage.TotalTokens}
+		if usage.PromptTokensDetails != nil {
+			result.CacheHitTokens = usage.PromptTokensDetails.CachedTokens
+			result.CacheMissTokens = max(0, usage.PromptTokens-result.CacheHitTokens)
 		}
-	}
-	if miss == 0 && usage.PromptTokens > hit {
-		miss = usage.PromptTokens - hit
-	}
-	result := &modelUsage{
-		PromptTokens:     usage.PromptTokens,
-		CompletionTokens: usage.CompletionTokens,
-		TotalTokens:      usage.TotalTokens,
-		CacheHitTokens:   hit,
-		CacheMissTokens:  miss,
 	}
 	if usage.CompletionTokensDetails != nil {
 		result.ReasoningTokens = usage.CompletionTokensDetails.ReasoningTokens
 	}
 	return result
+}
+
+// chatToolCallExtras preserves opaque per-call metadata such as Google's signed
+// reasoning trace, which go-openai's ToolCall does not decode.
+func chatToolCallExtras(raw []byte) []json.RawMessage {
+	if !bytes.Contains(raw, []byte(`"extra_content"`)) {
+		return nil
+	}
+	var chunk struct {
+		Choices []struct {
+			Delta struct {
+				ToolCalls []struct {
+					Extra json.RawMessage `json:"extra_content"`
+				} `json:"tool_calls"`
+			} `json:"delta"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal(raw, &chunk) != nil || len(chunk.Choices) == 0 {
+		return nil
+	}
+	calls := chunk.Choices[0].Delta.ToolCalls
+	extras := make([]json.RawMessage, len(calls))
+	for i, call := range calls {
+		if len(call.Extra) > 0 && call.Extra[0] == '{' {
+			extras[i] = call.Extra
+		}
+	}
+	return extras
 }

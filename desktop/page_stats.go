@@ -53,7 +53,7 @@ func (a *desktop) statsPageBody() {
 	}
 	empty := a.stats.SummaryMonth.TotalTokens == 0 && a.stats.Summary7Days.TotalTokens == 0 && a.stats.SummaryToday.TotalTokens == 0
 	if empty {
-		emptyState(locales.Text("暂无用量数据"), locales.Text("开始对话后，这里会显示 token 用量与缓存命中率。"), a.secondaryInk())
+		uikit.EmptyPanel(iconImage("stats"), locales.Text("暂无用量数据"), locales.Text("开始对话后，这里会显示 token 用量与缓存命中率。"), nil)
 		return
 	}
 	uikit.WrapGrid("stats-overview", func() {
@@ -86,7 +86,11 @@ func (a *desktop) statsSummaryCard(title string, summary backend.TokenStatsSumma
 				uikit.MetricPair(locales.Text("输出"), func() { statsTokens(summary.OutputTokens).Style(s.FontSize(fsSmall)) }, a.secondaryInk())
 			})
 			uikit.MetricPair(locales.Text("单次平均"), func() { statsTokens(summary.AvgPerRequest).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk())) }, a.secondaryInk())
-			uikit.MetricProgress("stats-cache-"+title, locales.Text("缓存命中"), fmt.Sprintf("%.1f%%", summary.CacheHitRate*100), title+locales.Text("缓存命中率"), locales.Text("命中 ")+statsExact(summary.CacheHitTokens)+locales.Text(" / 未命中 ")+statsExact(summary.CacheMissTokens)+" tokens", summary.CacheHitRate, a.secondaryInk())
+			rate := "—"
+			if summary.CacheHitTokens+summary.CacheMissTokens > 0 {
+				rate = fmt.Sprintf("%.1f%%", summary.CacheHitRate*100)
+			}
+			uikit.MetricProgress("stats-cache-"+title, locales.Text("缓存命中"), rate, title+locales.Text("缓存命中率"), locales.Text("命中 ")+statsExact(summary.CacheHitTokens)+locales.Text(" / 未命中 ")+statsExact(summary.CacheMissTokens)+" tokens", summary.CacheHitRate, a.secondaryInk())
 			if summary.CacheWriteTokens > 0 {
 				uikit.MetricPair(locales.Text("缓存写入"), func() {
 					statsTokens(summary.CacheWriteTokens).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))

@@ -29,10 +29,11 @@ type fastCompactEntry struct {
 	ToolCallID string `json:"toolCallId,omitempty"`
 	Purpose    string `json:"purpose,omitempty"`
 	Status     string `json:"status,omitempty"`
-	// Archiving removes result bodies and addresses. Keep the observations
-	// that counted toward the quota and the end of each successful clear batch.
-	CleanupResult bool `json:"cleanupResult,omitempty"`
-	CleanupReset  bool `json:"cleanupReset,omitempty"`
+	// Archiving removes result bodies and addresses. Keep reminder boundaries
+	// and the issued ordinal so new results cannot reuse those addresses.
+	CleanupResult       bool `json:"cleanupResult,omitempty"`
+	CleanupReset        bool `json:"cleanupReset,omitempty"`
+	MicrocompactOrdinal int  `json:"microcompactOrdinal,omitempty"`
 }
 
 type fastCompactCandidate struct {
@@ -302,7 +303,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 				content += "\n\n" + m.Content // Latest structured plan is durable task state.
 			}
 			cleanupInBatch = cleanupInBatch || isSuccessfulMicrocompactReceipt(m.Content)
-			entry := fastCompactEntry{Role: "tool_call", Content: content, Name: call.Function.Name, ToolCallID: call.ID, Purpose: meta.Purpose, Status: status, CleanupResult: countsForMicrocompactQuota(m.Content)}
+			entry := fastCompactEntry{Role: "tool_call", Content: content, Name: call.Function.Name, ToolCallID: call.ID, Purpose: meta.Purpose, Status: status, CleanupResult: countsForMicrocompactNotice(m.Content), MicrocompactOrdinal: microcompactIssuedOrdinal(m.Content)}
 			if i+1 == cutoff || history[i+1].Role != openai.ChatMessageRoleTool {
 				entry.CleanupReset = cleanupInBatch
 				cleanupInBatch = false

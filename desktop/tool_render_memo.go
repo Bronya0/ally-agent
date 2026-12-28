@@ -72,10 +72,9 @@ func (m *indexedMemo[K, V]) get(count int, query string, keyAt func(int) K, deri
 // The memos the tool cards and source windows keep, named after the value they
 // hold so a call site says what it caches.
 type (
-	argsMemo        = memoOf[string, map[string]any]
-	textMemo        = memoOf[string, string]
-	displayRowsMemo = memoOf[string, []diffDisplayLine]
-	lineMemo        = memoOf[lineKey, string]
+	argsMemo = memoOf[string, map[string]any]
+	textMemo = memoOf[string, string]
+	lineMemo = memoOf[lineKey, string]
 )
 
 const createPreviewLines = 6
@@ -118,45 +117,4 @@ func toolCardKey(t *conversation, index int, message map[string]any) string {
 		return key
 	}
 	return widgetKey(t.ID, "", index)
-}
-
-// diffMemo holds derived diff rows beside how many lines "show more" has
-// revealed, since that button outlives neither the card nor the source.
-type diffMemo struct {
-	displayRows displayRowsMemo
-	source      string
-	sourceReady bool
-	extra       int
-	compact     bool
-}
-
-func (m *diffMemo) noteSource(source string) {
-	if !m.sourceReady || m.source != source {
-		m.source = source
-		m.sourceReady = true
-		m.extra = 0
-	}
-}
-
-// display keeps the single-column rows rendered by tool cards.
-func (m *diffMemo) display(source string) []diffDisplayLine {
-	m.noteSource(source)
-	return m.displayRows.get(source, func(source string) []diffDisplayLine {
-		lines := strings.Split(source, "\n")
-		for i := range lines {
-			lines[i] = strings.TrimSuffix(lines[i], "\r")
-		}
-		return renderDiffRows(diffVisibleLines(lines, 0, false))
-	})
-}
-
-func (m *diffMemo) limit(compact bool) int {
-	if m.compact != compact {
-		m.extra = 0
-		m.compact = compact
-	}
-	if compact {
-		return 12 + m.extra
-	}
-	return 120 + m.extra
 }

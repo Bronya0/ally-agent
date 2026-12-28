@@ -85,17 +85,9 @@ func TestGalleryAccentSelection(t *testing.T) {
 	if g.accent != string(uikit.ThemeForest) || galleryTheme(false, g.accent).Accent == before {
 		t.Fatalf("accent selection did not update the theme: %q", g.accent)
 	}
-	if galleryTheme(true, g.accent).Accent == galleryTheme(false, g.accent).Accent {
+	light, dark := galleryTheme(false, g.accent), galleryTheme(true, g.accent)
+	if !dark.Dark || light.Dark || dark.Accent == light.Accent || dark.Background == light.Background {
 		t.Fatal("dark and light appearances should use their respective accent colors")
-	}
-}
-
-func TestGalleryPagePalettes(t *testing.T) {
-	for _, p := range uikit.BuiltinThemes() {
-		light, dark := galleryTheme(false, string(p.ID)), galleryTheme(true, string(p.ID))
-		if !dark.Dark || dark.Background == light.Background || dark.Accent == light.Accent {
-			t.Fatalf("%s does not switch to its dark palette", p.Name)
-		}
 	}
 }
 

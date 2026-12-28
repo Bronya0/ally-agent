@@ -54,7 +54,7 @@ func (a *desktop) attachToolImage(t *conversation, m map[string]any) {
 	}
 	id := str(m, "toolCallId") + "-image"
 	if len(messageAttachmentList(m)) == 0 {
-		m["attachments"] = []any{map[string]any{"id": id, "name": map[bool]string{true: locales.Text("截图"), false: locales.Text("生成的图片")}[name == "screenshot"], "kind": "image", "generated": name != "screenshot", "imageRef": ref, "dataUrl": url, "type": str(data, "mime")}}
+		m["attachments"] = []any{map[string]any{"id": id, "name": map[bool]string{true: locales.Text("截图"), false: locales.Text("生成的图片")}[name == "screenshot"], "kind": "image", "generated": name != "screenshot", "toolImage": true, "imageRef": ref, "dataUrl": url, "type": str(data, "mime")}}
 		// A row that only carried a tool call now draws an image: it may open a
 		// history block where it did not before.
 		t.markHistory()
@@ -111,7 +111,6 @@ func toolDeleteTree(args, result map[string]any, state string, ink ...s.Color) {
 			}
 			if reported && row["ok"] == false {
 				suffix = " · failed"
-				color = s.Palette.Danger
 				// The row stays short; what went wrong is worth its own line.
 				if message := str(row, "error"); message != "" {
 					failures = append(failures, path+" · "+message)
@@ -126,7 +125,7 @@ func toolDeleteTree(args, result map[string]any, state string, ink ...s.Color) {
 		toolPathTreeRow(n, len(rows), path+suffix, color)
 	}
 	for _, message := range failures {
-		notice("error", message, ink...)
+		uikit.ErrorText(message, uikit.SecondaryInk(ink))
 	}
 }
 
@@ -169,17 +168,15 @@ func toolReadTree(args, result map[string]any, ink s.Color) {
 		if !ok {
 			continue
 		}
-		text, color := str(file, "path"), ink
+		text := str(file, "path")
 		if reason := str(file, "error"); reason != "" {
 			text += " · " + reason
-			color = s.Palette.Danger
 		} else if n >= len(files) {
 			text += " · " + str(file, "errorCode")
-			color = s.Palette.Danger
 		} else if summary := toolGroupReadSummary(file); summary != "" {
 			text += " · " + summary
 		}
-		toolPathTreeRow(n, count, text, color)
+		toolPathTreeRow(n, count, text, ink)
 	}
 }
 
@@ -204,7 +201,7 @@ func toolAskSummary(key string, args, result map[string]any) {
 					}
 					if boolOf(selection, "custom") {
 						// Typed text is not an offered choice, so it takes no ✓.
-						ui.Text(str(selection, "label")).Style(s.FontSize(fsSmall)).Selectable()
+						ui.Text(str(selection, "label")).Style(s.FontSize(fsSmall), s.TextColor(s.Palette.Success)).Selectable()
 						continue
 					}
 					ui.Row().Style(s.Gap(gapInline)).Children(func() {
@@ -244,6 +241,26 @@ func toolDuration(m, result map[string]any) int64 {
 		}
 	}
 	return ms
+}
+
+// Long-running tools that expose sub-second receipts also show live elapsed
+// time. Wait already has a remaining-time countdown; MCP targets are opaque.
+func toolShowsLiveElapsed(name string, mcp bool) bool {
+	return mcp || toolKind(name) != "wait" && describeTool(name).showFastTiming
+}
+
+// toolElapsedText is the single policy for visible tool timings. Calls that
+// cross an execution/network boundary retain even fast measured durations;
+// routine local work only calls attention to delays of at least one second.
+// Ask can include human waiting rather than tool execution.
+func toolElapsedText(name string, mcp bool, ms int64) string {
+	if ms <= 0 || (!mcp && toolKind(name) == "ask") {
+		return ""
+	}
+	if mcp || describeTool(name).showFastTiming || ms >= 1000 {
+		return fmtDur(ms)
+	}
+	return ""
 }
 
 // 资源卡右上角的状态阀：表里没有的值原样显示，所以新增状态不会变成空白，

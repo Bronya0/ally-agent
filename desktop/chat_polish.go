@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
+	backend "ally-dev/internal/app"
 	"ally-dev/internal/tools/git"
 	"strconv"
 	"strings"
@@ -25,19 +26,77 @@ type gitDiffLine struct {
 	hunk    bool
 }
 
-type gitUnifiedDiffMemo struct {
-	source string
-	ready  bool
-	lines  []gitDiffLine
+// gitPatchState delegates complete single-file patches to the native editor.
+// Staged and unstaged sections may be concatenated for one path; a combined
+// merge diff, multiple sections, or a truncated patch cannot be shown faithfully
+// by SetPatch. Keep the raw-row renderer for these.
+func gitPatchState(file backend.GitDiffFile) (*editor.DiffState, string) {
+	if file.Binary || file.Truncated {
+		return nil, ""
+	}
+	patch, first, ok := completeDiffPatch(file.Diff)
+	if !ok {
+		return nil, ""
+	}
+	if patch.OldName == "" && patch.NewName == "" {
+		patch.NewName = file.Path
+	}
+	state := nativePatchState(patch)
+	// Keep the rename/mode metadata the existing viewer showed, including
+	// new and deleted file modes. Only the native editor owns the hunk body.
+	var meta []string
+	if first > 0 {
+		for _, line := range parseGitUnifiedDiff(file.Diff[:first-1]) {
+			meta = append(meta, line.text)
+		}
+	}
+	return state, strings.Join(meta, "\n")
 }
 
-func (m *gitUnifiedDiffMemo) get(diff string) []gitDiffLine {
-	if !m.ready || m.source != diff {
-		m.source, m.ready = diff, true
-		m.lines = parseGitUnifiedDiff(diff)
-
+// completeDiffPatch validates that no hunk content will be silently dropped.
+func completeDiffPatch(source string) (editor.FilePatch, int, bool) {
+	patches, err := editor.ParsePatch(source)
+	if err != nil || len(patches) != 1 || patches[0].Binary || len(patches[0].Hunks) == 0 {
+		return editor.FilePatch{}, 0, false
 	}
-	return m.lines
+	patch := patches[0]
+	// ParsePatch ignores unfamiliar lines outside a hunk. Require every line
+	// from the first hunk to be covered, so extra or combined hunks cannot vanish.
+	body, first := strings.TrimSuffix(source, "\n"), -1
+	if strings.HasPrefix(body, "@@ ") {
+		first = 0
+	} else if i := strings.Index(body, "\n@@ "); i >= 0 {
+		first = i + 1
+	}
+	if first < 0 || strings.Contains(body[:first], "@@@ ") ||
+		strings.HasPrefix(body, "diff --cc ") || strings.HasPrefix(body, "diff --combined ") {
+		return editor.FilePatch{}, 0, false
+	}
+	n := 0
+	for _, h := range patch.Hunks {
+		if h.OldStart < 0 || h.NewStart < 0 || h.OldLines < 0 || h.NewLines < 0 {
+			return editor.FilePatch{}, 0, false
+		}
+		for _, line := range h.Lines {
+			if strings.HasPrefix(line, "\\") && strings.TrimSuffix(line, "\r") != "\\ No newline at end of file" {
+				return editor.FilePatch{}, 0, false
+			}
+		}
+		n += len(h.Lines) + 1
+	}
+	if n != strings.Count(body[first:], "\n")+1 {
+		return editor.FilePatch{}, 0, false
+	}
+	return patch, first, true
+}
+
+func nativePatchState(patch editor.FilePatch) *editor.DiffState {
+	state := &editor.DiffState{
+		Layout: editor.DiffUnified, Indicators: editor.DiffClassic,
+		Font: editor.Font{Family: monoFamily, Size: fsSmall},
+	}
+	state.SetPatch(patch)
+	return state
 }
 
 func parseGitUnifiedDiff(diff string) []gitDiffLine {
@@ -104,8 +163,7 @@ func parseGitUnifiedDiff(diff string) []gitDiffLine {
 const gitDiffInitialLines = 400
 
 func gitUnifiedDiff(diff string, ink ...s.Color) {
-	memo := new(gitUnifiedDiffMemo)
-	lines := memo.get(diff)
+	lines := parseGitUnifiedDiff(diff)
 	maxNumber := 0
 	for _, line := range lines {
 		maxNumber = max(maxNumber, line.number)
@@ -138,8 +196,8 @@ func gitUnifiedDiff(diff string, ink ...s.Color) {
 			})
 		})
 		ui.DynamicOn(limit.Get, func(n int) {
-			if remaining := len(lines) - n; remaining > 0 {
-				transcriptAction("git-diff-more", "Show more "+strconv.Itoa(remaining)+" lines").OnClick(func() { limit.Set(n + gitDiffInitialLines) })
+			if len(lines) > n {
+				transcriptAction("git-diff-more", "Show more").OnClick(func() { limit.Set(n + gitDiffInitialLines) })
 			}
 		})
 	})
@@ -322,6 +380,15 @@ func restoreRoundStats(t *conversation) {
 		if ms := int64(num(msg, "roundDoneAt")); completed == "" && ms > 0 {
 			completed = time.UnixMilli(ms).Format(time.RFC3339)
 		}
-		st.Round[i] = &roundStat{CompletedAt: completed, LegacyTime: str(msg, "completedAtText"), DurationMS: int64(num(raw, "durationMs")), ModelDurationMS: int64(num(raw, "modelDurationMs")), InputTokens: int(num(raw, "inputTokens")), OutputTokens: int(num(raw, "outputTokens")), CacheHit: int(num(raw, "cacheHit")), CacheMiss: int(num(raw, "cacheMiss")), Done: true, AtReply: boolOf(raw, "atReply")}
+		st.Round[i] = &roundStat{CompletedAt: completed, LegacyTime: str(msg, "completedAtText"), DurationMS: int64(num(raw, "durationMs")), ModelDurationMS: int64(num(raw, "modelDurationMs")), Steps: roundStepCount(raw), InputTokens: int(num(raw, "inputTokens")), OutputTokens: int(num(raw, "outputTokens")), CacheHit: int(num(raw, "cacheHit")), CacheMiss: int(num(raw, "cacheMiss")), Done: true, AtReply: boolOf(raw, "atReply")}
 	}
+}
+
+// Old snapshots have no step count; don't turn an unknown count into zero.
+func roundStepCount(raw map[string]any) *int {
+	if raw["steps"] == nil {
+		return nil
+	}
+	n := int(num(raw, "steps"))
+	return &n
 }

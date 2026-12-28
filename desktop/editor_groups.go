@@ -283,7 +283,7 @@ func (a *desktop) editorState(scope editorScope) *workspaceEditorState {
 			Layout:       &editorLayoutNode{Group: 0},
 			NextGroup:    1,
 			NextLayoutID: 1,
-			ChatWidth:    620,
+			ChatWidth:    chatEditorDefaultWidth,
 		}
 		a.editorStates[key] = state
 		if current := a.workspaceFiles[key]; current != nil {

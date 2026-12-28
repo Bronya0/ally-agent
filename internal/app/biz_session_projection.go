@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	toolshared "ally-dev/internal/tools/shared"
+
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -22,12 +23,23 @@ type sessionSharedText struct {
 // They share bytes, not message identities: repeated prompts still have their
 // own UI rows, attachments, timing and position. A body that differs is kept
 // as a UI-only row; never guess an alignment by index between the two views.
-func sessionSharedTexts(payload json.RawMessage) []sessionSharedText {
+func sessionHistoryMessages(payload json.RawMessage) []openai.ChatCompletionMessage {
 	if len(payload) == 0 {
 		return nil
 	}
 	var messages []openai.ChatCompletionMessage
 	if json.Unmarshal(payload, &messages) != nil {
+		return nil
+	}
+	return messages
+}
+
+func sessionSharedTexts(payload json.RawMessage) []sessionSharedText {
+	return sessionSharedTextsFromMessages(sessionHistoryMessages(payload))
+}
+
+func sessionSharedTextsFromMessages(messages []openai.ChatCompletionMessage) []sessionSharedText {
+	if len(messages) == 0 {
 		return nil
 	}
 	texts := make([]sessionSharedText, 0, len(messages))
@@ -46,7 +58,10 @@ func sessionSharedTexts(payload json.RawMessage) []sessionSharedText {
 }
 
 func projectSessionSnapshotForStorage(snapshot SessionSnapshot, historyPayload json.RawMessage) SessionSnapshot {
-	texts := sessionSharedTexts(historyPayload)
+	return projectSessionSnapshotWithTexts(snapshot, sessionSharedTexts(historyPayload))
+}
+
+func projectSessionSnapshotWithTexts(snapshot SessionSnapshot, texts []sessionSharedText) SessionSnapshot {
 	refs := make(map[sessionSharedText]int, len(texts))
 	for i, text := range texts {
 		if _, found := refs[text]; !found {
@@ -61,23 +76,12 @@ func projectSessionSnapshotForStorage(snapshot SessionSnapshot, historyPayload j
 		snapshot.FirstPrompt = ""
 	}
 	rows := make([]map[string]any, len(snapshot.Messages))
-	beforeOpening := true
 	for i, row := range snapshot.Messages {
 		rows[i] = row
 		role, _ := row["role"].(string)
-		opening := beforeOpening && role == "user"
-		if role != "system" && role != "notice" || row["transcriptSummary"] == true {
-			beforeOpening = false
-		}
 		switch role {
 		case "user", "assistant":
 			text, _ := row["content"].(string)
-			// Keep just the bounded opening candidate readable in the snapshot
-			// prefix. Looking up a reference can require the entire transcript.
-			if opening && row["name"] != requestContextMessageName &&
-				len(text) <= 4*openingPromptRunes && eligibleOpeningText(strings.TrimSpace(text)) {
-				continue
-			}
 			if ref, found := refs[sessionSharedText{role, text}]; found && text != "" {
 				copy := maps.Clone(row)
 				delete(copy, "content")
@@ -93,6 +97,10 @@ func projectSessionSnapshotForStorage(snapshot SessionSnapshot, historyPayload j
 }
 
 func restoreSessionSnapshotFromStorage(snapshot SessionSnapshot, historyPayload json.RawMessage) SessionSnapshot {
+	return restoreSessionSnapshotWithTexts(snapshot, func() []sessionSharedText { return sessionSharedTexts(historyPayload) })
+}
+
+func restoreSessionSnapshotWithTexts(snapshot SessionSnapshot, loadTexts func() []sessionSharedText) SessionSnapshot {
 	var texts []sessionSharedText
 	var out []map[string]any
 	for i, row := range snapshot.Messages {
@@ -102,7 +110,7 @@ func restoreSessionSnapshotFromStorage(snapshot SessionSnapshot, historyPayload 
 		}
 		if out == nil {
 			out = append([]map[string]any(nil), snapshot.Messages...)
-			texts = sessionSharedTexts(historyPayload)
+			texts = loadTexts()
 		}
 		ref := 0
 		switch value := raw.(type) {

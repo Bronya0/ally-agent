@@ -80,10 +80,13 @@ func ReadRawTextFile(path string) ([]byte, os.FileInfo, error) {
 	if info.Size() > MaxReadBytes {
 		return nil, nil, toolerrors.Newf("E_FILE_TOO_LARGE", "file is too large: %d bytes (max %d); use tailLines to read the end of a file this size", info.Size(), MaxReadBytes)
 	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxReadBytes+1))
-	if err != nil {
+	// Leave room for ReadFrom's final EOF probe without growing the buffer.
+	// Stat is only a sizing hint; the read limit still guards growing files.
+	buf := bytes.NewBuffer(make([]byte, 0, max(0, info.Size())+bytes.MinRead))
+	if _, err := buf.ReadFrom(io.LimitReader(f, MaxReadBytes+1)); err != nil {
 		return nil, nil, err
 	}
+	data := buf.Bytes()
 	if len(data) > MaxReadBytes {
 		return nil, nil, toolerrors.Newf("E_FILE_TOO_LARGE", "file grew past %d bytes while reading", MaxReadBytes)
 	}
@@ -146,8 +149,22 @@ func EncodeLikeWithDecoded(original []byte, text string) (encoded, decoded []byt
 	if err != nil {
 		return nil, nil, err
 	}
-	_, ending, bom := NormalizeText(decoded)
-	expected := EncodeText(text, ending, bom)
+	ending, bom := textFormat(decoded)
+	return encodeDecodedLike(original, EncodeText(text, ending, bom))
+}
+
+// EncodeDecodedLike preserves the original byte encoding while accepting an
+// already restored UTF-8 representation (including its UTF-8 BOM if any).
+// Edit callers use this after preserving individual mixed line endings.
+func EncodeDecodedLike(original, decoded []byte) ([]byte, []byte, error) {
+	// Do not silently repair malformed original UTF-16 surrogate pairs.
+	if _, err := decodeTextBytes(original, true); err != nil {
+		return nil, nil, err
+	}
+	return encodeDecodedLike(original, decoded)
+}
+
+func encodeDecodedLike(original, expected []byte) ([]byte, []byte, error) {
 	data := expected
 	le, be := false, false
 	bom16 := len(original) >= 2 && ((original[0] == 0xff && original[1] == 0xfe) || (original[0] == 0xfe && original[1] == 0xff))
@@ -328,6 +345,17 @@ func plausibleText(s string) bool {
 	return total > 0 && controls*10 <= total
 }
 
+// Encoding only needs the original format, not another normalized copy.
+func textFormat(data []byte) (string, bool) {
+	ending := "LF"
+	if bytes.Contains(data, []byte("\r\n")) {
+		ending = "CRLF"
+	} else if bytes.IndexByte(data, '\n') < 0 && bytes.IndexByte(data, '\r') >= 0 {
+		ending = "CR"
+	}
+	return ending, bytes.HasPrefix(data, []byte("\uFEFF"))
+}
+
 // NormalizeText normalizes CRLF/CR to LF, strips a leading UTF-8 BOM, and
 // reports a write-back line ending ("LF", "CRLF", or legacy "CR") plus
 // whether a BOM was present. For mixed files this is a preferred style, not
@@ -337,25 +365,12 @@ func plausibleText(s string) bool {
 // invisible U+FEFF prefix to the model (the model cannot copy it into
 // oldText). Writes must use EncodeText to restore it.
 func NormalizeText(data []byte) (string, string, bool) {
+	ending, hadBOM := textFormat(data)
+	if hadBOM {
+		data = data[len("\uFEFF"):]
+	}
 	s := string(data)
-	hasCRLF := strings.Contains(s, "\r\n")
-	ending := "LF"
-	if hasCRLF {
-		ending = "CRLF"
-	} else if !strings.ContainsRune(s, '\n') && strings.ContainsRune(s, '\r') {
-		ending = "CR"
-	}
-	hadBOM := false
-	if strings.HasPrefix(s, "\uFEFF") {
-		// TrimPrefix removes the full 3-byte UTF-8 sequence; byte slicing
-		// (s[1:]) would leave the trailing 0xBB 0xBF bytes behind.
-		s = strings.TrimPrefix(s, "\uFEFF")
-		hadBOM = true
-	}
-	if hasCRLF {
-		// ReplaceAll is a no-op when nothing matches, so a pure-LF file skips a
-		// second full scan; stripping the BOM above cannot introduce or hide a
-		// CRLF pair.
+	if ending == "CRLF" {
 		s = strings.ReplaceAll(s, "\r\n", "\n")
 	}
 	s = strings.ReplaceAll(s, "\r", "\n")

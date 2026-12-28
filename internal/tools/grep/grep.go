@@ -11,14 +11,11 @@
 package grep
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-
-	toolerrors "ally-dev/internal/tools/shared"
 )
 
 // LineFileMatch groups matching lines for one file. The path is emitted
@@ -125,11 +122,6 @@ func CandidatesForOS(goos string) []string {
 		)
 	}
 	return candidates
-}
-
-// MissingError returns the coded error reported when ripgrep is not found.
-func MissingError() error {
-	return toolerrors.New("E_RIPGREP_NOT_FOUND", fmt.Errorf("ripgrep (`rg`) was not found in PATH or the Ally tools directory.\n\nInstall ripgrep and restart Ally:\n%s", strings.Join(InstallInstructions(), "\n")))
 }
 
 // InstallInstructions returns the per-OS install instructions shown when

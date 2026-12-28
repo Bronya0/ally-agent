@@ -129,8 +129,6 @@ func TestCrowdedComposerFooterStaysInsideInput(t *testing.T) {
 	chat.Messages = []map[string]any{{"role": "user", "content": "A message"}}
 	chat.publishChatRows()
 	tt.Resize(900, 500)
-	// Element.Size publishes the viewport width after the resize frame.
-	tt.Frame()
 	wide := checkMeter()
 	modelLabel := a.modelLabelWithSource(chat.Model, chat.ModelRef)
 	modelControl, ok := tt.AccessByRole(ui.RoleMenuButton, modelLabel)
@@ -142,6 +140,10 @@ func TestCrowdedComposerFooterStaysInsideInput(t *testing.T) {
 	sameRow(wideGit, wide)
 	if gap := wide.X - (wideGit.X + wideGit.W); gap < 0 || gap > gapField {
 		t.Errorf("Git badge should sit next to the right-aligned meter, not leave an empty gap: %v", gap)
+	}
+	tt.Frame()
+	if next := gitBox(); !nearWidth(next.X, wideGit.X) {
+		t.Errorf("Git action jumped after the toolbar was painted: %v -> %v", wideGit, next)
 	}
 	// A short model still uses its natural width; spare room belongs
 	// before the badges, not in a needlessly stretched model button.

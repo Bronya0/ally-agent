@@ -12,6 +12,7 @@ import (
 
 	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
+
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -94,7 +95,7 @@ func (r *voiceLevelRing) filled() int { return min(int(r.count.Load()), voiceWav
 const voiceWaveBars = 56
 
 func newVoiceModelsState(models []backend.VoiceModelConfig) *voiceModelsState {
-	return &voiceModelsState{models: cloneVoiceModelConfigs(models), editing: -1,
+	return &voiceModelsState{models: backend.CloneVoiceModels(models), editing: -1,
 		formOpen: ui.NewSignal(false), recorderOpen: ui.NewSignal(false), recordSeconds: ui.NewSignal(0)}
 }
 
@@ -117,22 +118,6 @@ func voicePresetOptions() []uikit.Option {
 		options = append(options, uikit.Option{Value: preset.ID, Label: locales.Text(preset.Label)})
 	}
 	return options
-}
-
-func cloneVoiceModelConfigs(in []backend.VoiceModelConfig) []backend.VoiceModelConfig {
-	out := make([]backend.VoiceModelConfig, len(in))
-	for i, model := range in {
-		out[i] = model
-		out[i].Headers = map[string]string{}
-		for k, v := range model.Headers {
-			out[i].Headers[k] = v
-		}
-		out[i].ExtraFields = map[string]string{}
-		for k, v := range model.ExtraFields {
-			out[i].ExtraFields[k] = v
-		}
-	}
-	return out
 }
 
 func (s *voiceModelsState) open(index int) {
@@ -405,7 +390,7 @@ func (a *desktop) saveVoiceModels() {
 			return
 		}
 	}
-	next := cloneVoiceModelConfigs(s.models)
+	next := backend.CloneVoiceModels(s.models)
 	if s.editing >= 0 && s.editing < len(next) {
 		next[s.editing] = s.draft
 	} else {
@@ -756,7 +741,7 @@ func (a *desktop) deleteVoiceModel(model backend.VoiceModelConfig) {
 		}
 		for i, item := range s.models {
 			if item.ID == model.ID {
-				next := slices.Delete(cloneVoiceModelConfigs(s.models), i, i+1)
+				next := slices.Delete(backend.CloneVoiceModels(s.models), i, i+1)
 				a.commitVoiceModels(next, locales.Text("语音模型已删除"), false)
 				return
 			}

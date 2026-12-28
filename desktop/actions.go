@@ -4,6 +4,7 @@ package desktop
 import (
 	backend "ally-dev/internal/app"
 	"ally-dev/locales"
+	"reflect"
 	"slices"
 
 	"github.com/egoist/mygo"
@@ -123,12 +124,21 @@ func (a *desktop) forgetSessions(ids []string) {
 
 // setSessionIndex publishes the same index to history lookups and the mounted tree.
 func (a *desktop) setSessionIndex(list []backend.SessionIndexEntry) {
-	previous := a.sessions
+	if reflect.DeepEqual(a.sessions, list) {
+		return
+	}
+	railChanged := !sameRailSessionRows(a.sessions, list)
 	a.sessions, a.sessRev = list, a.sessRev+1
-	a.touchUI("rail-workspace-tree")
-	if t := a.current(); t != nil && len(t.Messages) == 0 && !a.prefs.DisableWorkspacePrompts &&
-		!sameOpeningIndex(t.Workspace, previous, list) {
-		a.touchUI("workspace-prompts")
+	// The tree draws only names and order. Keep its rows and scroll state
+	// mounted when a save updates timestamps/counts without moving a row.
+	if railChanged {
+		// A workspace that no longer has hidden sessions loses its inner scroller.
+		for root := range a.railSessionLists {
+			if len(a.workspaceSessionEntries(root)) <= railSessionBlockRows {
+				delete(a.railSessionLists, root)
+			}
+		}
+		a.touchUI("rail-workspace-tree")
 	}
 	if t := a.current(); t != nil && t.UI != nil && t.UI.SessionsOpen.Peek() {
 		a.publishComposerPickers(t)

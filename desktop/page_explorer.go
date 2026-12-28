@@ -125,7 +125,7 @@ func (a *desktop) editorGroupView(scope editorScope, group int) {
 								return name
 							}
 							el := ui.Row().OnClick(func() {
-								if strip.gesture.Panning {
+								if strip.panning {
 									return
 								}
 								a.selectEditorDocument(scope, file.Path, group, false)
@@ -162,7 +162,7 @@ func (a *desktop) editorGroupView(scope editorScope, group int) {
 								case ui.PointerPress:
 									strip.pressID = documentID
 									pane.DragMode, pane.DragOrigin, pane.DragInsertion = 0, ev.Window, -1
-									strip.gesture.Panning = false
+									strip.panning = false
 								case ui.PointerMove:
 									if strip.pressID != documentID {
 										return
@@ -174,7 +174,7 @@ func (a *desktop) editorGroupView(scope editorScope, group int) {
 										return
 									}
 									if pane.DragMode == 1 {
-										strip.gesture.Panning = true
+										strip.panning = true
 									}
 									if pane.DragMode == 2 && previousMode != 2 {
 										state.PaneDrag = editorPaneDrag{Active: true, Source: group, FilePath: file.Path}
@@ -203,7 +203,7 @@ func (a *desktop) editorGroupView(scope editorScope, group int) {
 									}
 									strip.pressID = ""
 									drop.Set("")
-									strip.gesture.Panning = false
+									strip.panning = false
 									switch {
 									case pane.DragMode == 2 && state.PaneDrag.Active:
 										if ev.Kind == ui.PointerRelease {
@@ -287,7 +287,7 @@ func (a *desktop) fileEditor(file *workspaceFile, scope editorScope, group int) 
 				}
 				return file.Path
 			}
-			uikit.PaneToolbarTitle(toolbarKey+"-name", name, file.Path)
+			uikit.PaneToolbarTitle(toolbarKey+"-name", name)
 			if kind.hasMediaPlayer() {
 				a.workspaceMediaToolbar(file, scope, group)
 			}
@@ -406,11 +406,9 @@ func (a *desktop) fileTree() {
 		services := c
 		ui.Shortcut( // TODO(mygo 1.0): c.OnShortcut is gone: ui.Shortcut(mods, key, fn), for as long as the component is shown; for the keys while the focus is inside an element, el.OnShortcut(mods, key, fn)
 			ui.Cmd, ui.KeyV, func() { a.pasteFiles(services, "") })
-		uikit.PaneBar(uikit.PaneBarOptions{Height: 34, PadX: padRow, Gap: 3, AlignCenter: true, BottomBorder: true}, func() {
-
-			search := uikit.Input(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
-				Label(locales.Text("搜索工作区文件")).Style(s.Height(26)).Style(s.Padding(0, 6)).Style(s.FontSize(fsSmall)).Style(s.Grow(1))
-			uikit.Tooltip(search, locales.Text("输入文件名后回车搜索，清空后回车还原"))
+		uikit.PaneBar(uikit.PaneBarOptions{Height: 42, PadX: padRow, Gap: 3, AlignCenter: true, BottomBorder: true}, func() {
+			uikit.SearchField(&a.filesF.Search.Input).Placeholder("").OnSubmit(func() { a.searchFiles(a.filesF.Search.Input) }).Key("explorer-search").
+				Label(locales.Text("搜索工作区文件")).Style(s.Height(28), s.FontSize(fsSmall), s.MinWidth(0), s.Grow(1))
 			uikit.IconButton("explorer-refresh", locales.Text("刷新"), iconImage("refresh"), 22, uikit.IconQuiet, func() { a.searchFiles(a.filesF.Search.Input) }, ink)
 			if t := a.current(); t != nil {
 				state := a.editorState(editorScopeForTab(t))
@@ -539,6 +537,29 @@ func newFileTreeEntry(entry backend.FileEntry) fileTreeEntry {
 		name += " →"
 	}
 	return fileTreeEntry{entry: entry, path: path, name: name, depth: strings.Count(path, "/")}
+}
+
+// Classify only rows that Outline mounts. All glyphs come from the shared
+// SVG table; the index needs neither a per-file icon nor another cache.
+func fileTreeIcon(entry backend.FileEntry, path string) *ui.SVG {
+	if entry.Dir {
+		return iconImage("folder")
+	}
+	if entry.Symlink {
+		return iconImage("link")
+	}
+	switch workspaceFileKindForPath(path) {
+	case workspaceFileImage, workspaceFileSVG:
+		return iconImage("image")
+	case workspaceFileMarkdown:
+		return iconImage("book")
+	case workspaceFileHTML:
+		return iconImage("code")
+	case workspaceFileVideo, workspaceFileAudio:
+		return iconImage("play")
+	default:
+		return iconImage("file")
+	}
 }
 
 // explorerIndex is what the tree asks for without touching a listing: the paths
@@ -673,7 +694,7 @@ func (a *desktop) fileTreeRow(path string, item ui.TreeRow, p palette) {
 	expanded := a.expandedFiles()
 	hidden := strings.HasPrefix(entry.Name, ".")
 	row := uikit.IndentedTreeRow(item, node.name, uikit.IndentedTreeRowOptions{
-		Depth: node.depth, Branch: entry.Dir, Expanded: func() bool { return expanded.Has(path) },
+		Depth: node.depth, Icon: fileTreeIcon(entry, path), Branch: entry.Dir, Expanded: func() bool { return expanded.Has(path) },
 		Height: 23, DimLabel: hidden, Ink: uikit.TreeLabelInk(p.dark, hidden, item.Selected, p.muted, p.text),
 		DimRow: func() bool {
 			cut := a.filesF.Cut.Get()
@@ -1624,7 +1645,16 @@ func (a *desktop) gitDiffFile(files []backend.GitDiffFile, key string) {
 				fieldNote(locales.Text("无文本 diff。"), a.secondaryInk())
 				return
 			}
-			gitUnifiedDiff(file.Diff, a.secondaryInk())
+			if state, metadata := gitPatchState(file); state != nil {
+				if metadata != "" {
+					ui.Text(metadata).Style(s.Width(s.Fill), s.Font(monoFamily), s.FontSize(fsSmall),
+						s.TextColor(a.secondaryInk())).Selectable()
+				}
+				uikit.DiffViewer(state).Key("git-native-diff").Label("Git diff").
+					Style(s.Width(s.Fill), s.MinWidth(0), s.Grow(1), s.MinHeight(0))
+			} else {
+				gitUnifiedDiff(file.Diff, a.secondaryInk())
+			}
 		})
 		return
 	}

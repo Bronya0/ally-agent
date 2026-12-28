@@ -49,9 +49,18 @@ func TestEachPaneDrawsItsOwnMarkdownPreview(t *testing.T) {
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
-		a.editorLayoutView(editorScope{root: root}, state.Layout)
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
+			a.editorLayoutView(editorScope{root: root}, state.Layout)
+		})
 	}, 1400, 800)
+	t.Cleanup(tester.Close)
 	tester.Frame()
+	for _, group := range []int{0, 1} {
+		get := state.GroupBounds[group]
+		if get == nil || get().H < 700 {
+			t.Fatalf("pane %d missing or not filling the window", group)
+		}
+	}
 	if !tester.HasText("LEFT_PANE_MARKER") || !tester.HasText("RIGHT_PANE_MARKER") {
 		t.Fatalf("a pane did not draw its own markdown: left=%v right=%v",
 			tester.HasText("LEFT_PANE_MARKER"), tester.HasText("RIGHT_PANE_MARKER"))
@@ -114,28 +123,6 @@ func TestOnlyShownPanesKeepParsedDocuments(t *testing.T) {
 	}
 	if right.PreviewHTML == "" {
 		t.Fatal("a visible pane lost its parsed preview")
-	}
-}
-
-// The editor surfaces fill the pane: a region around a pane's content must not
-// shrink it to the content's height.
-func TestEditorPanesFillTheirPaneHeight(t *testing.T) {
-	left := markdownPaneFile("left.md", "LEFT")
-	right := markdownPaneFile("right.md", "RIGHT")
-	root, a, state := previewPaneFixture(t, left, right)
-	tester := ui.NewTester(func() {
-		c := ui.Current()
-		c.SetTheme(a.theme())
-		c.DisableAnimations()
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Width(s.Fill)).Children(func() {
-			a.editorLayoutView(editorScope{root: root}, state.Layout)
-		})
-	}, 1400, 800)
-	tester.Frame()
-	for group, get := range state.GroupBounds {
-		if r := get(); r.H < 700 {
-			t.Fatalf("editor pane %d is %v tall, not the window's", group, r.H)
-		}
 	}
 }
 

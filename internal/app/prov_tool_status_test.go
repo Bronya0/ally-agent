@@ -70,7 +70,7 @@ func TestToolStatusSurvivesStorageAndCompaction(t *testing.T) {
 		t.Fatal("reused call ID inherited a previous result status")
 	}
 	disk := sanitizeHistoryMessagesForDisk(history)
-	payload := a.modelHistoryForStorage("status", disk, history)
+	payload := a.modelHistoryForStorage("status", history)
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
@@ -155,7 +155,7 @@ func TestMainRunMicrocompactKeepsOnlyLiveToolStatuses(t *testing.T) {
 	const id = "trimmed"
 	scope := openAIResponsesPromptCacheKey(id)
 	// Partial trim of the first pair, full collapse of the second.
-	history, calls := microcompactPairHistory(microcompactQuota/2, "r1", "r3", "c4")
+	history, calls := microcompactPairHistory(microcompactNoticeThreshold/2, "r1", "r3", "c4")
 	history = history[:len(history)-2]
 	for _, i := range []int{1, 2, 4, 5} {
 		a.reasoningStash.recordToolStatus(scope, history[i], toolResult{OK: i == 2}, toolHistoryMetadata{Purpose: history[i].ToolCallID})

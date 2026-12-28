@@ -100,10 +100,11 @@ type reasoningTurn struct {
 	// providers that require the signed trace (Anthropic through OpenRouter);
 	// `reasoning_content` alone is not enough there.
 	chatDetails json.RawMessage
+	chatExtras  map[string]json.RawMessage // keyed by normalized tool call ID
 }
 
 func (t reasoningTurn) empty() bool {
-	return len(t.anthropic) == 0 && len(t.responses) == 0 && t.chatDetails == nil
+	return len(t.anthropic) == 0 && len(t.responses) == 0 && t.chatDetails == nil && len(t.chatExtras) == 0
 }
 
 // sessionReasoningPayload is one session's per-turn replay ledger (scope:
@@ -142,25 +143,29 @@ func (p *sessionReasoningPayload) turnForAny(callIDs []string) *reasoningTurn {
 	return nil
 }
 
-// chatDetailsByCallID flattens the ledger into the id→details map the Chat
-// request rewrite consumes (see patchChatRequestFields).
-func (p *sessionReasoningPayload) chatDetailsByCallID() map[string]json.RawMessage {
+// chatReplayByCallID flattens the turn ledger once for the next Chat request.
+// Details belong to an assistant message; extras belong to a specific call.
+func (p *sessionReasoningPayload) chatReplayByCallID() (details, extras map[string]json.RawMessage) {
 	if p == nil {
-		return nil
+		return nil, nil
 	}
-	var out map[string]json.RawMessage
 	for _, turn := range p.turns {
-		if len(turn.chatDetails) == 0 {
-			continue
-		}
-		for _, id := range turn.callIDs {
-			if out == nil {
-				out = map[string]json.RawMessage{}
+		if len(turn.chatDetails) > 0 {
+			if details == nil {
+				details = make(map[string]json.RawMessage)
 			}
-			out[id] = turn.chatDetails
+			for _, id := range turn.callIDs {
+				details[id] = turn.chatDetails
+			}
+		}
+		for id, value := range turn.chatExtras {
+			if extras == nil {
+				extras = make(map[string]json.RawMessage)
+			}
+			extras[id] = value
 		}
 	}
-	return out
+	return details, extras
 }
 
 // toolCallIDsOf returns the non-empty tool-call ids of a turn — the identity
@@ -289,7 +294,12 @@ func reasoningReplayKey(cfg ConfigState, model string) string {
 			}
 		}
 		headers, _ := json.Marshal(normalizeCustomHeaders(cfg.CustomHeaders))
-		identity := sha256.Sum256([]byte(key + "\x00" + string(headers)))
+		scope := key + "\x00" + string(headers)
+		if len(cfg.CustomBody) > 0 {
+			body, _ := json.Marshal(cfg.CustomBody)
+			scope += "\x00" + string(body)
+		}
+		identity := sha256.Sum256([]byte(scope))
 		parts = append(parts, fmt.Sprintf("%x", identity[:16]))
 	}
 	return strings.Join(parts, "\x1f")
@@ -527,7 +537,7 @@ func responsesReasoningInputItem(item responsesReasoningItem) responsesReasoning
 //
 // Order matters twice: detectChatReasoningDialect returns the first key a
 // message already carries, so the longest-standing conventions stay first; and
-// a replay dialect configured to any of these names is written back verbatim.
+// a replay dialect already present in history is preserved.
 var knownReasoningWireKeys = []string{
 	"reasoning_content",
 	"reasoning_details",
@@ -561,16 +571,6 @@ var rawParsedReasoningKeyQuoted = func() [][]byte {
 	return quoted
 }()
 
-func isKnownWireReasoningKey(tag string) bool {
-	tag = strings.TrimSpace(tag)
-	for _, k := range knownReasoningWireKeys {
-		if strings.EqualFold(tag, k) {
-			return true
-		}
-	}
-	return false
-}
-
 // jsonStringValue returns the JSON encoding of s for a request-body rewrite, so a
 // rewritten field carries an explicit value instead of disappearing through an
 // omitempty wire tag. Built with strconv.Quote so the encoding lives in one place
@@ -599,7 +599,7 @@ var (
 	// parameters it writes. One entry per spelling keeps the named value and its
 	// payload from drifting apart; reasoningStopThinkingNone has no entry, which is how
 	// "this endpoint documents the field as ineffective" reaches the wire as nothing at
-	// all (see reasoningStopThinkingFamilies).
+	// all (see vendorProtocolRules).
 	reasoningStopThinkingFields = map[reasoningStopThinking]map[string]json.RawMessage{
 		reasoningStopThinkingThinkingDisabled: {"thinking": jsonThinkingDisabled},
 		reasoningStopThinkingQwenEnableFalse:  {"enable_thinking": jsonBoolFalse},
@@ -631,10 +631,7 @@ func chatReasoningBackfillKey(cfg ConfigState) string {
 	if !endpointRequiresReasoningReplay(cfg) {
 		return ""
 	}
-	if isKnownWireReasoningKey(cfg.ReasoningTag) {
-		return strings.TrimSpace(cfg.ReasoningTag)
-	}
-	return defaultReasoningTag
+	return defaultChatReasoningKey
 }
 
 // endpointRequiresReasoningReplay reports whether the endpoint validates that every
@@ -790,6 +787,11 @@ func (r *sseDoneReadCloser) lineIsDone() bool {
 
 func (r *sseDoneReadCloser) Close() error { return r.rc.Close() }
 
+type chatRequestExtras struct {
+	toolCalls      map[string]json.RawMessage
+	reasoningSplit bool
+}
+
 // chatRequestRewriteTransport normalizes the serialized Chat Completions
 // request body and attaches the session's sticky-routing headers:
 //
@@ -821,6 +823,7 @@ type chatRequestRewriteTransport struct {
 	base           http.RoundTripper
 	reasoningKey   string
 	turnDetails    map[string]json.RawMessage
+	extras         chatRequestExtras
 	headers        map[string]string
 	promptCacheKey string
 	// pinStore writes `store: false` next to the cache key. It is an official OpenAI
@@ -853,14 +856,20 @@ func (t *chatRequestRewriteTransport) RoundTrip(req *http.Request) (*http.Respon
 		return base.RoundTrip(req)
 	}
 	if !t.skipRewrite {
-		body, err := readChatRewriteBody(req.Body)
+		buf := rewriteBufferPool.Get().(*bytes.Buffer)
+		buf.Reset()
+		body, err := readChatRewriteBody(req.Body, buf)
 		_ = req.Body.Close()
 		if err != nil {
+			releaseRewriteBuffer(buf)
 			return nil, err
 		}
 		rewritten := body
-		if patched, ok := patchChatRequestFields(body, t.reasoningKey, t.turnDetails, t.promptCacheKey, t.pinStore, t.stopThinking); ok {
+		if patched, ok := patchChatRequestFields(body, t.reasoningKey, t.turnDetails, t.promptCacheKey, t.pinStore, t.stopThinking, t.extras); ok {
 			rewritten = patched
+			// The patched body is a fresh buffer; the parsed source is no longer
+			// referenced and can be reused by the next request.
+			releaseRewriteBuffer(buf)
 		}
 		// Restore a replayable body: the SDK may retry the request object, so
 		// GetBody must yield the rewritten bytes every time — otherwise net/http
@@ -883,18 +892,30 @@ func (t *chatRequestRewriteTransport) RoundTrip(req *http.Request) (*http.Respon
 	return resp, nil
 }
 
+const rewriteBufferPoolLimit = 8 << 20
+
+var rewriteBufferPool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+func releaseRewriteBuffer(buf *bytes.Buffer) {
+	if buf.Cap() > rewriteBufferPoolLimit {
+		return
+	}
+	buf.Reset()
+	rewriteBufferPool.Put(buf)
+}
+
 // The SDK's in-memory request body can write its bytes in one pass. Keep the
 // usual read path for other bodies, including those with unspecified length.
-func readChatRewriteBody(body io.Reader) ([]byte, error) {
+func readChatRewriteBody(body io.Reader, dst *bytes.Buffer) ([]byte, error) {
 	if source, ok := body.(io.WriterTo); ok {
-		var dst bytes.Buffer
-		_, err := source.WriteTo(&dst)
+		_, err := source.WriteTo(dst)
 		if err == io.EOF {
 			err = nil
 		}
 		return dst.Bytes(), err
 	}
-	return io.ReadAll(body)
+	_, err := io.Copy(dst, body)
+	return dst.Bytes(), err
 }
 
 // chatRequestRewriteNeeded reports whether any chatRequestRewriteTransport
@@ -903,8 +924,8 @@ func readChatRewriteBody(body io.Reader) ([]byte, error) {
 // true, so the only skipped work is a plain request for which no rule could
 // change the body. False negatives here would silently drop a provider
 // compatibility fix; false positives only cost the old inspect-and-patch path.
-func chatRequestRewriteNeeded(req legacyopenai.ChatCompletionRequest, reasoningKey string, turnDetails map[string]json.RawMessage, promptCacheKey string, pinStore bool, stopThinking reasoningStopThinking) bool {
-	if reasoningKey != "" || len(turnDetails) > 0 || promptCacheKey != "" || pinStore || len(reasoningStopThinkingFields[stopThinking]) > 0 {
+func chatRequestRewriteNeeded(req legacyopenai.ChatCompletionRequest, reasoningKey string, turnDetails map[string]json.RawMessage, promptCacheKey string, pinStore bool, stopThinking reasoningStopThinking, extras chatRequestExtras) bool {
+	if extras.reasoningSplit || len(extras.toolCalls) > 0 || reasoningKey != "" || len(turnDetails) > 0 || promptCacheKey != "" || pinStore || len(reasoningStopThinkingFields[stopThinking]) > 0 {
 		return true
 	}
 	for _, message := range req.Messages {
@@ -1009,15 +1030,21 @@ func parseChatRequest(body []byte) (map[string]json.RawMessage, []map[string]jso
 //  6. The stop-thinking request is written when the selected level is "off" and the
 //     endpoint is not the official OpenAI API (reasoningWireForAdapter). Which
 //     parameter it carries depends on the vendor (see
-//     reasoningStopThinkingFamilies). It is a top-level parameter, so the message
+//     vendorProtocolRules). It is a top-level parameter, so the message
 //     prefix the provider hashes stays untouched, and it is only written when
 //     absent — the same bytes every request.
-func patchChatRequestFields(body []byte, defaultKey string, turnDetails map[string]json.RawMessage, promptCacheKey string, pinStore bool, stopThinking reasoningStopThinking) ([]byte, bool) {
+func patchChatRequestFields(body []byte, defaultKey string, turnDetails map[string]json.RawMessage, promptCacheKey string, pinStore bool, stopThinking reasoningStopThinking, extras chatRequestExtras) ([]byte, bool) {
 	payload, messages, ok := parseChatRequest(body)
 	if !ok {
 		return body, false
 	}
 	changed := false
+	if extras.reasoningSplit {
+		if _, exists := payload["reasoning_split"]; !exists {
+			payload["reasoning_split"] = json.RawMessage("true")
+			changed = true
+		}
+	}
 
 	// 1. Session-sticky prompt-cache routing (see promptCacheKeyForRequest). `store`
 	// is documented for the official OpenAI endpoint and pi pins it to false so a
@@ -1098,6 +1125,37 @@ func patchChatRequestFields(body []byte, defaultKey string, turnDetails map[stri
 		}
 		messages[i]["reasoning_details"] = details
 		changed = true
+	}
+
+	// Attach opaque metadata to the specific tool call, not the whole turn.
+	for i := range messages {
+		if len(extras.toolCalls) == 0 {
+			break
+		}
+		if chatMessageRole(messages[i]) != legacyopenai.ChatMessageRoleAssistant || !chatMessageHasToolCalls(messages[i]) {
+			continue
+		}
+		var calls []map[string]json.RawMessage
+		if json.Unmarshal(messages[i]["tool_calls"], &calls) != nil {
+			continue
+		}
+		patched := false
+		for _, call := range calls {
+			var id string
+			if json.Unmarshal(call["id"], &id) != nil {
+				continue
+			}
+			if extra := extras.toolCalls[id]; len(extra) > 0 && len(call["extra_content"]) == 0 {
+				call["extra_content"] = extra
+				patched = true
+			}
+		}
+		if patched {
+			if encoded, err := json.Marshal(calls); err == nil {
+				messages[i]["tool_calls"] = encoded
+				changed = true
+			}
+		}
 	}
 
 	// 4. The plain reasoning field goes on every assistant message (see the doc
@@ -1305,10 +1363,10 @@ func chatTurnDetails(turnDetails map[string]json.RawMessage, callIDs []string) (
 }
 
 // detectChatReasoningDialect echoes the reasoning dialect the request already
-// speaks, falling back to the configured/default wire key.
+// speaks, falling back to the default wire key.
 func detectChatReasoningDialect(messages []map[string]json.RawMessage, defaultKey string) string {
 	if defaultKey == "" {
-		defaultKey = defaultReasoningTag
+		defaultKey = defaultChatReasoningKey
 	}
 	for _, m := range messages {
 		for _, key := range knownReasoningWireKeys {

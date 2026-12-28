@@ -10,55 +10,38 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	legacyopenai "github.com/sashabaranov/go-openai"
 	"io"
 	"net/http"
-	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
 	anthropic "github.com/anthropics/anthropic-sdk-go"
 )
 
-// ── OpenAI Chat: reasoning_content replay in the tool loop ──────────────────
-
-// TestRunChatReplaysReasoningContentOnToolTurn verifies the DeepSeek/Kimi/GLM
-// thinking-mode contract end-to-end: after a tool call whose response carried
-// reasoning_content, the NEXT request must replay the assistant tool-call
-// message WITH its reasoning_content. Without it, thinking-mode providers
-// reject the request with 400 ("The reasoning_content in the thinking mode
-// must be passed back to the API").
-func TestRunChatReplaysReasoningContentOnToolTurn(t *testing.T) {
-	t.Parallel()
+func offlineToolTurn(t *testing.T, cfg ConfigState, message string, stream func(http.ResponseWriter, int)) ([]string, []string) {
+	t.Helper()
 	var mu sync.Mutex
 	var bodies []string
-	var requests atomic.Int32
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
+	cfg.BaseURL = offlineEndpoint(t, &cfg, func(w http.ResponseWriter, r *http.Request) {
+		raw, err := io.ReadAll(r.Body)
+		if err != nil {
+			t.Errorf("read model request: %v", err)
+			return
+		}
 		mu.Lock()
 		bodies = append(bodies, string(raw))
+		n := len(bodies)
 		mu.Unlock()
-		n := requests.Add(1)
-
 		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		if n == 1 {
-			fmt.Fprint(w, "data: "+`{"id":"1","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":"需要调用 calculate 工具来算 1+1。"}}]}`+"\n\n")
-			fmt.Fprint(w, "data: "+`{"id":"1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_calc_1","type":"function","function":{"name":"calculate","arguments":"{\"expression\":\"1+1\"}"}}]}}]}`+"\n\n")
-			fmt.Fprint(w, "data: "+`{"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
-		} else {
-			fmt.Fprint(w, "data: "+`{"id":"2","choices":[{"index":0,"delta":{"role":"assistant","content":"The answer is 2."}}]}`+"\n\n")
-			fmt.Fprint(w, "data: "+`{"id":"2","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\n")
-		}
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	defer server.Close()
+		stream(w, n)
+	})
 
 	app := newModelTestApp(t)
 	app.initialized = true
@@ -66,18 +49,8 @@ func TestRunChatReplaysReasoningContentOnToolTurn(t *testing.T) {
 	recorder := &runEventRecorder{done: make(chan struct{}, 1)}
 	app.events = recorder
 
-	if _, err := app.StartChat(ChatRequest{
-		SessionID: "reasoning-replay-chat",
-		Message:   "1+1 等于几",
-		Config: ConfigState{
-			APIFormat: apiFormatOpenAIChat,
-			BaseURL:   server.URL,
-			APIKeys:   []string{"test-key"},
-			Model:     "test-model",
-			MaxTokens: 256,
-			Workspace: t.TempDir(),
-		},
-	}); err != nil {
+	cfg.APIKeys, cfg.Workspace = []string{"test-key"}, t.TempDir()
+	if _, err := app.StartChat(ChatRequest{SessionID: "reasoning-replay", Message: message, Config: cfg}); err != nil {
 		t.Fatalf("StartChat() error = %v", err)
 	}
 
@@ -86,179 +59,76 @@ func TestRunChatReplaysReasoningContentOnToolTurn(t *testing.T) {
 	case <-time.After(15 * time.Second):
 		t.Fatal("run did not finish in time")
 	}
-	if recorder.end != "run:done" {
-		t.Fatalf("run ended with %q, want run:done", recorder.end)
+	recorder.mu.Lock()
+	defer recorder.mu.Unlock()
+	if recorder.end != "run:done" || !slices.Contains(recorder.names, "tool:result") || slices.Contains(recorder.names, "tool:error") {
+		t.Fatalf("expected successful tool call and completion, got %v", recorder.names)
 	}
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(bodies) < 2 {
-		t.Fatalf("expected >= 2 requests, got %d", len(bodies))
+	return bodies, slices.Clone(recorder.names)
+}
+
+func reasoningReplayRequest(t *testing.T, cfg ConfigState, message string, stream func(http.ResponseWriter, int)) string {
+	t.Helper()
+	bodies, _ := offlineToolTurn(t, cfg, message, stream)
+	if len(bodies) != 2 {
+		t.Fatalf("expected a tool turn and a final turn, got %d requests", len(bodies))
 	}
-	if !assistantToolCallHasReasoning(t, bodies[1], "call_calc_1", "需要调用 calculate 工具来算 1+1。") {
-		t.Fatalf("second request must replay the assistant tool-call message with its reasoning_content")
+	return bodies[1]
+}
+
+// Thinking-mode providers require an explicit string even when the tool turn
+// supplied no reasoning. Missing, null and an empty string are not equivalent.
+func TestOfflineReasoningReplay(t *testing.T) {
+	t.Run("Anthropic", checkAnthropicReplay)
+	t.Run("Responses", checkResponsesReplay)
+	for _, tc := range []struct{ name, effort, delta, want string }{
+		{"text", "", `{"role":"assistant","reasoning_content":"需要计算。"}`, "需要计算。"},
+		{"empty", reasoningEffortMedium, `{"role":"assistant","reasoning_content":""}`, ""},
+		{"missing", "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := ConfigState{APIFormat: apiFormatOpenAIChat, Model: "test-model", MaxTokens: 256, ReasoningEffort: tc.effort}
+			second := reasoningReplayRequest(t, cfg, "1+1", func(w http.ResponseWriter, n int) {
+				if n == 1 {
+					if tc.delta != "" {
+						fmt.Fprintf(w, "data: {\"id\":\"1\",\"choices\":[{\"index\":0,\"delta\":%s}]}\n\n", tc.delta)
+					}
+					fmt.Fprint(w, sseChatToolCallChunk("call_calc_1", "calculate", `{"expression":"1+1"}`), sseChatFinishChunk("tool_calls"))
+				} else {
+					fmt.Fprint(w, `data: {"id":"2","choices":[{"index":0,"delta":{"role":"assistant","content":"2"}}]}`+"\n\n", sseChatFinishChunk("stop"))
+				}
+				fmt.Fprint(w, "data: [DONE]\n\n")
+			})
+			var req struct {
+				Messages []struct {
+					Role      string
+					Reasoning *string                 `json:"reasoning_content"`
+					ToolCalls []legacyopenai.ToolCall `json:"tool_calls"`
+				}
+			}
+			if err := json.Unmarshal([]byte(second), &req); err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range req.Messages {
+				if m.Role == "assistant" && len(m.ToolCalls) == 1 && m.ToolCalls[0].ID == "call_calc_1" {
+					if m.Reasoning == nil || *m.Reasoning != tc.want {
+						t.Fatalf("expected explicit reasoning_content %q on the tool turn", tc.want)
+					}
+					return
+				}
+			}
+			t.Fatal("second request lost the assistant tool call")
+		})
 	}
 }
 
-// TestRunChatKeepsEmptyReasoningFieldWithExplicitEffort verifies the empty
-// reasoning contract: with an explicit effort level (thinking mode on), a
-// tool-call response with EMPTY reasoning still replayed with the FIELD
-// present (reasoning_content:"") — go-openai's omitempty would otherwise
-// drop it and DeepSeek V4 rejects the request (karminski's 59% repro).
-func TestRunChatKeepsEmptyReasoningFieldWithExplicitEffort(t *testing.T) {
-	t.Parallel()
-	var mu sync.Mutex
-	var bodies []string
-	var requests atomic.Int32
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		bodies = append(bodies, string(raw))
-		mu.Unlock()
-		n := requests.Add(1)
-
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		if n == 1 {
-			// Obvious tool call: provider emits an explicitly empty reasoning.
-			fmt.Fprint(w, "data: "+`{"id":"1","choices":[{"index":0,"delta":{"role":"assistant","reasoning_content":""}}]}`+"\n\n")
-			fmt.Fprint(w, "data: "+`{"id":"1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_calc_1","type":"function","function":{"name":"calculate","arguments":"{\"expression\":\"2+2\"}"}}]}}]}`+"\n\n")
-			fmt.Fprint(w, "data: "+`{"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
-		} else {
-			fmt.Fprint(w, "data: "+`{"id":"2","choices":[{"index":0,"delta":{"role":"assistant","content":"4"}}]}`+"\n\n")
-			fmt.Fprint(w, "data: "+`{"id":"2","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\n")
-		}
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	defer server.Close()
-
-	app := newModelTestApp(t)
-	app.initialized = true
-	app.stats = nil
-	recorder := &runEventRecorder{done: make(chan struct{}, 1)}
-	app.events = recorder
-
-	if _, err := app.StartChat(ChatRequest{
-		SessionID: "reasoning-empty-chat",
-		Message:   "2+2",
-		Config: ConfigState{
-			APIFormat:       apiFormatOpenAIChat,
-			BaseURL:         server.URL,
-			APIKeys:         []string{"test-key"},
-			Model:           "test-model",
-			MaxTokens:       256,
-			Workspace:       t.TempDir(),
-			ReasoningEffort: reasoningEffortMedium,
-		},
-	}); err != nil {
-		t.Fatalf("StartChat() error = %v", err)
-	}
-
-	select {
-	case <-recorder.done:
-	case <-time.After(15 * time.Second):
-		mu.Lock()
-		t.Fatalf("run did not finish in time; requests=%d bodies=%d end=%q", requests.Load(), len(bodies), recorder.end)
-		mu.Unlock()
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(bodies) < 2 {
-		t.Fatalf("expected >= 2 requests, got %d", len(bodies))
-	}
-	if !assistantToolCallHasReasoningField(t, bodies[1], "call_calc_1") {
-		t.Fatalf("with explicit effort, the replayed tool-call message must keep an explicit (empty) reasoning_content field")
-	}
-}
-
-// TestRunChatBackfillsEmptyReasoningPlaceholder: with "auto" effort and a model
-// that produced no reasoning at all, the tool-turn assistant message still
-// carries an explicitly empty reasoning field — presence is what DeepSeek/Kimi
-// validate, and a history restored from disk has nothing else to send. Nothing
-// is invented beyond the placeholder.
-func TestRunChatBackfillsEmptyReasoningPlaceholder(t *testing.T) {
-	t.Parallel()
-	var mu sync.Mutex
-	var bodies []string
-	var requests atomic.Int32
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		bodies = append(bodies, string(raw))
-		mu.Unlock()
-		n := requests.Add(1)
-
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		if n == 1 {
-			fmt.Fprint(w, "data: "+`{"id":"1","choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_calc_1","type":"function","function":{"name":"calculate","arguments":"{\"expression\":\"5+5\"}"}}]}}]}`+"\n\n")
-			fmt.Fprint(w, "data: "+`{"id":"1","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}]}`+"\n\n")
-		} else {
-			fmt.Fprint(w, "data: "+`{"id":"2","choices":[{"index":0,"delta":{"role":"assistant","content":"10"}}]}`+"\n\n")
-			fmt.Fprint(w, "data: "+`{"id":"2","choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}`+"\n\n")
-		}
-		fmt.Fprint(w, "data: [DONE]\n\n")
-	}))
-	defer server.Close()
-
-	app := newModelTestApp(t)
-	app.initialized = true
-	app.stats = nil
-	recorder := &runEventRecorder{done: make(chan struct{}, 1)}
-	app.events = recorder
-
-	if _, err := app.StartChat(ChatRequest{
-		SessionID: "reasoning-default-chat",
-		Message:   "5+5",
-		Config: ConfigState{
-			APIFormat: apiFormatOpenAIChat,
-			BaseURL:   server.URL,
-			APIKeys:   []string{"test-key"},
-			Model:     "test-model",
-			MaxTokens: 256,
-			Workspace: t.TempDir(),
-		},
-	}); err != nil {
-		t.Fatalf("StartChat() error = %v", err)
-	}
-
-	select {
-	case <-recorder.done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("run did not finish in time")
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(bodies) < 2 {
-		t.Fatalf("expected >= 2 requests, got %d", len(bodies))
-	}
-	if !assistantToolCallHasReasoningField(t, bodies[1], "call_calc_1") {
-		t.Fatal("expected the empty reasoning_content placeholder on the tool-turn assistant message")
-	}
-}
-
-// ── Anthropic: end-to-end thinking replay through streamAnthropicMessages ──
-
-func TestAnthropicStreamReplaysThinkingBlocks(t *testing.T) {
-	t.Parallel()
+func checkAnthropicReplay(t *testing.T) {
 	thinking := strings.Repeat("先思考一下。", 128)
-	var mu sync.Mutex
-	var bodies []string
-	var requests atomic.Int32
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		bodies = append(bodies, string(raw))
-		mu.Unlock()
-		n := requests.Add(1)
-
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
+	cfg := ConfigState{APIFormat: apiFormatAnthropicMessages, Model: "claude-test", MaxTokens: 1024}
+	second := reasoningReplayRequest(t, cfg, "算一下", func(w http.ResponseWriter, n int) {
 		event := func(name, data string) {
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data)
 		}
@@ -278,6 +148,7 @@ func TestAnthropicStreamReplaysThinkingBlocks(t *testing.T) {
 			event("content_block_delta", `{"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig_abc"}}`)
 			event("content_block_stop", `{"type":"content_block_stop","index":0}`)
 			event("content_block_start", `{"type":"content_block_start","index":1,"content_block":{"type":"tool_use","id":"toolu_1","name":"calculate","input":{}}}`)
+			event("content_block_delta", `{"type":"content_block_delta","index":1,"delta":{"type":"input_json_delta","partial_json":"{\"expression\":\"1+1\"}"}}`)
 			event("content_block_stop", `{"type":"content_block_stop","index":1}`)
 			event("message_delta", `{"type":"message_delta","delta":{"stop_reason":"tool_use"},"usage":{"output_tokens":20}}`)
 		} else {
@@ -287,76 +158,21 @@ func TestAnthropicStreamReplaysThinkingBlocks(t *testing.T) {
 			event("message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}`)
 		}
 		event("message_stop", `{"type":"message_stop"}`)
-	}))
-	defer server.Close()
-
-	app := newModelTestApp(t)
-	app.initialized = true
-	app.stats = nil
-	recorder := &runEventRecorder{done: make(chan struct{}, 1)}
-	app.events = recorder
-
-	if _, err := app.StartChat(ChatRequest{
-		SessionID: "anthropic-thinking-e2e",
-		Message:   "算一下",
-		Config: ConfigState{
-			APIFormat: apiFormatAnthropicMessages,
-			BaseURL:   server.URL,
-			APIKeys:   []string{"test-key"},
-			Model:     "claude-test",
-			MaxTokens: 1024,
-			Workspace: t.TempDir(),
-		},
-	}); err != nil {
-		t.Fatalf("StartChat() error = %v", err)
-	}
-
-	select {
-	case <-recorder.done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("run did not finish in time")
-	}
-	if recorder.end != "run:done" {
-		t.Fatalf("run ended with %q, want run:done", recorder.end)
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(bodies) < 2 {
-		t.Fatalf("expected >= 2 requests, got %d", len(bodies))
-	}
-	second := bodies[1]
+	})
 	if !strings.Contains(second, `"type":"thinking"`) {
 		t.Fatal("second Anthropic request must replay the thinking block")
 	}
-	if !strings.Contains(second, "sig_abc") {
-		t.Fatal("second Anthropic request must replay the signature verbatim")
-	}
-	if strings.Contains(second, "sig_abcsig_abc") || strings.Contains(second, `"signature":"sig_abcabc"`) {
-		t.Fatalf("a cumulative signature re-send must not be appended to the accumulated value: %s", second)
+	if !strings.Contains(second, `"signature":"sig_abc"`) {
+		t.Fatal("second Anthropic request must replay the exact signature without repeated chunks")
 	}
 	if !strings.Contains(second, `"thinking":"开始。`+strings.Repeat(thinking, 3)+`"`) {
 		t.Fatal("second Anthropic request must replay the thinking text")
 	}
 }
 
-// ── Responses: end-to-end reasoning item replay ─────────────────────────────
-
-func TestResponsesStreamReplaysReasoningItems(t *testing.T) {
-	t.Parallel()
-	var mu sync.Mutex
-	var bodies []string
-	var requests atomic.Int32
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		raw, _ := io.ReadAll(r.Body)
-		mu.Lock()
-		bodies = append(bodies, string(raw))
-		mu.Unlock()
-		n := requests.Add(1)
-
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
+func checkResponsesReplay(t *testing.T) {
+	cfg := ConfigState{APIFormat: apiFormatOpenAIResponses, Model: "gpt-test", MaxTokens: 256}
+	second := reasoningReplayRequest(t, cfg, "3+3", func(w http.ResponseWriter, n int) {
 		event := func(name, data string) {
 			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", name, data)
 		}
@@ -372,45 +188,7 @@ func TestResponsesStreamReplaysReasoningItems(t *testing.T) {
 			event("response.output_text.delta", `{"type":"response.output_text.delta","item_id":"msg_1","output_index":0,"delta":"6"}`)
 		}
 		event("response.completed", `{"type":"response.completed","response":{"id":"resp_x","usage":{"input_tokens":10,"output_tokens":5}}}`)
-	}))
-	defer server.Close()
-
-	app := newModelTestApp(t)
-	app.initialized = true
-	app.stats = nil
-	recorder := &runEventRecorder{done: make(chan struct{}, 1)}
-	app.events = recorder
-
-	if _, err := app.StartChat(ChatRequest{
-		SessionID: "responses-reasoning-e2e",
-		Message:   "3+3",
-		Config: ConfigState{
-			APIFormat: apiFormatOpenAIResponses,
-			BaseURL:   server.URL,
-			APIKeys:   []string{"test-key"},
-			Model:     "gpt-test",
-			MaxTokens: 256,
-			Workspace: t.TempDir(),
-		},
-	}); err != nil {
-		t.Fatalf("StartChat() error = %v", err)
-	}
-
-	select {
-	case <-recorder.done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("run did not finish in time")
-	}
-	if recorder.end != "run:done" {
-		t.Fatalf("run ended with %q, want run:done", recorder.end)
-	}
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(bodies) < 2 {
-		t.Fatalf("expected >= 2 requests, got %d", len(bodies))
-	}
-	second := bodies[1]
+	})
 	if !strings.Contains(second, `"type":"reasoning"`) {
 		t.Fatal("second Responses request must replay the reasoning item")
 	}
@@ -426,67 +204,6 @@ func TestResponsesStreamReplaysReasoningItems(t *testing.T) {
 	// shape is pinned by TestOpenAIResponsesEncryptedReasoningIncludeIsOfficialOnly.
 }
 
-// ── helpers ─────────────────────────────────────────────────────────────────
-
-func assistantToolCallHasReasoning(t *testing.T, body, callID, wantReasoning string) bool {
-	t.Helper()
-	var req struct {
-		Messages []struct {
-			Role             string          `json:"role"`
-			ReasoningContent json.RawMessage `json:"reasoning_content"`
-			ToolCalls        []struct {
-				ID string `json:"id"`
-			} `json:"tool_calls"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal([]byte(body), &req); err != nil {
-		t.Fatalf("unmarshal request body: %v", err)
-	}
-	for _, m := range req.Messages {
-		if m.Role != "assistant" || len(m.ToolCalls) == 0 {
-			continue
-		}
-		for _, tc := range m.ToolCalls {
-			if tc.ID != callID {
-				continue
-			}
-			var got string
-			if len(m.ReasoningContent) > 0 {
-				_ = json.Unmarshal(m.ReasoningContent, &got)
-			}
-			return got == wantReasoning
-		}
-	}
-	return false
-}
-
-func assistantToolCallHasReasoningField(t *testing.T, body, callID string) bool {
-	t.Helper()
-	var req struct {
-		Messages []struct {
-			Role             string          `json:"role"`
-			ReasoningContent json.RawMessage `json:"reasoning_content"`
-			ToolCalls        []struct {
-				ID string `json:"id"`
-			} `json:"tool_calls"`
-		} `json:"messages"`
-	}
-	if err := json.Unmarshal([]byte(body), &req); err != nil {
-		t.Fatalf("unmarshal request body: %v", err)
-	}
-	for _, m := range req.Messages {
-		if m.Role != "assistant" || len(m.ToolCalls) == 0 {
-			continue
-		}
-		for _, tc := range m.ToolCalls {
-			if tc.ID == callID {
-				return len(m.ReasoningContent) > 0 && string(m.ReasoningContent) != "null"
-			}
-		}
-	}
-	return false
-}
-
 // ── Unit: replay activation & empty-field patch ─────────────────────────────
 
 func TestPatchReasoningContentFields(t *testing.T) {
@@ -499,7 +216,7 @@ func TestPatchReasoningContentFields(t *testing.T) {
 	body := []byte(`{"model":"m","messages":[{"role":"user","content":"q1"},{"role":"assistant","content":"plain history"},{"role":"assistant","content":"","tool_calls":[{"id":"c1"}]},{"role":"tool","tool_call_id":"c1","content":"ok"}]}`)
 	// Thinking-mode replay is on (the adapter passes the resolved wire key);
 	// an empty key would mean replay is off and nothing may be backfilled.
-	patched, changed := patchChatRequestFields(body, defaultReasoningTag, nil, "", false, reasoningStopThinkingNone)
+	patched, changed := patchChatRequestFields(body, defaultChatReasoningKey, nil, "", false, reasoningStopThinkingNone, chatRequestExtras{})
 	if !changed {
 		t.Fatal("expected the assistant messages to gain reasoning_content")
 	}
@@ -527,7 +244,7 @@ func TestPatchReasoningContentFields(t *testing.T) {
 	// Dialect test: when the configured dialect is "reasoning" (vLLM style),
 	// the empty field must be written under that dialect.
 	vllmBody := []byte(`{"model":"m","messages":[{"role":"user","content":"q"},{"role":"assistant","content":"","tool_calls":[{"id":"c2"}]},{"role":"tool","tool_call_id":"c2","content":"ok"}]}`)
-	vllmPatched, changed := patchChatRequestFields(vllmBody, "reasoning", nil, "", false, reasoningStopThinkingNone)
+	vllmPatched, changed := patchChatRequestFields(vllmBody, "reasoning", nil, "", false, reasoningStopThinkingNone, chatRequestExtras{})
 	if !changed {
 		t.Fatal("expected the assistant message to be patched under the configured dialect")
 	}
@@ -559,7 +276,7 @@ func TestPatchReasoningContentFieldsCoversRestoredHistory(t *testing.T) {
 		`{"role":"assistant","content":"answer"},` +
 		`{"role":"assistant","content":"spoken","reasoning_content":"real trace"},` +
 		`{"role":"user","content":"q2"}]}`)
-	patched, changed := patchChatRequestFields(body, defaultReasoningTag, nil, "", false, reasoningStopThinkingNone)
+	patched, changed := patchChatRequestFields(body, defaultChatReasoningKey, nil, "", false, reasoningStopThinkingNone, chatRequestExtras{})
 	if !changed {
 		t.Fatal("a restored history must gain the missing reasoning fields")
 	}
@@ -613,7 +330,7 @@ func TestPatchChatRequestFieldsAddsStopThinkingField(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			body := []byte(`{"model":"m","messages":[{"role":"user","content":"q"}]}`)
-			patched, changed := patchChatRequestFields(body, defaultReasoningTag, nil, "", false, tc.spelling)
+			patched, changed := patchChatRequestFields(body, defaultChatReasoningKey, nil, "", false, tc.spelling, chatRequestExtras{})
 			if !changed {
 				t.Fatal("expected the body to gain the stop-thinking field")
 			}
@@ -630,13 +347,13 @@ func TestPatchChatRequestFieldsAddsStopThinkingField(t *testing.T) {
 
 			// Idempotent: presence is what the provider validates, so the second pass
 			// must leave the body byte-identical.
-			if again, changed := patchChatRequestFields(patched, defaultReasoningTag, nil, "", false, tc.spelling); changed {
+			if again, changed := patchChatRequestFields(patched, defaultChatReasoningKey, nil, "", false, tc.spelling, chatRequestExtras{}); changed {
 				t.Fatalf("second patch must be a no-op, got %s", again)
 			}
 
 			// A field the caller already set wins.
 			explicit := []byte(`{"model":"m","messages":[],"thinking":{"type":"enabled"}}`)
-			kept, _ := patchChatRequestFields(explicit, defaultReasoningTag, nil, "", false, tc.spelling)
+			kept, _ := patchChatRequestFields(explicit, defaultChatReasoningKey, nil, "", false, tc.spelling, chatRequestExtras{})
 			if !strings.Contains(string(kept), `"thinking":{"type":"enabled"}`) {
 				t.Fatalf("an existing thinking field must survive: %s", kept)
 			}
@@ -648,7 +365,7 @@ func TestPatchChatRequestFieldsAddsStopThinkingField(t *testing.T) {
 	// still billed.
 	t.Run("a spelling that means nothing writes nothing", func(t *testing.T) {
 		body := []byte(`{"model":"m","messages":[{"role":"user","content":"q"}]}`)
-		if patched, changed := patchChatRequestFields(body, defaultReasoningTag, nil, "", false, reasoningStopThinkingNone); changed {
+		if patched, changed := patchChatRequestFields(body, defaultChatReasoningKey, nil, "", false, reasoningStopThinkingNone, chatRequestExtras{}); changed {
 			t.Fatalf("no field may be written, got %s", patched)
 		}
 	})
@@ -665,21 +382,12 @@ func TestChatReasoningBackfillKey(t *testing.T) {
 		t.Fatalf("official OpenAI endpoint: key = %q, want empty", got)
 	}
 	compatible := ConfigState{BaseURL: "https://api.deepseek.com"}
-	if got := chatReasoningBackfillKey(compatible); got != defaultReasoningTag {
-		t.Fatalf("compatible endpoint: key = %q, want %q", got, defaultReasoningTag)
-	}
-	compatible.ReasoningTag = "reasoning"
-	if got := chatReasoningBackfillKey(compatible); got != "reasoning" {
-		t.Fatalf("the configured dialect must win over the default, got %q", got)
-	}
-	compatible.ReasoningTag = "sink"
-	if got := chatReasoningBackfillKey(compatible); got != defaultReasoningTag {
-		t.Fatalf("a banner tag must fall back to the default dialect, got %q", got)
+	if got := chatReasoningBackfillKey(compatible); got != defaultChatReasoningKey {
+		t.Fatalf("compatible endpoint: key = %q, want %q", got, defaultChatReasoningKey)
 	}
 	// 关闭思考: the request asks the provider to stop thinking, so there is no
 	// reasoning to hand back — no assistant message may gain the field. An alias
 	// of the level resolves the same way.
-	compatible.ReasoningTag = defaultReasoningTag
 	compatible.ReasoningEffort = reasoningEffortOff
 	if got := chatReasoningBackfillKey(compatible); got != "" {
 		t.Fatalf("the off level must not backfill a reasoning field, got %q", got)
@@ -981,7 +689,7 @@ func TestPatchChatRequestFieldsAddsContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal details: %v", err)
 	}
-	patched, changed := patchChatRequestFields(body, "", map[string]json.RawMessage{"c1": details}, "", false, reasoningStopThinkingNone)
+	patched, changed := patchChatRequestFields(body, "", map[string]json.RawMessage{"c1": details}, "", false, reasoningStopThinkingNone, chatRequestExtras{})
 	if !changed {
 		t.Fatal("expected the tool-call and tool messages to be patched")
 	}
@@ -1017,7 +725,7 @@ func TestPatchChatRequestFieldsAddsContent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal request: %v", err)
 	}
-	if _, changed := patchChatRequestFields(noTurn, "", map[string]json.RawMessage{"c1": details}, "", false, reasoningStopThinkingNone); changed {
+	if _, changed := patchChatRequestFields(noTurn, "", map[string]json.RawMessage{"c1": details}, "", false, reasoningStopThinkingNone, chatRequestExtras{}); changed {
 		t.Fatal("a history without a matching tool turn must not receive reasoning fields")
 	}
 }
@@ -1051,8 +759,8 @@ func TestPatchChatRequestFieldsDetailsPerTurn(t *testing.T) {
 	)
 	turn2 := map[string]any{"model": "m", "messages": turn2Messages}
 
-	patched1, _ := patchChatRequestFields(marshal(turn1), "", map[string]json.RawMessage{"c1": details}, "", false, reasoningStopThinkingNone)
-	patched2, _ := patchChatRequestFields(marshal(turn2), "", map[string]json.RawMessage{"c1": details, "c2": details}, "", false, reasoningStopThinkingNone)
+	patched1, _ := patchChatRequestFields(marshal(turn1), "", map[string]json.RawMessage{"c1": details}, "", false, reasoningStopThinkingNone, chatRequestExtras{})
+	patched2, _ := patchChatRequestFields(marshal(turn2), "", map[string]json.RawMessage{"c1": details, "c2": details}, "", false, reasoningStopThinkingNone, chatRequestExtras{})
 	var payload1, payload2 struct {
 		Messages []json.RawMessage `json:"messages"`
 	}
@@ -1253,10 +961,9 @@ func TestParseStreamReasoningSupportsReasoningText(t *testing.T) {
 		t.Fatalf("a non-reasoning chunk must not be parsed, got %q", text)
 	}
 
-	// The same key list drives replay-dialect selection, so a model configured
-	// with tag=reasoning_text replays under that field name.
-	if !isKnownWireReasoningKey("reasoning_text") {
-		t.Fatal("reasoning_text must be a known replay dialect")
+	// Historical structured reasoning keeps its actual wire key.
+	if got := detectChatReasoningDialect([]map[string]json.RawMessage{{"reasoning_text": json.RawMessage(`"thinking"`)}}, defaultChatReasoningKey); got != "reasoning_text" {
+		t.Fatalf("historical reasoning dialect = %q", got)
 	}
 }
 
@@ -1271,14 +978,14 @@ func TestChatRequestRewriteNeededConservative(t *testing.T) {
 			{Role: legacyopenai.ChatMessageRoleAssistant, Content: "hi"},
 		},
 	}
-	if chatRequestRewriteNeeded(plain, "", nil, "", false, reasoningStopThinkingNone) {
+	if chatRequestRewriteNeeded(plain, "", nil, "", false, reasoningStopThinkingNone, chatRequestExtras{}) {
 		t.Fatal("a plain request must be allowed to skip the rewrite")
 	}
 
 	toolMessage := plain
 	toolMessage.Messages = append([]legacyopenai.ChatCompletionMessage(nil), plain.Messages...)
 	toolMessage.Messages = append(toolMessage.Messages, legacyopenai.ChatCompletionMessage{Role: legacyopenai.ChatMessageRoleTool, ToolCallID: "call_1"})
-	if !chatRequestRewriteNeeded(toolMessage, "", nil, "", false, reasoningStopThinkingNone) {
+	if !chatRequestRewriteNeeded(toolMessage, "", nil, "", false, reasoningStopThinkingNone, chatRequestExtras{}) {
 		t.Fatal("a tool message must keep the rewrite path")
 	}
 
@@ -1288,23 +995,23 @@ func TestChatRequestRewriteNeededConservative(t *testing.T) {
 		Role:      legacyopenai.ChatMessageRoleAssistant,
 		ToolCalls: []legacyopenai.ToolCall{{ID: "call_1", Type: legacyopenai.ToolTypeFunction}},
 	})
-	if !chatRequestRewriteNeeded(assistantToolCall, "", nil, "", false, reasoningStopThinkingNone) {
+	if !chatRequestRewriteNeeded(assistantToolCall, "", nil, "", false, reasoningStopThinkingNone, chatRequestExtras{}) {
 		t.Fatal("an assistant tool call must keep the rewrite path")
 	}
 
-	if !chatRequestRewriteNeeded(plain, defaultReasoningTag, nil, "", false, reasoningStopThinkingNone) {
+	if !chatRequestRewriteNeeded(plain, defaultChatReasoningKey, nil, "", false, reasoningStopThinkingNone, chatRequestExtras{}) {
 		t.Fatal("a reasoning backfill key must keep the rewrite path")
 	}
-	if !chatRequestRewriteNeeded(plain, "", map[string]json.RawMessage{"call_1": json.RawMessage(`[]`)}, "", false, reasoningStopThinkingNone) {
+	if !chatRequestRewriteNeeded(plain, "", map[string]json.RawMessage{"call_1": json.RawMessage(`[]`)}, "", false, reasoningStopThinkingNone, chatRequestExtras{}) {
 		t.Fatal("captured reasoning details must keep the rewrite path")
 	}
-	if !chatRequestRewriteNeeded(plain, "", nil, "ally:key", false, reasoningStopThinkingNone) {
+	if !chatRequestRewriteNeeded(plain, "", nil, "ally:key", false, reasoningStopThinkingNone, chatRequestExtras{}) {
 		t.Fatal("a prompt cache key must keep the rewrite path")
 	}
-	if !chatRequestRewriteNeeded(plain, "", nil, "", true, reasoningStopThinkingNone) {
+	if !chatRequestRewriteNeeded(plain, "", nil, "", true, reasoningStopThinkingNone, chatRequestExtras{}) {
 		t.Fatal("pinning store=false must keep the rewrite path")
 	}
-	if !chatRequestRewriteNeeded(plain, "", nil, "", false, reasoningStopThinkingQwenEnableFalse) {
+	if !chatRequestRewriteNeeded(plain, "", nil, "", false, reasoningStopThinkingQwenEnableFalse, chatRequestExtras{}) {
 		t.Fatal("a stop-thinking field must keep the rewrite path")
 	}
 }
@@ -1431,13 +1138,99 @@ func TestPatchChatRequestPreservesNestedRawValues(t *testing.T) {
 	const parts = `[ {"type":"text","text":"中文\"} ]"}, {"n":1.2300e+08} ]`
 	body := []byte(` {"mess\u0061ges" : [ {"role":"user", "content" : ` + parts + ` }, {"role":"tool"} ], "extra": {"ok":true} } `)
 	original := bytes.Clone(body)
-	out, changed := patchChatRequestFields(body, "", nil, "", false, reasoningStopThinkingNone)
+	out, changed := patchChatRequestFields(body, "", nil, "", false, reasoningStopThinkingNone, chatRequestExtras{})
 	if !changed || !bytes.Equal(body, original) || !json.Valid(out) || !bytes.Contains(out, []byte(parts)) || !bytes.Contains(out, []byte(`"extra":{"ok":true}`)) || !bytes.Contains(out, []byte(`"content":""`)) {
 		t.Fatalf("unexpected rewrite: %s", out)
 	}
 	for _, bad := range [][]byte{append(original, '{'), []byte(`{"messages":[{"role":"tool"}, 1]}`)} {
-		if got, changed := patchChatRequestFields(bad, "", nil, "key", false, reasoningStopThinkingNone); changed || !bytes.Equal(got, bad) {
+		if got, changed := patchChatRequestFields(bad, "", nil, "key", false, reasoningStopThinkingNone, chatRequestExtras{}); changed || !bytes.Equal(got, bad) {
 			t.Fatal("rewrote malformed request")
 		}
+	}
+}
+
+func TestGeminiChatToolSignaturesReplay(t *testing.T) {
+	cfg := ConfigState{APIFormat: apiFormatOpenAIChat, Model: "gemini-4-hydrogen-high", MaxTokens: 256, ReasoningEffort: reasoningEffortXHigh}
+	bodies, _ := offlineToolTurn(t, cfg, "计算 1+1 和 2+2", func(w http.ResponseWriter, n int) {
+		switch n {
+		case 1:
+			fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_a","type":"function","function":{"name":"calculate","arguments":"{\"expression\":\"1+1\"}"}},{"index":1,"id":"call_b","type":"function","function":{"name":"calculate","arguments":"{\"expression\":\"2+2\"}"}}]}}]}`+"\n\n")
+			fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"extra_content":{"google":{"thought_signature":"sig_a"}}}]}}]}`+"\n\n", sseChatFinishChunk("tool_calls"))
+		case 2:
+			fmt.Fprint(w, `data: {"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"call_c","type":"function","function":{"name":"calculate","arguments":"{\"expression\":\"2+4\"}"},"extra_content":{"google":{"thought_signature":"sig_c"}}}]}}]}`+"\n\n", sseChatFinishChunk("tool_calls"))
+		default:
+			fmt.Fprint(w, sseChatChunk("6"), sseChatFinishChunk("stop"))
+		}
+		fmt.Fprint(w, sseDone)
+	})
+	if len(bodies) != 3 {
+		t.Fatalf("expected three requests, got %d", len(bodies))
+	}
+	for i, body := range bodies {
+		var request struct {
+			Effort   string `json:"reasoning_effort"`
+			Messages []struct {
+				ToolCalls []struct {
+					ID    string `json:"id"`
+					Extra struct {
+						Google struct {
+							Signature string `json:"thought_signature"`
+						} `json:"google"`
+					} `json:"extra_content"`
+				} `json:"tool_calls"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal([]byte(body), &request); err != nil {
+			t.Fatal(err)
+		}
+		if request.Effort != "xhigh" {
+			t.Fatalf("request %d effort %q", i, request.Effort)
+		}
+		signatures := map[string]string{}
+		for _, msg := range request.Messages {
+			for _, call := range msg.ToolCalls {
+				signatures[call.ID] = call.Extra.Google.Signature
+			}
+		}
+		if i > 0 && (len(signatures) < 2 || signatures["call_a"] != "sig_a" || signatures["call_b"] != "") {
+			t.Fatalf("request %d: first parallel call metadata not preserved: %v", i, signatures)
+		}
+		if i == 2 && signatures["call_c"] != "sig_c" {
+			t.Fatalf("second signed turn missing: %v", signatures)
+		}
+	}
+}
+
+func TestMiniMaxChatReasoningSplitScope(t *testing.T) {
+	for _, tc := range []struct {
+		base string
+		want bool
+	}{
+		{"http://api.minimax.io/v1", true},
+		{"http://api.minimax.cn/v1", true},
+		{"http://api.minimax.io.example.com/v1", false},
+		{"http://relay.example.com/minimax/v1", false},
+	} {
+		t.Run(tc.base, func(t *testing.T) {
+			cfg := ConfigState{APIFormat: apiFormatOpenAIChat, Model: "MiniMax-M4", APIKey: "test-key", MaxTokens: 256}
+			var req map[string]any
+			offlineEndpoint(t, &cfg, func(w http.ResponseWriter, r *http.Request) {
+				if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+					t.Error(err)
+				}
+				w.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(w, sseChatChunk("ok"), sseChatFinishChunk("stop"), sseDone)
+			})
+			// The private transport registered above intercepts every HTTP request.
+			cfg.BaseURL = tc.base
+			a := newModelTestApp(t)
+			_, err := a.streamOpenAIChat(context.Background(), cfg, cfg.Model, []legacyopenai.ChatCompletionMessage{{Role: "user", Content: "hi"}}, nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := req["reasoning_split"]; (tc.want && got != true) || (!tc.want && got != nil) {
+				t.Fatalf("%s: reasoning_split=%v", tc.base, got)
+			}
+		})
 	}
 }

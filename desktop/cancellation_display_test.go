@@ -52,3 +52,15 @@ func TestLiveCancellationUsesRunStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestRunEndDoesNotInventSuccessForUnsettledTools(t *testing.T) {
+	conv := &conversation{Messages: []map[string]any{
+		{"role": "tool_call", "status": "success", "toolState": "tool:result"},
+		{"role": "tool_call", "status": "pending", "toolState": "tool:start"},
+		{"role": "tool_call", "status": "running", "toolState": "tool:execute"},
+	}}
+	settleRunningToolMessages(conv, "success", "")
+	if toolState(conv.Messages[0]) != "success" || toolState(conv.Messages[1]) != "error" || toolState(conv.Messages[2]) != "error" {
+		t.Fatalf("run completion rewrote individual outcomes: %+v", conv.Messages)
+	}
+}

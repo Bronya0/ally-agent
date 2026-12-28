@@ -23,6 +23,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: native-ui-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ui:
     name: Native UI (${{ matrix.os }})
@@ -41,6 +45,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Exercise retained UI contracts
-        run: go test -p 2 -parallel 2 -count=1 -timeout=60s ./desktop ./desktop/uikit ./desktop/chatview ./desktop/uikit/_gallery
+        # Hosted macOS runners can exceed 60s for the full desktop package.
+        run: go test -p 2 -parallel 2 -count=1 -timeout=120s ./desktop ./desktop/uikit ./desktop/chatview ./desktop/uikit/_gallery
       - name: Check native bindings in the shared kit
         run: go tool mygo vet ./desktop/uikit

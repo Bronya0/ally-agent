@@ -12,19 +12,26 @@ type delegateSkillScope struct{ skills []SkillDefinition }
 // Use the same immutable permission list for discovery and loading. A
 // parent compaction or settings refresh cannot change a running child.
 func (a *App) withDelegateSkillScope(ctx context.Context, cfg ConfigState, sessionID string) context.Context {
-	if delegateGroupFrom(ctx) == nil || builtinToolDisabled(ctx, cfg, "skill") {
+	if builtinToolDisabled(ctx, cfg, "skill") {
 		return ctx
 	}
-	a.mu.Lock()
-	parent := a.sessionRequestPrefixes[sessionID]
-	frozen := parent != nil && parent.context != nil
-	var skills []SkillDefinition
-	if frozen {
-		skills = slices.Clone(parent.skills)
+	var scope delegateSkillScope
+	if delegateGroupFrom(ctx) != nil {
+		a.mu.Lock()
+		parent := a.sessionRequestPrefixes[sessionID]
+		frozen := parent != nil && parent.context != nil
+		if frozen {
+			scope.skills = slices.Clone(parent.skills)
+		}
+		a.mu.Unlock()
+		if frozen {
+			return context.WithValue(ctx, delegateSkillScopeKey{}, scope)
+		}
 	}
-	a.mu.Unlock()
-	if !frozen {
-		skills = skillsForSessionContext(cfg, a.listCachedSkillsForConfig(cfg))
+	// Scheduled runs have no parent snapshot. Build once for both the
+	// listing and the loader, including an empty scope when disabled.
+	if cfg.ContextEnabled("skills") {
+		scope.skills = a.listCachedSkillsForConfig(cfg)
 	}
-	return context.WithValue(ctx, delegateSkillScopeKey{}, delegateSkillScope{skills: skills})
+	return context.WithValue(ctx, delegateSkillScopeKey{}, scope)
 }

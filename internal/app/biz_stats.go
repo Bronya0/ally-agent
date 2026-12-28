@@ -811,6 +811,15 @@ func statsRecordsInRange(records []statsRecord, fromMs, toMs int64) []statsRecor
 	return out
 }
 
+// statsCacheMiss preserves older hit-only records. A zero/zero split with no
+// write telemetry is unknown and must not be included in the cache hit rate.
+func statsCacheMiss(r statsRecord) int {
+	if r.CacheMissTokens == 0 && (r.CacheHitTokens > 0 || r.CacheWriteTokens > 0) && r.InputTokens > r.CacheHitTokens {
+		return r.InputTokens - r.CacheHitTokens
+	}
+	return r.CacheMissTokens
+}
+
 func summarizeStatsRecords(records []statsRecord) TokenStatsSummary {
 	var s TokenStatsSummary
 	for _, r := range records {
@@ -819,11 +828,7 @@ func summarizeStatsRecords(records []statsRecord) TokenStatsSummary {
 		s.OutputTokens += r.OutputTokens
 		s.CacheHitTokens += r.CacheHitTokens
 		s.CacheWriteTokens += r.CacheWriteTokens
-		miss := r.CacheMissTokens
-		if miss == 0 && r.InputTokens > r.CacheHitTokens {
-			miss = r.InputTokens - r.CacheHitTokens
-		}
-		s.CacheMissTokens += miss
+		s.CacheMissTokens += statsCacheMiss(r)
 		s.Requests += r.Requests
 	}
 	if s.Requests > 0 {
@@ -854,7 +859,7 @@ func buildStatsDaily(records []statsRecord, start time.Time, days int) []TokenDa
 		d.InputTokens += r.InputTokens
 		d.OutputTokens += r.OutputTokens
 		d.CacheHitTokens += r.CacheHitTokens
-		d.CacheMissTokens += r.CacheMissTokens
+		d.CacheMissTokens += statsCacheMiss(r)
 		d.Requests += r.Requests
 	}
 	return daily

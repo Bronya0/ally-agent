@@ -56,18 +56,17 @@ func apiModelSummary(model ModelConfig) map[string]any {
 		"authType":        model.AuthType,
 		"oauthAccountId":  model.OAuthAccountID,
 		"displayName":     model.DisplayName,
-		"visionCapable":   model.VisionCapable,
 		"providerName":    model.ProviderName,
 		"apiFormat":       model.APIFormat,
 		"baseUrl":         model.BaseURL,
 		"model":           model.Model,
 		"maxTokens":       model.MaxTokens,
 		"contextWindow":   model.ContextWindow,
-		"reasoningTag":    model.ReasoningTag,
 		"reasoningEffort": model.ReasoningEffort,
-		"tokenParam":      model.TokenParam,
 		// 自定义头可能携带网关凭据：只回传键名，永不回传值。
 		"customHeaderNames": customHeaderNames(model.CustomHeaders),
+		"tokenField":        model.TokenField,
+		"customBodyNames":   customBodyNames(model.CustomBody),
 		"hasApiKey":         model.APIKey != "" || len(model.APIKeys) > 0,
 		"apiKeyCount":       len(resolveKeyPool(ConfigState{APIKey: model.APIKey, APIKeys: model.APIKeys})),
 	}
@@ -160,7 +159,8 @@ func (a *App) apiHandleSaveModel(w http.ResponseWriter, r *http.Request) {
 
 // GET /models adds these read-only keys, so a client editing a listed entry
 // sends them back. They stay readable and are ignored by the decoder.
-var apiModelReadOnlyFields = []string{"modelId", "customHeaderNames", "hasApiKey", "apiKeyCount"}
+// Retired model fields remain accepted for older clients.
+var apiModelReadOnlyFields = []string{"modelId", "customHeaderNames", "customBodyNames", "hasApiKey", "apiKeyCount", "reasoningTag", "tokenParam", "visionCapable"}
 
 // Merge JSON fields instead of maintaining a second ModelConfig field table.
 // Decode into a fresh value so explicit null/empty collections can clear fields.
@@ -206,7 +206,11 @@ func apiMergeModel(base ModelConfig, patch map[string]json.RawMessage) (ModelCon
 	}
 	// Avoid passing an all-blank, nonempty pool to the legacy synchronizer.
 	model.APIKeys = normalizeAPIKeys(model.APIKeys)
-	return normalizeModelEntry(model), nil
+	model = normalizeModelEntry(model)
+	if err := ValidateModelOverrides(model); err != nil {
+		return ModelConfig{}, err
+	}
+	return model, nil
 }
 
 func (a *App) apiHandleDeleteModel(w http.ResponseWriter, r *http.Request) {

@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
 	"ally-dev/internal/tools/read"
 	"ally-dev/locales"
@@ -33,16 +34,16 @@ type uiPrefs struct {
 	// RailGroupOpen remembers which workspaces show their sessions in the rail's
 	// tree. A workspace without an entry follows the current one: only the
 	// workspace in use is open, so a long history stays a short list.
-	RailGroupOpen           map[string]bool `json:"railGroupOpen,omitempty"`
-	HideWelcomeAvatar       bool            `json:"hideWelcomeAvatar,omitempty"`
-	Avatar                  string          `json:"avatar"`
-	RecentModels            []string        `json:"recentModels"`
-	RecentSubagentModels    []string        `json:"recentSubagentModels,omitempty"`
-	RecentWorkspaces        []string        `json:"recentWorkspaces,omitempty"`
-	DisableWorkspacePrompts bool            `json:"disableWorkspacePrompts,omitempty"`
-	TreeWidth               float32         `json:"treeWidth"`
-	SeenReleaseNotes        string          `json:"seenReleaseNotes"`
-	DismissedUpdateTag      string          `json:"dismissedUpdateTag"`
+	RailGroupOpen        map[string]bool `json:"railGroupOpen,omitempty"`
+	HideWelcomeAvatar    bool            `json:"hideWelcomeAvatar,omitempty"`
+	Avatar               string          `json:"avatar"`
+	RecentModels         []string        `json:"recentModels"`
+	LastToolMode         string          `json:"lastToolMode,omitempty"`
+	RecentSubagentModels []string        `json:"recentSubagentModels,omitempty"`
+	RecentWorkspaces     []string        `json:"recentWorkspaces,omitempty"`
+	TreeWidth            float32         `json:"treeWidth"`
+	SeenReleaseNotes     string          `json:"seenReleaseNotes"`
+	DismissedUpdateTag   string          `json:"dismissedUpdateTag"`
 	// AutostartInitialized gates the one-time default, not the current OS state.
 	AutostartInitialized bool   `json:"autostartInitialized"`
 	VoiceInputEnabled    bool   `json:"voiceInputEnabled,omitempty"`
@@ -62,7 +63,7 @@ type uiPrefs struct {
 }
 
 func defaultPrefs() uiPrefs {
-	return uiPrefs{Appearance: "dark", Palette: defaultPalette, RailWidth: 220, RailWorkspaceOpen: true, Avatar: "whale", TreeWidth: 270, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
+	return uiPrefs{Appearance: "dark", LastToolMode: backend.StandardMode, Palette: defaultPalette, RailWidth: railDefaultWidth, RailWorkspaceOpen: true, Avatar: "whale", TreeWidth: treeDefaultWidth, VoiceHotkey: "Alt", VoiceModifierLeft: true, VoiceModifierRight: true, CloseToTray: true, Pet: petPreferences{Enabled: true, Size: 180}}
 }
 
 var prefsMu sync.Mutex
@@ -114,11 +115,11 @@ func readPrefsFile(path string) (uiPrefs, error) {
 		p.AutostartInitialized = true
 		return p, nil
 	}
-	if p.RailWidth < 160 || p.RailWidth > 360 {
-		p.RailWidth = 220
+	if p.RailWidth < railMinWidth || p.RailWidth > railMaxWidth {
+		p.RailWidth = railDefaultWidth
 	}
-	if p.TreeWidth < 150 || p.TreeWidth > 600 {
-		p.TreeWidth = 270
+	if p.TreeWidth < treeMinWidth || p.TreeWidth > treeMaxWidth {
+		p.TreeWidth = treeDefaultWidth
 	}
 	if p.Avatar == "image" {
 		p.Avatar = "glm"
@@ -138,6 +139,7 @@ func readPrefsFile(path string) (uiPrefs, error) {
 		p.VoiceModifierLeft, p.VoiceModifierRight = true, true
 	}
 	p.Pet.normalize()
+	p.LastToolMode = backend.NormalizeToolMode(p.LastToolMode)
 	p.RecentWorkspaces = workspaceHistoryRoots(p.RecentWorkspaces, nil)
 	if len(p.RecentWorkspaces) > maxRecentWorkspaces {
 		p.RecentWorkspaces = p.RecentWorkspaces[:maxRecentWorkspaces]
@@ -247,6 +249,7 @@ type roundStat struct {
 	DurationMS  int64
 	// ModelDurationMS sums provider-call time and excludes local tool execution.
 	ModelDurationMS int64
+	Steps           *int // nil for history saved before step accounting.
 	InputTokens     int
 	OutputTokens    int
 	CacheHit        int
@@ -291,6 +294,8 @@ type chatUI struct {
 	PendingPrompt       bool
 	PendingPromptIdx    int
 	ToolOpen            map[string]bool
+	toolShines          map[int]uikit.ActivityShine
+	shineCleanup        time.Time
 	toolExtra           map[string]int
 	groupScroll         map[string]*ui.ScrollState
 	toolGroupWidth      int // Last positive width; a hint for a newly mounted header only.
@@ -309,6 +314,9 @@ type chatUI struct {
 	ToolSchemaPartsOpen bool
 	ToolUsageOpen       bool
 	ExtraRootsOpen      bool
+	ToolSettingsOpen    surfaceState
+	ToolOverrideDraft   map[string]bool
+	ToolDefaults        []string
 	Retry               *retryInfo
 	attempt             *responseAttempt
 	supersededRunIDs    []string // Recent runs whose terminal events may still be queued.
@@ -330,7 +338,9 @@ type chatUI struct {
 	footer              *ui.Signal[uint64]
 	pickers             *ui.Signal[uint64]
 	plan                viewData[planPanelData]
-	planOpen            viewValue[bool]
+	card                *activityCard
+	planScroll          *ui.ScrollState
+	planSeen            []backend.PlanStep
 	agents              agentPanel
 
 	attachmentRevision *ui.Signal[uint64]
@@ -363,7 +373,7 @@ type deletePromptState struct {
 }
 
 func newChatUI() chatUI {
-
+	card := &activityCard{}
 	return chatUI{
 		Round:          map[int]*roundStat{},
 		roundPlacement: ui.NewSignal(chatRowsKey{}),
@@ -371,7 +381,8 @@ func newChatUI() chatUI {
 
 		ToolOpen:  map[string]bool{},
 		GroupOpen: map[string]bool{},
-		planOpen:  newViewValue(true),
+		card:      card,
+		agents:    agentPanel{card: card},
 
 		HistoryIndex: -1,
 	}
@@ -414,6 +425,7 @@ type settingsForm struct {
 	Tab                   string
 	Retries               float64
 	Concurrency           float64
+	SubagentConcurrency   float64
 	CompactTimeout        float64
 	Threshold             float64
 	ThresholdPercentInput string
@@ -470,6 +482,7 @@ func (a *desktop) syncSettingsForm() {
 	f.Tab = a.settingsTab
 	f.Retries = float64(cfg.LLMRetries)
 	f.Concurrency = float64(cfg.ToolConcurrency)
+	f.SubagentConcurrency = float64(cfg.SubagentConcurrency)
 	f.AllowPrivate = boolValue(cfg.AllowPrivateNetwork)
 	f.AutoUpdate = boolValue(cfg.AutoUpdate)
 	f.Autostart = a.autostartValue
@@ -505,6 +518,9 @@ func clampView(v, def float64) float64 {
 // shows. Both the input mirrors and the dirty check treat unset values as
 // the same defaults, without changing the raw draft on load.
 func normalizeSettingsConfig(cfg backend.ConfigState) backend.ConfigState {
+	if cfg.SubagentConcurrency <= 0 {
+		cfg.SubagentConcurrency = backend.DefaultSubagentConcurrency
+	}
 	if cfg.AllowPrivateNetwork == nil {
 		cfg.AllowPrivateNetwork = boolPtr(false)
 	}
@@ -599,24 +615,26 @@ type mcpForm struct {
 
 // skillsForm is the skills page + add-skill dialog state.
 type skillsForm struct {
-	Search         viewValue[string]
-	Source         viewValue[string]
-	Active         map[string]bool
-	Loading        bool
-	LoadRevision   uint64
-	ToggleBusy     map[string]bool
-	AddOpen        surfaceState
-	AddTarget      string
-	AddWorkspace   string
-	AddName        string
-	AddDesc        string
-	AddWhen        string
-	AddContent     string
-	AddBusy        viewValue[bool]
-	ViewOpen       surfaceState
-	view           viewData[skillDocument]
-	ViewRequestSeq uint64
-	ViewMD         *markdown.Options
+	Scan               skillScanEditor
+	ScanAgentsDisabled viewValue[bool]
+	Search             viewValue[string]
+	Source             viewValue[string]
+	Active             map[string]bool
+	Loading            bool
+	LoadRevision       uint64
+	ToggleBusy         map[string]bool
+	AddOpen            surfaceState
+	AddTarget          string
+	AddWorkspace       string
+	AddName            string
+	AddDesc            string
+	AddWhen            string
+	AddContent         string
+	AddBusy            viewValue[bool]
+	ViewOpen           surfaceState
+	view               viewData[skillDocument]
+	ViewRequestSeq     uint64
+	ViewMD             *markdown.Options
 }
 
 // sshForm is the SSH cluster page + editor dialog state.

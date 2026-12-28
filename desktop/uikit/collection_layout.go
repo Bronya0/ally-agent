@@ -14,6 +14,9 @@ type FilterBarOptions struct {
 	SearchKey                any
 	SearchLabel, Placeholder string
 	SearchWidth              float32
+	// Tabs occupies the flexible leading lane. The search control keeps
+	// its parent and focus when category labels change or the bar wraps.
+	Tabs func()
 }
 
 func FilterBar(o FilterBarOptions, leading, actions func()) ui.Element {
@@ -22,21 +25,33 @@ func FilterBar(o FilterBarOptions, leading, actions func()) ui.Element {
 		row.Key(o.Key)
 	}
 	return row.Children(func() {
-		if o.Search != nil {
-			width := o.SearchWidth
-			if width <= 0 {
-				width = 200
+		if o.Tabs != nil {
+			ui.Column().Style(s.Basis(266), s.Grow(1), s.MinWidth(0), s.MaxWidth(s.Percent(100))).Children(o.Tabs)
+		}
+		filters := func() {
+			if o.Search != nil {
+				width := o.SearchWidth
+				if width <= 0 {
+					width = 212
+				}
+				field := SearchFieldSignal(o.Search).Placeholder(o.Placeholder).Label(o.SearchLabel).Style(s.Width(width), s.MaxWidth(s.Percent(100)), s.FontSize(FontSmall))
+				if o.SearchKey != nil {
+					field.Key(o.SearchKey)
+				}
 			}
-			field := InputSignal(o.Search).Placeholder(o.Placeholder).Label(o.SearchLabel).Style(s.Width(width))
-			if o.SearchKey != nil {
-				field.Key(o.SearchKey)
+			if leading != nil {
+				leading()
 			}
 		}
-		if leading != nil {
-			leading()
+		if o.Tabs != nil && leading != nil {
+			ui.Row().Style(s.MaxWidth(s.Percent(100)), s.Wrap(true), s.Align(s.Center), s.Gap(GapField)).Children(filters)
+		} else {
+			filters()
 		}
 		if actions != nil {
-			ui.Spacer()
+			if o.Tabs == nil {
+				ui.Spacer()
+			}
 			actions()
 		}
 	})
@@ -76,7 +91,7 @@ func WrapGrid(key any, build func()) ui.Element {
 
 // GridCard uses the ordinary card surface with flexible dashboard sizing.
 func GridCard(key any, basis float32, build func()) ui.Element {
-	return Card(key, PadCard, RadiusCard, build).Style(s.Basis(basis), s.Grow(1), s.MinWidth(0))
+	return Card(key, PadList, RadiusCard, build).Style(s.Gap(GapSection), s.Basis(basis), s.Grow(1), s.MinWidth(0))
 }
 
 // ListHeaderOptions keeps the header visual consistent across management rows.
@@ -116,15 +131,43 @@ func ListItemHeader(o ListHeaderOptions) ui.Element {
 }
 
 func ListItemTitle(text string) ui.Element {
-	return TitleText(text, TitleItem)
+	return TitleText(text, TitleItem).Style(s.FontWeight(600), s.SingleLine(true), s.MinWidth(0)).TooltipTruncated()
 }
 
 func ListItemCard(key any, header ListHeaderOptions, body func()) ui.Element {
-	return RowCard(key, PadRow, RadiusCard, func() {
+	return ListRow(key, func() {
 		ListItemHeader(header)
 		if body != nil {
 			body()
 		}
+	})
+}
+
+// ListRow gives management items a larger inset than compact tool cards.
+func ListRow(key any, build func()) ui.Element {
+	return RowCard(key, PadList, RadiusCard, build).Style(s.Padding(GapSection, PadList), s.MinWidth(0), s.NoShrink(true))
+}
+
+// SummaryRow keeps the name and supporting text together, aligns comparable
+// fields in the middle and wraps trailing controls as a group on narrow panes.
+func SummaryRow(key any, o ListHeaderOptions, detail, fields func()) ui.Element {
+	return ListRow(key, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Wrap(true), s.Align(s.Center), s.GapX(PadList), s.GapY(GapField)).Children(func() {
+			actions := o.Actions
+			o.Actions = nil
+			ui.Column().Style(s.Basis(270), s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Grow(1), s.Gap(GapInline)).Children(func() {
+				ListItemHeader(o)
+				if detail != nil {
+					detail()
+				}
+			})
+			if fields != nil {
+				ui.Row().Style(s.Gap(PadList), s.Align(s.Center), s.MaxWidth(s.Percent(100)), s.Wrap(true)).Children(fields)
+			}
+			if actions != nil {
+				ui.Row().Style(s.Gap(GapTight), s.Align(s.Center), s.MaxWidth(s.Percent(100)), s.Wrap(true)).Children(actions)
+			}
+		})
 	})
 }
 
@@ -142,9 +185,6 @@ func EllipsisText(text string, o EllipsisOptions) ui.Element {
 	if o.Size <= 0 {
 		o.Size = FontSmall
 	}
-	if o.Tooltip == "" {
-		o.Tooltip = text
-	}
 	label := ui.Text(text).Style(s.FontSize(o.Size), s.TextColor(SecondaryInk(o.Ink)), s.SingleLine(true))
 	if o.Font != "" {
 		label.Style(s.Font(o.Font))
@@ -152,5 +192,5 @@ func EllipsisText(text string, o EllipsisOptions) ui.Element {
 	if o.Selectable {
 		label.Selectable()
 	}
-	return Tooltip(label, o.Tooltip)
+	return OverflowTooltip(label, text, o.Tooltip)
 }

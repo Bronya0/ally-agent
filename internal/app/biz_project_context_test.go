@@ -132,7 +132,6 @@ func TestWorkspaceDirectoryTreeRespectsGitInfoExclude(t *testing.T) {
 func TestRootGitignoreMatcherSupportsRecursiveNegatedAndAnchoredRules(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, ".gitignore", "**/cache/\n*.log\n!important.log\n/only-root.txt\n")
-	matcher := loadRootGitignoreRules(root)
 
 	cases := []struct {
 		path    string
@@ -150,8 +149,22 @@ func TestRootGitignoreMatcherSupportsRecursiveNegatedAndAnchoredRules(t *testing
 		{"nested/only-root.txt", false, false},
 	}
 	for _, tc := range cases {
-		if got := matchGitignoreRules(matcher, tc.path, tc.isDir); got != tc.ignored {
-			t.Fatalf("matchGitignoreRules(%q, isDir=%v) = %v, want %v", tc.path, tc.isDir, got, tc.ignored)
+		ignore := newWorkspaceIgnoreStack(root)
+		parts := strings.Split(tc.path, "/")
+		got := false
+		for i := range parts {
+			rel := strings.Join(parts[:i+1], "/")
+			dir := i < len(parts)-1 || tc.isDir
+			if ignore.ignored(rel, dir) {
+				got = true
+				break
+			}
+			if dir {
+				ignore.enter(rel)
+			}
+		}
+		if got != tc.ignored {
+			t.Fatalf("ignore(%q, isDir=%v) = %v, want %v", tc.path, tc.isDir, got, tc.ignored)
 		}
 	}
 }

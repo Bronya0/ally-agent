@@ -27,7 +27,7 @@
 - [ ] CTX-01 项目 `AGENTS.md`、代码图谱、项目教训和工作区图谱的发现、预算、来源标注和工作区切换；只读当前项目允许的文件，旧会话按提示词快照规则处理。
 - [ ] CTX-02 上下文详情面板的提示词分段、工具/技能/MCP、历史消息、图片与 token 用量；显示值与请求输入同源，刷新和压缩后不显示过期快照。
 
-自动化入口：`desktop/chat_restore_scroll_test.go`、`desktop/page_chat_window_test.go`、`desktop/composer_hint_test.go`、`desktop/composer_context_test.go`、`internal/app/biz_sessions_truncate_test.go`、`internal/app/app_plan_check_test.go`、`internal/app/orch_subagent_context_test.go`、`internal/app/orch_subagent_report_test.go`、`internal/app/biz_prompt_user_profile_test.go`、`internal/app/biz_prompt_lessons_test.go`、`internal/app/biz_project_context_test.go`、`internal/app/app_freeze_regression_test.go`。
+自动化入口：`desktop/chat_restore_scroll_test.go`、`desktop/page_chat_window_test.go`、`desktop/prefs_defaults_test.go`、`desktop/composer_context_test.go`、`internal/app/biz_sessions_truncate_test.go`、`internal/app/app_plan_check_test.go`、`internal/app/orch_subagent_context_test.go`、`internal/app/orch_subagent_report_test.go`、`internal/app/biz_prompt_user_profile_test.go`、`internal/app/biz_prompt_lessons_test.go`、`internal/app/biz_project_context_test.go`、`internal/app/app_freeze_regression_test.go`。
 
 ## 工作区与开发工具
 
@@ -43,7 +43,7 @@
 ## 多模态输入与图片模型
 
 - [ ] MEDIA-01 图片/文本/文件附件通过选择器、拖放和剪贴板加入；移除、重复项、取消、格式/大小限制、发送失败和切会话时不丢失或串用。
-- [ ] MEDIA-02 图片作为模型输入时验证视觉模型路由、图片预览/历史恢复、非视觉模型切换；模型实际收到的图与当前消息一致。
+- [ ] MEDIA-02 图片作为模型输入时验证图片预览/历史恢复、原图请求及上游不支持图片时的错误；模型实际收到的图与当前消息一致。
 - [ ] IMAGE-01 图片模型独立于对话模型添加、编辑、导入/导出和删除；供应商、协议、Key 池、自定义头、生成/编辑模型身份与测试连接一致。
 - [ ] IMAGE-02 文生图/图生图、比例、最多参考图、生成失败、原图保存/下载和历史恢复；编辑引用只能访问当前会话拥有的源图。
 - [ ] IMAGE-03 对话中的图片生成工具、生成结果卡片和附件引用；工具失败、重试及压缩/重开历史后不出现伪成功或丢失原图。
@@ -81,10 +81,10 @@
 ## 模型与配置
 
 - [ ] MODEL-01 添加、编辑、选择、搜索/拉取模型；供应商、模型 ID、OAuth 账号身份不串，连接测试使用实际保存配置。
-- [ ] MODEL-02 验证 `max_tokens`、`max_completion_tokens`、`auto`、思考强度、自定义头、视觉能力的保存与实际请求字段。
+- [ ] MODEL-02 验证 V2 端点自动选择输出字段、手动覆盖、思考强度、自定义请求头和 JSON 请求体的保存与实际请求；图片正常发送，上游不支持时返回错误。
 - [ ] MODEL-03 上下文窗口只参与本地统计和压缩阈值；对照各协议请求，确认没有误发为供应商容量参数。
 - [ ] MODEL-04 聊天、压缩、连接测试、定时任务都取到正确模型和凭据；切换模型后新旧会话边界正确。
-- [ ] MODEL-05 模型导入/导出覆盖 UTF-8、BOM、UTF-16、中文、显式空值/false、密钥字段和未知字段保留。
+- [ ] MODEL-05 模型导入/导出覆盖 UTF-8、BOM、UTF-16、中文、显式空集合、密钥及高级覆盖字段和未知字段保留。
 - [ ] MODEL-06 ChatGPT OAuth 账号加载/切换、浏览器登录与取消、套餐调用授权、模型刷新、退出账号及令牌失效；账号身份不与普通 API Key 模型混用。
 
 自动化入口：`desktop/model_config_test.go`、`internal/app/host_config_import_test.go`、`prov_protocol_regression_test.go`、`prov_responses_wire_test.go`。协议字段以 `docs/model-protocol-fields.md` 为准；OAuth 浏览器授权需要真实账号手测。

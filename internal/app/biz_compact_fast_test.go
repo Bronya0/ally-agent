@@ -116,7 +116,7 @@ func TestFastCompactTaskProvenanceSurvivesInjectedInputsAndRestart(t *testing.T)
 	)
 	a.saveHistory(sid, current)
 	disk := sanitizeHistoryMessagesForDisk(current)
-	raw, err := json.Marshal(a.modelHistoryForStorage(sid, disk, current))
+	raw, err := json.Marshal(a.modelHistoryForStorage(sid, current))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -370,7 +370,7 @@ func TestFastCompactMetadataAndProtectedRestart(t *testing.T) {
 	a.reasoningStash.recordToolStatus(openAIResponsesPromptCacheKey("restart"), history[2], toolResult{OK: true}, meta)
 	a.saveHistory("restart", history)
 	disk := sanitizeHistoryMessagesForDisk(history)
-	raw, err := json.Marshal(a.modelHistoryForStorage("restart", disk, history))
+	raw, err := json.Marshal(a.modelHistoryForStorage("restart", history))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -391,7 +391,7 @@ func TestFastCompactMetadataAndProtectedRestart(t *testing.T) {
 		t.Fatal("MCP purpose mapping/status did not survive restart")
 	}
 	disk = sanitizeHistoryMessagesForDisk(after)
-	raw, err = json.Marshal(a.modelHistoryForStorage("restart", disk, after))
+	raw, err = json.Marshal(a.modelHistoryForStorage("restart", after))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -608,7 +608,7 @@ func TestFastCompactGuardsAndCancellation(t *testing.T) {
 	if _, err := a.FastCompactSession("running"); !errors.Is(err, errSessionRunning) {
 		t.Fatalf("active run error: %v", err)
 	}
-	a.compactingSessions["busy"] = struct{}{}
+	a.compactingCancels["busy"] = func() {}
 	if _, err := a.FastCompactSession("busy"); !errors.Is(err, errSessionCompacting) {
 		t.Fatalf("concurrent compact error: %v", err)
 	}

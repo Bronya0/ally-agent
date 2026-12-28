@@ -210,25 +210,7 @@ func TestChatSearchScanBudgetIsVisible(t *testing.T) {
 	}
 }
 
-func TestChatSearchCacheInvalidatesOnSameLengthEdit(t *testing.T) {
-	conv := searchTranscript(searchMessage("assistant", "needle"))
-	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
-	search := &conv.uiState().Search
-	search.Open.Set(true)
-	search.Query = "needle"
-	if got := len(a.chatSearchMatches(conv)); got != 1 {
-		t.Fatalf("initial matches = %d, want 1", got)
-	}
-	conv.Messages[0]["content"] = "xxxxxx"
-	invalidateChatSearch(conv)
-	search.frameKey = ""
-	search.lastCompute = time.Now().Add(-chatSearchRestream)
-	if got := len(a.chatSearchMatches(conv)); got != 0 {
-		t.Fatalf("matches after same-length replacement = %d, want 0", got)
-	}
-}
-
-func TestChatSearchRestreamThrottleSurvivesInvalidation(t *testing.T) {
+func TestChatSearchSameLengthEditRefreshesAfterThrottle(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", "needle"))
 	a := &desktop{ready: true, page: "chat", tabs: []*conversation{conv}}
 	search := &conv.uiState().Search

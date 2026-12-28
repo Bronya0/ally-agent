@@ -13,6 +13,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// Translate known protocol labels only; unknown stored protocol IDs are user data.
+func voiceProtocolText(id string) string {
+	if p, ok := backend.VoiceProtocolSpec(id); ok {
+		return locales.Text(p.Label)
+	}
+	return id
+}
+
 func (a *desktop) voiceModelsSection() {
 	a.ensureVoiceModels()
 	s := a.voiceModels
@@ -26,9 +34,8 @@ func (a *desktop) voiceModelsSection() {
 		count++
 		idx, m := i, m
 		uikit.ListItemCard("voice-model-"+m.ID, uikit.ListHeaderOptions{Title: voiceModelLabel(m), Compact: true, Metadata: func() {
-			neutralChip(backend.VoiceKindLabel(m.Kind))
-			neutralChip(backend.VoiceDeploymentLabel(m.Deployment))
-			neutralChip(backend.VoiceProtocolLabel(m.Protocol))
+			neutralChip(locales.Text(backend.VoiceKindLabel(m.Kind)))
+			fieldNote(locales.Text(backend.VoiceDeploymentLabel(m.Deployment)) + "  ·  " + voiceProtocolText(m.Protocol))
 		}, Actions: func() {
 			cardFlat(locales.Text("编辑")).Disabled(s.busy.Get).OnClick(func() { s.open(idx) })
 			cardDanger(locales.Text("删除")).Disabled(s.busy.Get).OnClick(func() { a.deleteVoiceModel(m) })
@@ -44,9 +51,9 @@ func (a *desktop) voiceModelsSection() {
 		// count only counts search hits, so it cannot answer "is anything configured?".
 		// A typo used to hide every row behind 尚未配置语音模型 and read as lost config.
 		if len(s.models) == 0 {
-			emptyState(locales.Text("尚未配置语音模型"), "", a.secondaryInk())
+			uikit.EmptyPanel(iconImage("microphone"), locales.Text("尚未配置语音模型"), locales.Text("点击“添加”创建第一个语音模型。"), nil)
 		} else {
-			emptyState(locales.Text("没有匹配的语音模型"), locales.Text("清空上方搜索框可查看全部语音模型。"), a.secondaryInk())
+			uikit.EmptyPanel(iconImage("search"), locales.Text("没有匹配的语音模型"), locales.Text("清空上方搜索框可查看全部语音模型。"), nil)
 		}
 	}
 }
@@ -99,7 +106,7 @@ func (a *desktop) voiceModelFields(s *voiceModelsState) {
 		protocol, _ := backend.VoiceProtocolSpec(s.draft.Protocol)
 		ui.Row().Key("voice-kind-row").Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
 			uikit.Label(locales.Text("类别"))
-			neutralChip(backend.VoiceKindLabel(s.draft.Kind))
+			neutralChip(locales.Text(backend.VoiceKindLabel(s.draft.Kind)))
 		})
 		if preset, ok := backend.VoiceProviderPresetSpec(s.preset); ok && len(preset.Modes) > 0 {
 			ui.Row().Key("voice-preset-modes").Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
@@ -119,7 +126,7 @@ func (a *desktop) voiceModelFields(s *voiceModelsState) {
 			})
 		}
 		ui.Row().Key("voice-protocol-chip").Style(style.Gap(gapInline), style.Align(style.Center), style.Wrap(true)).Children(func() {
-			neutralChip(backend.VoiceProtocolLabel(s.draft.Protocol))
+			neutralChip(voiceProtocolText(s.draft.Protocol))
 			if s.draft.Model != "" && protocol.Uses(backend.VoiceFieldModel) {
 				neutralChip(s.draft.Model)
 			}

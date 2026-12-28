@@ -1,16 +1,47 @@
 # Ally 三协议请求字段
 
-实现核对：2026-10-25。本文集中维护 **Ally 当前实际发送的字段、条件与回放契约**；以最终序列化请求为口径。供应商支持某字段，不代表 Ally 正在发送它。
+实现核对：2026-12-27。本文集中维护 **Ally 当前实际发送的字段、条件与回放契约**；以最终序列化请求为口径。供应商支持某字段，不代表 Ally 正在发送它。
 
 | 要查什么 | 文档 |
 |---|---|
 | 当前请求体、请求头、思考映射、缓存键 | 本文 |
-| 六家兼容平台公开的字段及抓取来源 | [供应商字段资料](provider-api-fields.md)（资料快照，不是实现清单） |
+| 各家兼容平台公开的字段及抓取来源 | [供应商字段资料](provider-api-fields.md)（资料快照，不是实现清单） |
 | 提示词冻结、追加历史、用量统计 | [缓存实现与观测](agent-prompt-cache.md) |
 | ChatGPT 登录和凭据生命周期 | [ChatGPT Auth](chatgpt-auth.md) |
-| 缓存实现、诊断开关与排查顺序 | [缓存实现与观测](agent-prompt-cache.md) |
 
 “省略”表示 Ally 不主动设置该请求字段，不表示服务端禁用该能力；服务端可能采用默认值。历史内容中的同名字段按回放契约处理。
+
+<a id="configuration"></a>
+## 模型配置与自动适配
+
+普通设置保留输出上限（Max Tokens）、思考强度、上下文总窗口。新建模型的思考强度默认 Auto（由上游决定），已保存的档位保持不变。主动选择内置 models.dev V2 供应商与模型预设时，自动填充接口、API 地址及输入/输出容量；自定义模型不自动填充这些值。现有模型配置不随目录更新被改写。图片始终按原始多模态内容发送，不支持时由上游返回错误；结构化思考字段优先解析，Chat 兼容回复开头的 `<think>…</think>`，无需配置标签。
+
+### 自动选择输出字段
+
+- Chat Completions：手动 `tokenField` 优先；Auto 先匹配 V2 明确声明的厂商端点字段，再判断有文档依据的端点例外；V2 隐含默认值使用 `max_completion_tokens`；未命中按模型厂商品牌回退，未知使用 `max_tokens`。
+- Responses：通常发送 `max_output_tokens`；高级设置可省略，ChatGPT 登录订阅始终省略。
+- Anthropic Messages：始终发送必需的 `max_tokens`。
+
+V2 数据按 Chat Completions API 根地址（完整规范化端点）聚合为厂商级索引，无需逐模型查找输出字段。厂商协议规则另外负责 V2 索引未涵盖的思考映射、缓存和特定协议开关。官方原始 JSON 不进入应用；生成脚本同时产出紧凑的桌面模型目录和按需加载的端点索引，见[目录来源](../desktop/model_catalog_NOTICE.md)。
+
+### 高级设置
+
+| 配置 | 行为 |
+|---|---|
+| 自定义请求头（`customHeaders`） | 覆盖自动请求头；传输层托管字段除外 |
+| 输出上限字段（`tokenField`） | Auto、Chat 指定 `max_tokens` 或 `max_completion_tokens`、Chat/Responses 的 `omit`；数值仍由 Max Tokens 控制 |
+| 自定义请求体（`customBody`） | 在自动构造完成后对顶层字段新增或替换，`null` 删除对应字段；无配置不执行额外 JSON 改写 |
+
+例如：
+
+```json
+{
+  "reasoning_effort": "high",
+  "stream_options": null
+}
+```
+
+这是请求体覆盖示例，不是建议所有模型使用这两个参数。覆盖不做深度合并；消息、模型、工具、流式开关、历史会话引用和输出上限等核心字段受保护。旧配置中的 `tokenParam`、`reasoningTag` 与 `visionCapable` 兼容读取但不再生效。OAuth 登录不启用高级覆盖。API 的字段、清空语义及凭据脱敏见[模型 API](api.md#post-apiv1models--新建或更新模型配置)。
 
 <a id="chat"></a>
 ## 1. Chat Completions
@@ -23,14 +54,15 @@
 | `messages` | 固定规则保留为首条 `system`；自动加载资料作为独立 `user` 消息（不写入对话历史），其后为历史与当前输入 |
 | `stream:true` | SDK 流式接口补入 |
 | `stream_options.include_usage:true` | 默认请求流尾用量；端点明确拒绝时重试一次不带该字段，并记住兼容结果 |
-| `max_tokens` / `max_completion_tokens` | 按 Token 参数设置与模型选择二者之一，不同时发送；选择 `omit` 时均不发送 |
-| `reasoning_effort` | `reasoningWireForAdapter` 映射后非空时发送；auto 省略 |
+| `max_tokens` / `max_completion_tokens` | 按[自动选择输出字段](#configuration)执行；只发送一个字段，omit 不发送 |
+| `reasoning_effort` | 已知厂商映射；未知模型按显式选择发送；Auto 或明确不支持时省略。Gemini 4 Hydrogen/Neon/Helium 支持 xhigh |
+| `reasoning_split:true` | 仅 MiniMax 官方 Chat 端点默认补写；第三方中转不注入 |
 | `tools` | 有工具时发送；函数包含 `type:function`、`function.name`、非空 `description`、`parameters`；当前普通函数未主动开启 strict |
 | `prompt_cache_key` | 按[缓存键规则](#cache)发送 |
 | `store:false` | 仅官方 OpenAI 端点；与是否发送缓存键无关 |
-| `thinking:{type:"disabled"}` / `enable_thinking:false` | 非官方端点的 off 档位按供应商选择；千问使用后者，其他支持关闭的兼容族使用前者；不能关闭或没有该字段的族由统一映射处理 |
+| `thinking:{type:"disabled"}` / `enable_thinking:false` | 非官方端点的 off 档位按供应商选择；千问使用后者，其他已知支持关闭的兼容族使用前者；未知模型用标准 `reasoning_effort:none`，不能关闭或没有该字段的族由统一映射处理 |
 
-消息内部的 `role`、`content`、`tool_calls`、`tool_call_id` 与多模态内容按消息类型发送。助手工具调用及工具结果消息缺少 `content` 时补显式空串。非官方端点且非 off 时，助手消息缺少思考字段则按检测到的方言补空串；已有思考文本及按工具调用 ID 保存的 `reasoning_details` 继续回放。不要把“空字符串”改成“不存在的字段”。
+消息内部的 `role`、`content`、`tool_calls`、`tool_call_id` 与多模态内容按消息类型发送。助手工具调用及工具结果消息缺少 `content` 时补显式空串。非官方端点且非 off 时，助手消息缺少思考字段则按检测到的方言补空串；已有思考文本及按工具调用 ID 保存的 `reasoning_details` 继续回放。服务端发来的工具级 `extra_content`（包括 Gemini 的 `google.thought_signature`）随工具 ID 在同会话、协议、模型作用域内原样回放。不要把“空字符串”改成“不存在的字段”。
 
 接收侧保留只发 `[DONE]` 或只发 `finish_reason` 的兼容终止方式，也保留有输出的自定义非错误终止原因。明确的错误终态不把已到达的部分输出当成功。工具增量按流内供应商 ID 归组，发送下一轮历史时使用会话内唯一的执行 ID。
 
@@ -47,7 +79,7 @@
 | `input` | 输入数组，包含所需历史 | 必须为数组，携带完整所需上下文 |
 | `instructions` | 仅映射首条 `system` 的非空内容；自动加载资料和用户提问仍是独立的 `user` 输入条目 | 同左 |
 | `stream:true` | 发送 | 强制发送 |
-| `max_output_tokens` | 发送经下限校正的配置输出上限；选择 `omit` 时不发送 | 兼容层删除，不发送 |
+| `max_output_tokens` | 默认发送经下限校正的配置输出上限，高级设置 omit 时不发送 | 兼容层删除，不发送 |
 | `reasoning.effort` | 统一映射非空时发送；auto 省略 | 同左 |
 | `tools` | 有函数工具时发送 | 函数/custom 工具封装在 `ally` namespace 中；回放的 function_call 补相同 namespace |
 | 函数工具 `type/name/parameters/description` | type 为 function；description 非空时发送 | namespace 内同样处理 |
@@ -148,7 +180,7 @@ off 与 auto 是独立档位：auto 省略等级、采用供应商默认；off �
 | 订阅兼容、原生思考回放 | `prov_chatgpt.go`；`prov_chatgpt_test.go` |
 | DeepSeek off 与开启档位不冲突 | `TestDeepSeekAnthropicOffOnlyWhenSelected`（本地模拟服务，不访问供应商） |
 | Anthropic 标记保留而 ttl 省略 | `prompt_cache_retention_test.go`、`prov_model_test.go` |
-| 最终请求与用量诊断 | `prov_perf.go`、`prov_perf_test.go` |
+| V2 输出字段与高级覆盖 | `prov_model_catalog.go`、`prov_model_overrides.go`；`prov_token_limit_test.go`、`prov_model_overrides_test.go` |
 
 字段存在性测试和构建通过只证明客户端契约，不证明服务端缓存命中或订阅额度改善。
 

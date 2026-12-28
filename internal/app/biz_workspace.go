@@ -116,16 +116,20 @@ func (a *App) listFilesWithConfig(cfg ConfigState, req ListFilesRequest) (ListFi
 	// plus the shared dependency/build directory exclusions. Gitignore rules
 	// only apply inside the workspace; out-of-root listings use the hardcoded
 	// list alone.
-	var ignoreMatcher gitignore.Matcher
+	var ignore *workspaceIgnoreStack
 	if !req.IncludeIgnored && inRoot {
-		ignoreMatcher = loadRootGitignoreRules(root)
-		// Pointing the listing explicitly inside an ignored subtree (the .tmp/
-		// the prompt sends artifacts to is the common case) means "show me what
-		// is in there": keep walking it, as rg does for an explicitly
-		// named hidden directory. Without this the walk descends, discards every
-		// descendant as ignored, and reports a misleading empty listing.
-		if ignoredListingRoot(ignoreMatcher, root, start) {
-			ignoreMatcher = nil
+		ignore = newWorkspaceIgnoreStack(root)
+		// Explicitly listing inside an ignored subtree still shows its contents.
+		if rel, relErr := filepath.Rel(root, start); relErr == nil && rel != "." {
+			parts := strings.Split(filepath.ToSlash(rel), "/")
+			for i := range parts {
+				parent := strings.Join(parts[:i+1], "/")
+				if ignore.ignored(parent, true) {
+					ignore = nil
+					break
+				}
+				ignore.enter(parent)
+			}
 		}
 	}
 
@@ -189,22 +193,25 @@ func (a *App) listFilesWithConfig(cfg ConfigState, req ListFilesRequest) (ListFi
 			return filepath.SkipDir
 		}
 		rel, _ := filepath.Rel(walkStart, path)
-		if ignoreMatcher != nil {
-			relToRoot, _ := filepath.Rel(root, filepath.Join(start, rel))
-			if matchGitignoreRules(ignoreMatcher, relToRoot, d.IsDir()) {
-				if d.IsDir() {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-		}
-
 		depth := pathDepth(rel)
 		if depth > maxDepth {
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
 			return nil
+		}
+		if ignore != nil {
+			relToRoot, _ := filepath.Rel(root, filepath.Join(start, rel))
+			relToRoot = filepath.ToSlash(relToRoot)
+			if ignore.ignored(relToRoot, d.IsDir()) {
+				if d.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if d.IsDir() && depth < maxDepth {
+				ignore.enter(relToRoot)
+			}
 		}
 		if dirBudgets != nil && !d.IsDir() {
 			budgetKey := filepath.Dir(rel)
@@ -526,10 +533,7 @@ func buildWorkspaceMapContext(root string) string {
 // never contribute to the tree or use its directory budget.
 func buildWorkspaceDirectoryTree(root string, maxDepth, limit int) string {
 	workspace := os.DirFS(root)
-	repoDomain, repoExcludes := workspaceGitExcludes(root)
-	// The depth-first walk replaces each child's rule set with its parent's.
-	patterns := make([][]gitignore.Pattern, maxDepth)
-	patterns[0] = workspaceDirectoryIgnorePatterns(workspace, ".", repoDomain, repoExcludes)
+	ignore := newWorkspaceIgnoreStack(root)
 	var tree strings.Builder
 	count := 0
 	_ = fs.WalkDir(workspace, ".", func(rel string, entry fs.DirEntry, err error) error {
@@ -540,13 +544,8 @@ func buildWorkspaceDirectoryTree(root string, maxDepth, limit int) string {
 		if strings.HasPrefix(name, ".") || grep.IsExcludedDir(name) {
 			return fs.SkipDir
 		}
-		domain := strings.Split(rel, "/")
-		depth := len(domain)
-		if len(repoDomain) > 0 {
-			domain = append(slices.Clip(repoDomain), domain...)
-		}
-		inherited := patterns[depth-1]
-		if len(inherited) > 0 && gitignore.NewMatcher(inherited).Match(domain, true) {
+		depth := strings.Count(rel, "/") + 1
+		if ignore.ignored(rel, true) {
 			return fs.SkipDir
 		}
 		if count == limit {
@@ -561,7 +560,7 @@ func buildWorkspaceDirectoryTree(root string, maxDepth, limit int) string {
 		if depth == maxDepth {
 			return fs.SkipDir
 		}
-		patterns[depth] = workspaceDirectoryIgnorePatterns(workspace, rel, domain, inherited)
+		ignore.enter(rel)
 		return nil
 	})
 	return tree.String()
@@ -624,14 +623,6 @@ func pathDepth(rel string) int {
 	return strings.Count(rel, string(os.PathSeparator)) + 1
 }
 
-func loadRootGitignoreRules(root string) gitignore.Matcher {
-	patterns := readIgnorePatterns(os.DirFS(root), ".gitignore", nil)
-	if len(patterns) == 0 {
-		return nil
-	}
-	return gitignore.NewMatcher(patterns)
-}
-
 func readIgnorePatterns(workspace fs.FS, name string, domain []string) []gitignore.Pattern {
 	data, err := fs.ReadFile(workspace, name)
 	if err != nil {
@@ -652,34 +643,38 @@ func readIgnorePatterns(workspace fs.FS, name string, domain []string) []gitigno
 	return patterns
 }
 
-// ignoredListingRoot reports whether start, or one of the directories between
-// root and start, is excluded by the workspace ignore rules. A listing pointed
-// inside such a subtree is an explicit request for its contents, so the caller
-// drops the matcher instead of pruning everything it walks.
-func ignoredListingRoot(matcher gitignore.Matcher, root, start string) bool {
-	if matcher == nil {
-		return false
-	}
-	rel, err := filepath.Rel(root, start)
-	if err != nil || rel == "." || strings.HasPrefix(rel, "..") {
-		return false
-	}
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	for i := range parts {
-		if matchGitignoreRules(matcher, strings.Join(parts[:i+1], "/"), true) {
-			return true
-		}
-	}
-	return false
+// A depth-first traversal owns one level of rules per directory. Both the map
+// and list_files use it, with the same inherited git/rg ignore semantics.
+type workspaceIgnoreLevel struct {
+	patterns []gitignore.Pattern
+	matcher  gitignore.Matcher
 }
 
-func matchGitignoreRules(matcher gitignore.Matcher, relPath string, isDir bool) bool {
-	if matcher == nil {
-		return false
-	}
-	relPath = strings.Trim(filepath.ToSlash(relPath), "/")
-	if relPath == "" {
-		return false
-	}
-	return matcher.Match(strings.Split(relPath, "/"), isDir)
+type workspaceIgnoreStack struct {
+	workspace  fs.FS
+	repoDomain []string
+	levels     []workspaceIgnoreLevel
+}
+
+func newWorkspaceIgnoreStack(root string) *workspaceIgnoreStack {
+	domain, excludes := workspaceGitExcludes(root)
+	workspace := os.DirFS(root)
+	patterns := workspaceDirectoryIgnorePatterns(workspace, ".", domain, excludes)
+	return &workspaceIgnoreStack{workspace: workspace, repoDomain: domain, levels: []workspaceIgnoreLevel{{patterns: patterns, matcher: gitignore.NewMatcher(patterns)}}}
+}
+
+func (s *workspaceIgnoreStack) domain(rel string) ([]string, int) {
+	parts := strings.Split(rel, "/")
+	return append(slices.Clip(s.repoDomain), parts...), len(parts)
+}
+
+func (s *workspaceIgnoreStack) ignored(rel string, dir bool) bool {
+	domain, depth := s.domain(rel)
+	return s.levels[depth-1].matcher.Match(domain, dir)
+}
+
+func (s *workspaceIgnoreStack) enter(rel string) {
+	domain, depth := s.domain(rel)
+	patterns := workspaceDirectoryIgnorePatterns(s.workspace, rel, domain, s.levels[depth-1].patterns)
+	s.levels = append(s.levels[:depth], workspaceIgnoreLevel{patterns: patterns, matcher: gitignore.NewMatcher(patterns)})
 }

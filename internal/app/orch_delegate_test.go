@@ -130,7 +130,7 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 	duration, hasDuration := firstPause["durationMs"].(int64)
 	output, _ := firstPause["outputTokens"].(int)
 	if _, err := time.Parse(time.RFC3339, fmt.Sprint(firstPause["completedAt"])); err != nil ||
-		firstRequests < 2 || !hasDuration || duration < 0 || output <= 0 {
+		firstRequests < 2 || firstPause["steps"] != 2 || !hasDuration || duration < 0 || output <= 0 {
 		t.Fatalf("wait event missing parent reply timing or usage: %#v", firstPause)
 	}
 	if err := a.InjectRunMessage(id, "still there?"); err != nil {
@@ -140,7 +140,7 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 		t.Fatalf("parent did not take user input: %q", got)
 	}
 	next := awaitChildTest(t, pause)
-	if requests, _ := next["modelRequests"].(int); requests <= firstRequests {
+	if requests, _ := next["modelRequests"].(int); requests <= firstRequests || next["steps"] != 3 {
 		t.Fatalf("follow-up reply did not publish updated usage: %#v", next)
 	}
 	var writer, reader string
@@ -180,8 +180,8 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 		t.Fatalf("expected both complete reports: %q", got)
 	}
 	awaitChildTest(t, rec.done)
-	if rec.endStatus() != "run:done" || len(turns) != 0 || len(a.subSem) != 0 {
-		t.Fatalf("unexpected extra turns or slots: %v %d %d", rec.errorEvents(), len(turns), len(a.subSem))
+	if rec.endStatus() != "run:done" || len(turns) != 0 || slotsInUse(a) != 0 {
+		t.Fatalf("unexpected extra turns or slots: %v %d %d", rec.errorEvents(), len(turns), slotsInUse(a))
 	}
 }
 
@@ -277,12 +277,14 @@ func TestSubagentCancelWhileQueuedAndWaiting(t *testing.T) {
 	}
 	awaitChildTest(t, g.wake)
 	a.takeDelegateUpdates(g)
-	for range cap(a.subSem) {
-		select {
-		case a.subSem <- struct{}{}:
-		default:
-			t.Fatal("waiting child held an execution slot")
+	if used := slotsInUse(a); used != 0 {
+		t.Fatalf("waiting child held an execution slot: %d", used)
+	}
+	for range DefaultSubagentConcurrency {
+		if err := a.acquireSubagentSlot(t.Context()); err != nil {
+			t.Fatal(err)
 		}
+		defer a.releaseSubagentSlot()
 	}
 	second, err := a.executeDelegate(ctx, cfg, "s", req)
 	if err != nil {
@@ -298,7 +300,7 @@ func TestSubagentCancelWhileQueuedAndWaiting(t *testing.T) {
 	}
 	cancel()
 	g.workers.Wait()
-	if len(h.recorded()) != 1 || len(a.subSem) != cap(a.subSem) {
+	if len(h.recorded()) != 1 || slotsInUse(a) != DefaultSubagentConcurrency {
 		t.Fatal("cancelled child started or released another owner's slot")
 	}
 	for _, r := range a.GetSubagents() {
@@ -337,10 +339,10 @@ func TestSubagentWaitBatchesReportsAndWakesForInput(t *testing.T) {
 			a.subRunsMu.Unlock()
 		}
 	}}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) || waits != 1 || len(a.drainPendingInputs("r")) != 1 {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) || waits != 1 || len(a.drainPendingInputs("r")) != 1 {
 		t.Fatal("a partial report ended the wait, or injected input was lost")
 	}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) || waits != 2 {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) || waits != 2 {
 		t.Fatal("did not wait for the remaining required child")
 	}
 	if got := a.takeDelegateUpdates(g); len(got) != 2 || got[0].text != "first result" || got[1].text != "second result" {
@@ -361,7 +363,7 @@ func TestSubagentWaitWakesForRequiredQuestion(t *testing.T) {
 			t.Fatal("parked despite an unanswered question from a required child")
 		}
 	}}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) {
 		t.Fatal("question did not request a parent turn")
 	}
 }
@@ -371,7 +373,7 @@ func TestSubagentWaitOnlyHoldsAnsweredBlocker(t *testing.T) {
 	g := newDelegateGroup()
 	r := &SubagentRun{ID: "worker", Status: "waiting", control: &delegateControl{group: g}}
 	a.subRuns[r.ID] = r
-	if a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) {
+	if a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) {
 		t.Fatal("previously delivered question without guidance held the parent open")
 	}
 
@@ -388,7 +390,7 @@ func TestSubagentWaitOnlyHoldsAnsweredBlocker(t *testing.T) {
 		r.control = nil
 		a.subRunsMu.Unlock()
 	}}
-	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now()) || !announced {
+	if !a.awaitDelegateUpdate(t.Context(), "r", g, time.Now(), 0) || !announced {
 		t.Fatal("a required child with queued guidance did not hold the parent open")
 	}
 }
@@ -397,7 +399,7 @@ func TestSubagentToolsFollowConfiguredPermissions(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	cfg := ConfigState{Workspace: t.TempDir()}
 	writeTestFile(t, cfg.Workspace, "evidence.txt", "ok")
-	tools := chatDelegateTools(cfg)
+	tools := subagentTools(cfg, true)
 	ctx := withBuiltinToolAvailability(t.Context(), tools)
 	for _, name := range []string{"read", "list_files", "calculate", "command", "web_fetch", "toolsearch", "toolexec", "edit", "create", "delete", "remote_edit", "remote_transfer"} {
 		if builtinToolDisabled(ctx, cfg, name) {
@@ -416,7 +418,7 @@ func TestSubagentToolsFollowConfiguredPermissions(t *testing.T) {
 	}
 	cfg.DisabledTools = []string{"fetch", "create", "read"}
 	cfg.SubagentDisabledTools = []string{"command", "ToolExec"}
-	ctx = withBuiltinToolAvailability(t.Context(), chatDelegateTools(cfg))
+	ctx = withBuiltinToolAvailability(t.Context(), subagentTools(cfg, true))
 	for _, name := range []string{"web_fetch", "list_files", "create", "read", "fetch", "toolexec", "toolsearch", "command"} {
 		if !builtinToolDisabled(ctx, cfg, name) {
 			t.Fatalf("unexpected %s", name)
@@ -458,7 +460,7 @@ func TestCancelledChildDoesNotEnterAvailableSlot(t *testing.T) {
 			if err := a.startDelegateSlot(ctx, r); err != context.Canceled {
 				t.Fatalf("start returned %v", err)
 			}
-			if r.Status != status || r.control.slot || len(a.subSem) != 0 {
+			if r.Status != status || r.control.slot || slotsInUse(a) != 0 {
 				t.Fatalf("cancelled child changed status or kept a slot: %+v", r)
 			}
 		}

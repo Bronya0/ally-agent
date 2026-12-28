@@ -4,7 +4,33 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	s "github.com/egoist/mygo/style"
 )
+
+func TestToolFailureKeepsPurposeAndDiagnostic(t *testing.T) {
+	const diagnostic = "oldText not found; check the file and retry"
+	tt := compactToolView(&desktop{prefs: defaultPrefs()}, map[string]any{
+		"name": "edit", "toolCallId": "failed-edit", "status": "error", "purpose": "Apply the edit",
+		"result": map[string]any{"error": diagnostic, "ok": false},
+	})
+	t.Cleanup(tt.Close)
+	if !tt.HasText(diagnostic) || !tt.HasText("Apply the edit") {
+		t.Fatalf("failure hid its explanation: %v", tt.Texts())
+	}
+}
+
+func TestToolWarningsDistinguishDeleteFromFailedEdit(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	for _, name := range []string{"delete", "remote_delete_path"} {
+		if a.toolNameInk(name) != s.Palette.Danger || a.toolCallIconInk(name, "success") != s.Palette.Danger {
+			t.Errorf("%s lost its destructive action warning", name)
+		}
+	}
+	if a.toolNameInk("edit") != a.currentPalette().accent || a.toolCallIconInk("edit", "success") != a.toolNameInk("edit") || a.toolCallIconInk("edit", "error") != s.Palette.Danger {
+		t.Fatal("only a failed edit should mark its icon as dangerous")
+	}
+}
 
 func TestToolErrorIsSingleLineWithoutChangingContext(t *testing.T) {
 	errorText := "[E_BAD_ARGS] Invalid arguments for edit:\nchanges[1]: unsupported parameter oldText_dup\n" + strings.Repeat("supported: newText, oldText, replaceAll; ", 25)
@@ -17,6 +43,7 @@ func TestToolErrorIsSingleLineWithoutChangingContext(t *testing.T) {
 	before, _ := json.Marshal(msg)
 	a := &desktop{prefs: defaultPrefs()}
 	tt := compactToolView(a, msg)
+	t.Cleanup(tt.Close)
 	line, ok := tt.Find(strings.Join(strings.Fields(errorText), " "))
 	if !ok || line.H > 22 || line.W > 900-48 {
 		t.Fatalf("tool error is not constrained to one line: %v", line)

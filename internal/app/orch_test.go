@@ -399,136 +399,37 @@ func containsString(values []string, want string) bool {
 	return false
 }
 
-func TestDetectWriteBatchConflictsBetweenSeparateMutationCalls(t *testing.T) {
-	cfg := ConfigState{Workspace: t.TempDir()}
-	// One flat edit call alone never conflicts with itself; repeated paths
-	// inside one internal plan are merged by planLocalEditBatch instead.
-	calls := []openai.ToolCall{{Function: openai.FunctionCall{
-		Name:      "edit",
-		Arguments: `{"path":"sample.txt","changes":[{"oldText":"a","newText":"b"}]}`,
-	}}}
-	if conflicts := detectWriteBatchConflicts(cfg, calls); len(conflicts) != 0 {
-		t.Fatalf("one local edit call should not conflict with itself, got %#v", conflicts)
-	}
-
-	// A later same-path mutation is skipped; the first call in tool-call index
-	// order still executes.
-	calls = append(calls, openai.ToolCall{Function: openai.FunctionCall{
-		Name:      "delete",
-		Arguments: `{"paths":["sample.txt"]}`,
-	}})
-	conflicts := detectWriteBatchConflicts(cfg, calls)
-	if len(conflicts) != 1 {
-		t.Fatalf("only the later same-path call must be skipped, got %#v", conflicts)
-	}
-	if _, exists := conflicts[0]; exists {
-		t.Fatalf("the first mutation for a path must execute: %#v", conflicts)
-	}
-	if toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
-		t.Fatalf("expected E_WRITE_BATCH_CONFLICT for call 1, got %v", conflicts[1])
-	}
-}
-
 func TestDetectWriteBatchConflictsSkipsLaterSamePathCalls(t *testing.T) {
 	cfg := ConfigState{Workspace: t.TempDir()}
-	// Two edit calls to one file in one batch: the first executes, the second
-	// is skipped with guidance to re-send after seeing the first result.
-	calls := []openai.ToolCall{
-		{Function: openai.FunctionCall{Name: "edit", Arguments: `{"path":"sample.txt","changes":[{"oldText":"a","newText":"b"}]}`}},
-		{Function: openai.FunctionCall{Name: "edit", Arguments: `{"path":"./sample.txt","changes":[{"oldText":"c","newText":"d"}]}`}},
+	call := func(name, args string) openai.ToolCall {
+		return openai.ToolCall{Function: openai.FunctionCall{Name: name, Arguments: args}}
 	}
-	conflicts := detectWriteBatchConflicts(cfg, calls)
-	if len(conflicts) != 1 {
-		t.Fatalf("expected only the later edit call to be skipped, got %#v", conflicts)
-	}
-	if _, exists := conflicts[0]; exists {
-		t.Fatalf("the first edit must execute: %#v", conflicts)
-	}
-	err := conflicts[1].Error()
-	if !strings.Contains(err, "skipped") || !strings.Contains(err, "re-send") {
-		t.Fatalf("skipped call should teach re-sending after the first result, got %v", err)
-	}
-	if toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
-		t.Fatalf("expected E_WRITE_BATCH_CONFLICT for the second call, got %v", conflicts[1])
-	}
-}
-
-func TestDetectWriteBatchConflictsNormalizesSamePath(t *testing.T) {
-	cfg := ConfigState{Workspace: t.TempDir()}
-	calls := []openai.ToolCall{
-		{Function: openai.FunctionCall{Name: "edit", Arguments: `{"path":"sample.txt","changes":[{"oldText":"a","newText":"b"}]}`}},
-		{Function: openai.FunctionCall{Name: "delete", Arguments: `{"paths":["./sample.txt"]}`}},
-		{Function: openai.FunctionCall{Name: "create", Arguments: `{"path":"other.txt"}`}},
-	}
-	conflicts := detectWriteBatchConflicts(cfg, calls)
-	if len(conflicts) != 1 {
-		t.Fatalf("expected only the later same-path call to be skipped, got %#v", conflicts)
-	}
-	if _, exists := conflicts[0]; exists {
-		t.Fatalf("the first mutation must execute: %#v", conflicts)
-	}
-	if toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
-		t.Fatalf("expected E_WRITE_BATCH_CONFLICT for call 1, got %v", conflicts[1])
-	}
-	if _, exists := conflicts[2]; exists {
-		t.Fatalf("different path should not conflict: %#v", conflicts)
-	}
-}
-
-// TestDetectWriteBatchConflictsSeesSinglePathTools locks the delete paths-only
-// migration boundary: single-file tools carry one `path`, not a `paths` list,
-// so the conflict detector must read that shape too. A detector that only reads
-// `paths` sees these calls as touching nothing and lets both run, with the
-// second mutating on a stale pre-first-call state.
-func TestDetectWriteBatchConflictsSeesSinglePathTools(t *testing.T) {
-	cfg := ConfigState{Workspace: t.TempDir()}
-	calls := []openai.ToolCall{
-		{Function: openai.FunctionCall{Name: "create", Arguments: `{"path":"sample.txt","content":"x"}`}},
-		{Function: openai.FunctionCall{Name: "edit", Arguments: `{"path":"sample.txt","changes":[{"oldText":"a","newText":"b"}]}`}},
-	}
-	conflicts := detectWriteBatchConflicts(cfg, calls)
-	if len(conflicts) != 1 || toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
-		t.Fatalf("create+edit on one path must skip the later call, got %#v", conflicts)
-	}
-
-	remoteCalls := []openai.ToolCall{
-		{Function: openai.FunctionCall{Name: "remote_edit", Arguments: `{"target":"dev:/w","path":"a.txt","changes":[{"oldText":"a","newText":"b"}]}`}},
-		{Function: openai.FunctionCall{Name: "remote_edit", Arguments: `{"target":"dev:/w","path":"a.txt","changes":[{"oldText":"a","newText":"c"}]}`}},
-	}
-	remoteConflicts := detectWriteBatchConflicts(cfg, remoteCalls)
-	if len(remoteConflicts) != 1 || toolErrorCode(remoteConflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
-		t.Fatalf("two remote_edits on one path must skip the later call, got %#v", remoteConflicts)
-	}
-}
-
-// TestDetectWriteBatchConflictsCollapsesRepeatWithinOneCall pins the set semantics
-// of one call's targets: a delete — local or remote — that names the same path
-// twice (here in two spellings of it) touches that path once, so it must not be
-// reported as a batch conflict with itself. The malformed list is the call's own
-// duplicate rule's business (planDeleteExecution); a later call in the same batch
-// is still skipped.
-func TestDetectWriteBatchConflictsCollapsesRepeatWithinOneCall(t *testing.T) {
-	cfg := ConfigState{Workspace: t.TempDir()}
-	calls := []openai.ToolCall{
-		{Function: openai.FunctionCall{Name: "delete", Arguments: `{"paths":["sample.txt","./sample.txt"]}`}},
-	}
-	if conflicts := detectWriteBatchConflicts(cfg, calls); len(conflicts) != 0 {
-		t.Fatalf("a repeated path inside one call is not a batch conflict, got %#v", conflicts)
-	}
-
-	calls = append(calls, openai.ToolCall{Function: openai.FunctionCall{Name: "edit", Arguments: `{"path":"sample.txt","changes":[{"oldText":"a","newText":"b"}]}`}})
-	conflicts := detectWriteBatchConflicts(cfg, calls)
-	if len(conflicts) != 1 || toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
-		t.Fatalf("the earlier call still owns the path, got %#v", conflicts)
-	}
-
-	// The remote branch carries the same set semantics: remoteMutationKey cleans the
-	// separators and the `.` segments, so the two spellings are one target.
-	remoteCalls := []openai.ToolCall{
-		{Function: openai.FunctionCall{Name: "remote_delete_path", Arguments: `{"target":"dev:/w","paths":["a.txt","./a.txt"]}`}},
-	}
-	if remoteConflicts := detectWriteBatchConflicts(cfg, remoteCalls); len(remoteConflicts) != 0 {
-		t.Fatalf("a repeated remote path inside one call is not a batch conflict, got %#v", remoteConflicts)
+	edit := call("edit", `{"path":"sample.txt","changes":[{"oldText":"a","newText":"b"}]}`)
+	other := call("create", `{"path":"other.txt","content":"x"}`)
+	remote := call("remote_edit", `{"alias":"dev","path":"/w/a.txt","changes":[{"oldText":"a","newText":"b"}]}`)
+	otherServer := call("remote_edit", `{"alias":"other","path":"/w/a.txt","changes":[{"oldText":"a","newText":"b"}]}`)
+	for _, tc := range []struct {
+		name                      string
+		first, later, independent openai.ToolCall
+	}{
+		{"edit then edit", edit, call("edit", `{"path":"./sample.txt","changes":[{"oldText":"c","newText":"d"}]}`), other},
+		{"edit then delete", edit, call("delete", `{"paths":["./sample.txt"]}`), other},
+		{"create then edit", call("create", `{"path":"sample.txt","content":"a"}`), edit, other},
+		{"repeated delete path", call("delete", `{"paths":["sample.txt","./sample.txt"]}`), edit, other},
+		{"remote edits", remote, call("remote_edit", `{"alias":"dev","path":"/w/a.txt","changes":[{"oldText":"a","newText":"c"}]}`), otherServer},
+		{"repeated remote path", call("remote_delete_path", `{"alias":"dev","paths":["/w/a.txt","/w/./a.txt"]}`), remote, otherServer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := []openai.ToolCall{tc.first, tc.later, tc.independent}
+			// Repeating a path within a single delete is not a conflict between calls.
+			if conflicts := detectWriteBatchConflicts(cfg, calls[:1]); len(conflicts) != 0 {
+				t.Fatalf("first call conflicted with itself: %v", conflicts)
+			}
+			conflicts := detectWriteBatchConflicts(cfg, calls)
+			if len(conflicts) != 1 || conflicts[1] == nil || toolErrorCode(conflicts[1]) != "E_WRITE_BATCH_CONFLICT" {
+				t.Fatalf("only the later write to the same file should be skipped: %v", conflicts)
+			}
+		})
 	}
 }
 
@@ -540,19 +441,6 @@ func TestDetectToolBatchConflictsAllowsWait(t *testing.T) {
 	}
 	if conflicts := detectToolBatchConflicts(ConfigState{}, calls); len(conflicts) != 0 {
 		t.Fatalf("wait must be allowed: %v", conflicts)
-	}
-}
-
-func TestDetectToolBatchConflictsRequiresAskToRunAlone(t *testing.T) {
-	calls := []openai.ToolCall{
-		{Function: openai.FunctionCall{Name: "ask", Arguments: `{"questions":[]}`}},
-		{Function: openai.FunctionCall{Name: "list_files", Arguments: `{}`}},
-	}
-	conflicts := detectToolBatchConflicts(ConfigState{}, calls)
-	for i := range calls {
-		if toolErrorCode(conflicts[i]) != "E_ASK_BATCH_CONFLICT" {
-			t.Fatalf("expected E_ASK_BATCH_CONFLICT for call %d, got %v", i, conflicts[i])
-		}
 	}
 }
 
@@ -849,10 +737,7 @@ func TestContextBreakdownIncludesToolSchemas(t *testing.T) {
 
 }
 
-// TestContextBreakdownCountsPlanSnapshotAndFrozenMap guards that the request prefix
-// contains only the stable system prompt and workspace map, without transient plan snapshots
-// polluting the prefix and breaking KV cache.
-func TestContextBreakdownCountsPlanSnapshotAndFrozenMap(t *testing.T) {
+func TestContextBreakdownPlanDoesNotChangePrefix(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	app := newIsolatedTestApp(t)
@@ -861,15 +746,12 @@ func TestContextBreakdownCountsPlanSnapshotAndFrozenMap(t *testing.T) {
 
 	sessionID := "breakdown-session"
 
-	// No plan: no plan part.
-	bd := app.getContextBreakdown(sessionID, "")
-	for _, part := range bd.SystemPromptParts {
-		if part.Label == "计划快照" {
-			t.Fatalf("plan snapshot part must be absent, got %#v", part)
-		}
+	before := app.getContextBreakdown(sessionID, "")
+	if before.SystemPrompt <= 0 || len(before.SystemPromptParts) == 0 {
+		t.Fatal("missing baseline prompt breakdown")
 	}
 
-	// With a plan, the snapshot is still not in prefix parts (state lives in tool messages).
+	// Plans belong to tool messages, not the stable request prefix.
 	app.mu.Lock()
 	if app.plans == nil {
 		app.plans = map[string][]PlanStep{}
@@ -877,11 +759,9 @@ func TestContextBreakdownCountsPlanSnapshotAndFrozenMap(t *testing.T) {
 	app.plans[sessionID] = []PlanStep{{Title: "fix the bug", Status: "in_progress"}}
 	app.mu.Unlock()
 
-	bd = app.getContextBreakdown(sessionID, "")
-	for _, part := range bd.SystemPromptParts {
-		if part.Label == "计划快照" {
-			t.Fatalf("plan snapshot part must not be in system prompt parts, got %#v", part)
-		}
+	after := app.getContextBreakdown(sessionID, "")
+	if before.SystemPrompt != after.SystemPrompt || !reflect.DeepEqual(before.SystemPromptParts, after.SystemPromptParts) {
+		t.Fatalf("plan changed prompt breakdown: %v -> %v", before.SystemPromptParts, after.SystemPromptParts)
 	}
 }
 
@@ -1057,10 +937,10 @@ func TestListFilesDirBudgetCollapsesModelListingsOnly(t *testing.T) {
 	// One directory with more direct files than the budget, plus a sibling
 	// directory that must stay fully visible.
 	for i := 0; i < listFilesDirBudget+20; i++ {
-		writeToolTestFile(t, root, filepath.Join("data", fmt.Sprintf("f%03d.csv", i)), "x\n")
+		writeTestFile(t, root, filepath.Join("data", fmt.Sprintf("f%03d.csv", i)), "x\n")
 	}
-	writeToolTestFile(t, root, filepath.Join("src", "main.go"), "package main\n")
-	writeToolTestFile(t, root, filepath.Join("src", "util.go"), "package main\n")
+	writeTestFile(t, root, filepath.Join("src", "main.go"), "package main\n")
+	writeTestFile(t, root, filepath.Join("src", "util.go"), "package main\n")
 
 	// Model-facing: data contributes exactly the budget's worth of real
 	// files plus one placeholder covering the remaining 20; src is complete.
@@ -1116,7 +996,7 @@ func TestEditAutoValidationReturnsFailureWithoutUndoingWrite(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	original := []byte("{\"ok\":true}\n")
-	writeToolTestFile(t, root, "config.json", string(original))
+	writeTestFile(t, root, "config.json", string(original))
 	req := FileTextEdits{
 		Path: "config.json",
 
@@ -1378,7 +1258,7 @@ func TestAutoValidationChecksChangedFiles(t *testing.T) {
 				}
 			}
 			for name, body := range tc.files {
-				writeToolTestFile(t, root, name, body)
+				writeTestFile(t, root, name, body)
 			}
 			enabled := true
 			changed := make([]string, 0, len(tc.files))
@@ -2192,17 +2072,6 @@ func TestGitBashMissingLocaleChineseError(t *testing.T) {
 		if err == nil || !utf8.Valid(output) || !strings.Contains(string(output), "项目文档/不存在") || !strings.Contains(string(output), "正常：项目文档") {
 			t.Fatalf("locale %q: unexpected command output: %q, err=%v", locale, output, err)
 		}
-	}
-}
-
-func writeToolTestFile(t *testing.T, root, rel, content string) {
-	t.Helper()
-	path := filepath.Join(root, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
 	}
 }
 

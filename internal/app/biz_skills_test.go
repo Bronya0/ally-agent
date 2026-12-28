@@ -110,7 +110,7 @@ func TestGetSkillStateReturnsOneListingAndItsEnabledNames(t *testing.T) {
 	t.Parallel()
 	app := newApiTestApp(t)
 	writeSkillTestFile(t, app.config.Workspace, ".agents/skills/custom/SKILL.md", "---\nname: custom\n---\nbody")
-	app.disabledSkills = []string{"CUSTOM"}
+	app.config.DisabledSkills = []string{"CUSTOM"}
 	state, err := app.GetSkillState()
 	if err != nil {
 		t.Fatal(err)
@@ -878,20 +878,6 @@ func TestReadSkillContentFallsBackToDisk(t *testing.T) {
 	}
 }
 
-func TestParseSkillContentFromMemory(t *testing.T) {
-	text := "---\nname: my-skill\ndescription: hello world\nwhenToUse: when testing\n---\n# body\n"
-	meta := parseSkillContent("builtin://my-skill/SKILL.md", text)
-	if meta.Name != "my-skill" {
-		t.Fatalf("expected name my-skill, got %q", meta.Name)
-	}
-	if meta.Description != "hello world" {
-		t.Fatalf("expected description, got %q", meta.Description)
-	}
-	if meta.WhenToUse != "when testing" {
-		t.Fatalf("expected whenToUse, got %q", meta.WhenToUse)
-	}
-}
-
 // 使用手册也是普通的内置技能：目录名即身份，内容里的边界口径是本轮修正过的
 // 地方，文档被改回旧说法时这里跟着红。
 func TestBuiltinSkillEntriesContainsAllyAgent(t *testing.T) {
@@ -1008,14 +994,13 @@ func TestAllyNativeSkillWinsOverClaudeSkillOnNameConflict(t *testing.T) {
 	}
 }
 
-func TestParseSkillContentAcceptsWhenToUseUnderscore(t *testing.T) {
-	text := "---\nname: std-skill\ndescription: agent skills open standard\nwhen_to_use: when following the open standard\n---\n# body\n"
-	meta := parseSkillContent("builtin://std-skill/SKILL.md", text)
-	if meta.Name != "std-skill" {
-		t.Fatalf("expected name std-skill, got %q", meta.Name)
-	}
-	if meta.WhenToUse != "when following the open standard" {
-		t.Fatalf("expected WhenToUse from when_to_use, got %q", meta.WhenToUse)
+func TestParseSkillContentWhenToUseSpellings(t *testing.T) {
+	for _, key := range []string{"whenToUse", "when_to_use"} {
+		text := "---\nname: my-skill\ndescription: hello world\n" + key + ": when testing\n---\n# body\n"
+		meta := parseSkillContent("builtin://fixture/SKILL.md", text)
+		if meta.Name != "my-skill" || meta.Description != "hello world" || meta.WhenToUse != "when testing" {
+			t.Errorf("%s: unexpected metadata %+v", key, meta)
+		}
 	}
 }
 

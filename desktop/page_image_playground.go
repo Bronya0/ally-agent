@@ -44,7 +44,7 @@ type imageModelTest struct {
 type preparedTestInput struct {
 	name, dataURL string
 	size          int
-	preview       image.Image
+	preview       *ui.Bitmap
 }
 
 const imageTestMaxBytes = 20 * 1024 * 1024
@@ -96,11 +96,11 @@ func readImageTestInputs(paths []string, existingCount, existingBytes int) ([]pr
 		default:
 			return nil, fmt.Errorf("%s", locales.Text("仅支持 PNG、JPEG 或 WebP"))
 		}
-		img, _, err := image.Decode(bytes.NewReader(data))
+		preview, err := ui.DecodeBitmapScaled(data, 256)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, preparedTestInput{name: filepath.Base(path), size: len(data), dataURL: "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data), preview: resizeImage(img, 256)})
+		out = append(out, preparedTestInput{name: filepath.Base(path), size: len(data), dataURL: "data:" + typ + ";base64," + base64.StdEncoding.EncodeToString(data), preview: preview})
 	}
 	return out, nil
 }
@@ -133,7 +133,7 @@ func (a *desktop) chooseImageTestInputs(s *imageModelsState, t *imageModelTest) 
 				next := slices.Clone(t.inputs.peek())
 				for _, in := range prepared {
 					t.nextInputID++
-					next = append(next, imageTestInput{id: t.nextInputID, name: in.name, size: in.size, dataURL: in.dataURL, preview: ui.NewBitmap(in.preview)})
+					next = append(next, imageTestInput{id: t.nextInputID, name: in.name, size: in.size, dataURL: in.dataURL, preview: in.preview})
 				}
 				t.inputs.set(next)
 			}
@@ -173,22 +173,15 @@ func (a *desktop) runImageModelTest(s *imageModelsState, t *imageModelTest) {
 	go func() {
 		// This panel tests an already-saved model; it is not another config writer.
 		result, err := a.core.TestImageModel(identity, backend.ImageModelTestRequest{Prompt: prompt, Images: images, AspectRatio: ratio})
-		var preview image.Image
+		var preview *ui.Bitmap
 		if err == nil {
-			data, e := a.core.ReadNativeGeneratedImage(result.Ref)
-			if e == nil {
-				if cfg, format, e := image.DecodeConfig(bytes.NewReader(data)); e == nil && oversizedImageError(cfg, format) == nil {
-					if img, _, e := image.Decode(bytes.NewReader(data)); e == nil {
-						preview = resizeImage(img, 512)
-					}
-				}
-			}
+			preview, _ = a.decodeImagePreviewBitmap(result.Ref, "", 512)
 		}
 		a.win.Update(func() { s.finishTest(t, result, preview, err) })
 	}()
 }
 
-func (s *imageModelsState) finishTest(t *imageModelTest, result backend.GeneratedImage, preview image.Image, err error) {
+func (s *imageModelsState) finishTest(t *imageModelTest, result backend.GeneratedImage, preview *ui.Bitmap, err error) {
 	if s.test.Peek() != t {
 		return
 	}
@@ -197,11 +190,7 @@ func (s *imageModelsState) finishTest(t *imageModelTest, result backend.Generate
 		t.err.Set(err.Error())
 		return
 	}
-	var bm *ui.Bitmap
-	if preview != nil {
-		bm = ui.NewBitmap(preview)
-	}
 	previous := t.results.peek()
-	next := append([]imageTestResult{{meta: result, preview: bm}}, previous[:min(len(previous), 19)]...)
+	next := append([]imageTestResult{{meta: result, preview: preview}}, previous[:min(len(previous), 19)]...)
 	t.results.set(next)
 }

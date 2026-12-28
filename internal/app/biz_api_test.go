@@ -934,7 +934,6 @@ func TestApiBusySessionAndQuestions(t *testing.T) {
 		t.Fatal("submitted question still open")
 	}
 	app.releaseRun("run")
-	app.compactingSessions[sid] = struct{}{}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	app.compactingCancels[sid] = cancel

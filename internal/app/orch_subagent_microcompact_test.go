@@ -16,7 +16,7 @@ import (
 func TestChatChildMicrocompactTouchesOnlyItsToolHistory(t *testing.T) {
 	const session = "microcompact-parent"
 	a := newIsolatedChatTestApp(t)
-	parentResults, _ := microcompactHistory(microcompactQuota, "c1")
+	parentResults, _ := microcompactHistory(microcompactNoticeThreshold, "c1")
 	parentResults = parentResults[:len(parentResults)-2] // No cleanup call yet.
 	for i := 1; i < len(parentResults); i += 2 {
 		parentResults[i].Content = toolResultContentForModel("Keep the parent's evidence.", microcompactMintID("calculate", (i+1)/2))
@@ -28,7 +28,7 @@ func TestChatChildMicrocompactTouchesOnlyItsToolHistory(t *testing.T) {
 	before := a.loadSessionHistoryCopy(session)
 	a.recordMicrocompactNotice(session, "parent-notice")
 
-	batch := make([]map[string]any, microcompactQuota)
+	batch := make([]map[string]any, microcompactNoticeThreshold)
 	for i := range batch {
 		batch[i] = map[string]any{
 			"index": i, "id": "worker-call-" + strconv.Itoa(i), "type": "function",

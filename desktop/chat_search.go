@@ -1112,13 +1112,8 @@ func (a *desktop) chatSearchTextStyle(block *parser.Block) (size float32, weight
 	if block != nil && block.Kind == parser.Heading {
 		level := min(max(block.Level, 1), len(readingHeadingScales))
 		size, weight = base*readingHeadingScales[level-1], 600
-		// The theme colours every heading with the heading ink but the second level
-		// in a light palette, which takes the body ink; mirror that exactly so the
-		// block does not change colour when the bar opens.
+		// Match the reading theme rather than recoloring a heading during search.
 		ink = colors.heading
-		if level == 2 && !a.currentPalette().dark {
-			ink = colors.text
-		}
 	}
 	return size, weight, ink
 }

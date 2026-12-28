@@ -89,6 +89,8 @@ var apiRoutes = []apiRoute{
 	{"GET", "/api/v1/tools", "工具清单", (*App).apiHandleListTools},
 	{"GET", "/api/v1/subagents", "子代理运行记录", (*App).apiHandleListSubagents},
 	{"GET", "/api/v1/workspace", "工作区信息", (*App).apiHandleGetWorkspace},
+	{"GET", "/api/v1/settings/skill-scan", "技能扫描配置", (*App).apiHandleGetSkillScanConfig},
+	{"PUT", "/api/v1/settings/skill-scan", "更新技能扫描配置", (*App).apiHandlePutSkillScanConfig},
 	{"GET", "/api/v1/settings", "运行设置", (*App).apiHandleGetSettings},
 	{"PUT", "/api/v1/settings", "保存运行设置", (*App).apiHandlePutSettings},
 	{"GET", "/api/v1/context/settings", "上下文加载", (*App).apiHandleContextSettings},

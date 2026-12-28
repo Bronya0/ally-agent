@@ -5,7 +5,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const PagePadding float32 = 22
+const (
+	PagePadding float32 = 24
+	PageWidth   float32 = 1024
+	PageGap     float32 = 16
+)
 
 // PageScroll is a full available-height viewport. The owner decides when
 // changing content also replaces its ScrollState and resets position.
@@ -15,6 +19,8 @@ func PageScroll(state *ui.ScrollState) ui.Element {
 
 type PanelPageOptions struct {
 	Title, Subtitle string
+	Icon            *ui.SVG
+	Accessory       func()
 	HeaderActions   func()
 	Fixed           bool
 	Scroll          *ui.ScrollState
@@ -26,15 +32,17 @@ type PanelPageOptions struct {
 func PanelPage(o PanelPageOptions, body func()) {
 	content := func() {
 		if o.Title != "" {
-			PageHeader(o.Title, o.Subtitle, o.HeaderActions)
+			pageHeading(o)
 		}
 		body()
 	}
+	frame := s.Of(s.Width(s.Fill), s.MaxWidth(PageWidth+2*PagePadding), s.AlignSelf(s.Center), s.MinWidth(0),
+		s.Gap(PageGap), s.Padding(PagePadding+GapField, PagePadding, PagePadding))
 	if o.Fixed {
-		ui.Column().Style(s.Grow(1), s.MinHeight(0), s.Gap(GapSection), s.Padding(PagePadding, PagePadding, PagePadding+8)).Children(content)
+		ui.Column().Style(frame, s.Grow(1), s.MinHeight(0)).Children(content)
 		return
 	}
 	PageScroll(o.Scroll).Children(func() {
-		ui.Column().Style(s.Padding(PagePadding, PagePadding, PagePadding+8), s.Gap(GapSection)).Children(content)
+		ui.Column().Style(frame).Children(content)
 	})
 }

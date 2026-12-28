@@ -7,17 +7,19 @@ import (
 
 // Navigation chrome has shared geometry in both expanded and collapsed modes.
 const (
-	NavRowHeight         float32 = 30
+	NavRowHeight         float32 = 32
 	NavBadgeSize         float32 = 32
-	NavRowRadius         float32 = 7
-	NavBadgeRadius       float32 = 6
+	NavRowRadius                 = RadiusSmall
+	NavBadgeRadius               = RadiusSmall
 	NavIconSize          float32 = 19
 	NavCollapsedIconSize float32 = 20
 	NavInset             float32 = 6
-	NavFontSize          float32 = 13.5
+	NavFontSize                  = FontBody
 	NavToggleIconSize    float32 = 16
-	CaptionHeight                = 44
+	CaptionHeight                = 40
 )
+
+var navLabelInk = s.LightDark(s.Palette.Text, s.Palette.Text.Alpha(0.89))
 
 type NavItemOptions struct {
 	Expanded, Active bool
@@ -43,12 +45,12 @@ func NavItemOn(b ui.Element, label string, o NavItemOptions) ui.Element {
 	} else {
 		b.Style(s.Width(NavBadgeSize), s.Height(NavBadgeSize), s.Align(s.Center), s.Justify(s.Center))
 	}
-	fill, color := s.Transparent, SecondaryInk(o.Secondary)
-	iconColor := color
+	fill, color := s.Transparent, navLabelInk
+	iconColor := SecondaryInk(o.Secondary)
 	if o.Active {
-		fill, color, iconColor = s.Palette.Accent.Alpha(0.09), s.Palette.Text, s.Palette.Accent
+		fill, iconColor = s.Palette.Accent.Alpha(0.14), s.Palette.Accent
 	} else {
-		b.Style(s.Hover(s.Background(s.Palette.SurfaceHover), s.TextColor(s.Palette.Text)))
+		b.Style(s.Hover(s.Background(s.Palette.SurfaceHover)))
 	}
 	glyph := func(size float32) {
 		if o.Icon != nil {
@@ -63,14 +65,10 @@ func NavItemOn(b ui.Element, label string, o NavItemOptions) ui.Element {
 			})
 			return
 		}
-		ui.Row().Style(s.Width(s.Fill), s.Padding(0, NavInset), s.Gap(10), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, NavInset), s.Gap(GapField), s.Align(s.Center)).Children(func() {
 			glyph(NavIconSize)
-			text := ui.Text(label).Style(s.FontSize(NavFontSize), s.TextColor(color), s.SingleLine(true))
-			if o.Active {
-				text.Style(s.FontWeight(600))
-			}
+			ui.Text(label).Style(s.FontSize(NavFontSize), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).TooltipTruncated()
 			if o.Trailing != nil {
-				text.Style(s.Grow(1), s.MinWidth(0))
 				o.Trailing()
 			}
 		})
@@ -131,7 +129,17 @@ func RowActions(row ui.Element, height, right float32, fill s.Color, build func(
 // HoverAction disables invisible controls as well as fading them; an invisible
 // action must not intercept pointer or keyboard activation.
 func HoverAction(button ui.Element, show func() bool, disabled bool) {
-	button.Style(s.NoShrink(true)).Disabled(func() bool { return disabled || !show() })
+	if disabled {
+		HoverActionWhen(button, show, func() bool { return true })
+	} else {
+		HoverActionWhen(button, show, nil)
+	}
+}
+
+// HoverActionWhen also observes a row-local disabled state without remounting
+// the controls. nil means the action is enabled whenever visible.
+func HoverActionWhen(button ui.Element, show, disabled func() bool) {
+	button.Style(s.NoShrink(true)).Disabled(func() bool { return !show() || disabled != nil && disabled() })
 	HoverFade(button, func() float32 {
 		if show() {
 			return 1
@@ -145,11 +153,17 @@ func HoverAction(button ui.Element, show func() bool, disabled bool) {
 // active without looking like its selected child.
 func SidebarRow(key any, height, indent float32, selected bool, hover s.Color, tip string) ui.Element {
 	row := ui.Row().Style(s.Height(height), s.Radius(NavRowRadius), s.Padding(0, NavInset, 0, NavInset+indent), s.Align(s.Center), s.Gap(GapInline))
+	if indent > 0 {
+		row.Draw(func(p *ui.Painter, r ui.Rect) {
+			x := r.X + NavInset + (NavIconSize-1)/2
+			p.Fill(ui.Rect{X: x, Y: r.Y, W: 1, H: r.H}, s.Palette.Border, 0)
+		})
+	}
 	if key != nil {
 		row.Key(key)
 	}
 	if selected {
-		row.Style(s.Background(s.Palette.Accent.Alpha(0.09)))
+		row.Style(s.Background(s.Palette.Accent.Alpha(0.12)))
 	} else {
 		row.Style(s.Background(s.Transparent), s.Hover(s.Background(hover)))
 	}
@@ -172,15 +186,12 @@ func SidebarRowButton(key, label string, minimumWidth bool, gap float32, action 
 	return b.Children(content)
 }
 
-func SidebarRowLabel(label string, ink s.Color, emphasized, fill bool) ui.Element {
-	t := ui.Text(label).Style(s.FontSize(NavFontSize), s.TextColor(ink), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
-	if emphasized {
-		t.Style(s.FontWeight(600))
-	}
+func SidebarRowLabel(label string, ink s.Color, fill bool) ui.Element {
+	t := ui.Text(label).Style(s.FontSize(FontSmall), s.TextColor(ink), s.SingleLine(true), s.MinWidth(0), s.Shrink(1))
 	if fill {
 		t.Style(s.Grow(1))
 	}
-	return t
+	return t.TooltipTruncated()
 }
 
 func SidebarRowIcon(icon *ui.SVG, ink s.Color) {
@@ -191,12 +202,9 @@ func SidebarRowIcon(icon *ui.SVG, ink s.Color) {
 	})
 }
 
-func SidebarRowInk(dark, emphasized bool, muted, text s.Color) s.Color {
+func SidebarRowInk(dark bool, muted, text s.Color) s.Color {
 	if !dark {
 		return text
-	}
-	if emphasized {
-		return muted.Mix(text, 0.30)
 	}
 	return muted
 }

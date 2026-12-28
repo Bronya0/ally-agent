@@ -95,6 +95,8 @@ type fakePluginSurface struct {
 	eval                   func(context.Context, string) (any, error)
 	fail                   func(*mygo.LoadError)
 	gone                   func(string)
+	console                func(mygo.ConsoleMessage)
+	consoleDetached        int
 	destroyed              bool
 	destroys, unsubscribed int
 }
@@ -112,6 +114,10 @@ func (s *fakePluginSurface) OnDidFailLoad(fn func(*mygo.LoadError)) func() {
 func (s *fakePluginSurface) OnRenderProcessGone(fn func(string)) func() {
 	s.gone = fn
 	return func() { s.unsubscribed++; s.gone = nil }
+}
+func (s *fakePluginSurface) OnConsoleMessage(fn func(mygo.ConsoleMessage)) func() {
+	s.console = fn
+	return func() { s.consoleDetached++; s.console = nil }
 }
 func (s *fakePluginSurface) IsDestroyed() bool { return s.destroyed }
 func (s *fakePluginSurface) Destroy()          { s.destroyed = true; s.destroys++ }
@@ -427,4 +433,35 @@ func TestPluginCloseCancelsProbesAndCleanupIdempotently(t *testing.T) {
 		t.Fatal("close not idempotent")
 	}
 	pumpPluginUI(t, queue, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return p.closed })
+}
+
+func TestPluginConsoleRetiresWithPage(t *testing.T) {
+	h, info, workspace, queue := queuedPluginHost(t)
+	surface := &fakePluginSurface{}
+	p := &page{info: info, workspace: workspace, surface: surface, url: "http://127.0.0.1:12345"}
+	h.pages = map[string]*page{info.ID: p}
+	t.Setenv("ALLY_PREVIEW_CONSOLE", "")
+	p.watchConsole()
+	if surface.console != nil || p.offConsole != nil {
+		t.Fatal("normal plugin subscribed to the console")
+	}
+	t.Setenv("ALLY_PREVIEW_CONSOLE", "1")
+	p.watchConsole()
+	if surface.console == nil || p.offConsole == nil {
+		t.Fatal("diagnostic plugin did not subscribe")
+	}
+	old := surface.console
+	old(mygo.ConsoleMessage{Level: mygo.ConsoleError, URL: p.url + "/entry.js", Text: "TypeError: private"})
+	if h.failure != "" || h.pages[info.ID] != p {
+		t.Fatal("console error replaced the plugin")
+	}
+	h.destroyPage(p)
+	if surface.console != nil || surface.consoleDetached != 1 || p.offConsole != nil {
+		t.Fatal("retirement kept diagnostic listener during async dispose")
+	}
+	old(mygo.ConsoleMessage{Level: mygo.ConsoleError, URL: p.url + "/entry.js", Text: "late"})
+	pumpPluginUI(t, queue, func() bool { return h.retiring[info.ID] == nil })
+	if surface.consoleDetached != 1 || surface.destroys != 1 {
+		t.Fatal("retirement did not destroy once")
+	}
 }

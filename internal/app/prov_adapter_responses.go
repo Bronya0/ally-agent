@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptrace"
 	"slices"
 	"strings"
 
@@ -59,7 +58,6 @@ func (a *App) streamOpenAIResponses(ctx context.Context, cfg ConfigState, model 
 			break
 		}
 		wait := llmRetryDelayForError(retryNum, err)
-		notePerfRetry(ctx, err, wait)
 		emitLLMRetryEvent(onEvent, retryNum, retryMax, err, wait)
 		if waitErr := a.waitLLMRetry(ctx, wait); waitErr != nil {
 			return nil, waitErr
@@ -77,11 +75,6 @@ func (a *App) streamOpenAIResponses(ctx context.Context, cfg ConfigState, model 
 // 返回值报告本次尝试是否已产出输出(文本/推理/工具调用/图片任一非空),
 // 调用方据此判定适配器内重试是否安全(无输出则重试不会造成重复)。
 func (a *App) openAIResponsesStreamAttempt(ctx context.Context, cfg ConfigState, body legacyopenai.CreateResponseRequest, onEvent func(modelStreamEvent)) (result *modelStreamResult, emitted bool, err error) {
-	diagnostic := beginPerfAttempt(ctx, cfg, string(body.Model))
-	defer func() { diagnostic.finish(err) }()
-	if diagnostic != nil {
-		ctx = context.WithValue(ctx, perfAttemptKey{}, diagnostic)
-	}
 	stream, err := newOpenAIResponsesSSEStream(ctx, cfg, body)
 	if err != nil {
 		noteRunModelUsage(ctx, nil, nil)
@@ -93,7 +86,6 @@ func (a *App) openAIResponsesStreamAttempt(ctx context.Context, cfg ConfigState,
 			a.recordLLMUsageContext(ctx, string(body.Model), cfg.Workspace, stream.observedUsage, 0)
 		}
 	}()
-	stream.diagnostic = diagnostic
 	return a.consumeOpenAIResponsesStream(cfg, body, stream, onEvent)
 }
 
@@ -152,7 +144,6 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 
 	for stream.Next() {
 		event, rawEvent, err := stream.Event()
-		stream.diagnostic.event(string(event.Type), rawEvent)
 		if err != nil {
 			if cfg.AuthType != authChatGPTOAuth && isIncompleteStreamJSON(err) && len(toolCalls) == 0 && (assistant.Len() > 0 || reasoning.Len() > 0) {
 				break
@@ -269,11 +260,10 @@ func (a *App) consumeOpenAIResponsesStream(cfg ConfigState, body legacyopenai.Cr
 					toolIndexByOutput = indexes
 				}
 			}
-			usage = modelUsageFromResponses(response.Usage)
-			// Read the original event for compatible providers' additional usage
-			// counters and field-presence semantics.
-			if rawUsage := modelUsageFromResponsesEvent(rawEvent); rawUsage != nil {
-				usage = rawUsage
+			// Prefer the raw event for cache field presence and compatible aliases.
+			usage = modelUsageFromResponsesEvent(rawEvent)
+			if usage == nil {
+				usage = modelUsageFromResponses(response.Usage)
 			}
 			// Some gateways omit deltas. The SDK aggregate excludes refusal
 			// parts, so preserve their order before emitting a terminal suffix.
@@ -564,7 +554,7 @@ func buildOpenAIResponsesRequest(cfg ConfigState, model string, messages []legac
 		Model: model,
 		Input: inputItems,
 	}
-	if normalizeTokenParam(cfg.TokenParam) != tokenParamOmit {
+	if normalizeTokenField(cfg.TokenField) != "omit" {
 		body.MaxOutputTokens = clampResponsesMaxOutputTokens(cfg.MaxTokens)
 	}
 	// Keep the existing implicit-cache wire shape and provider-default retention.
@@ -614,7 +604,6 @@ type openAIResponsesSSEStream struct {
 	tail          *idleTimeoutReader
 	callIDs       *toolcall.CallIDFoundry
 	observedUsage *modelUsage
-	diagnostic    *perfAttempt
 	authorization string // only used to redact error events; never exposed
 	requestID     string
 	decoder       *responsesSSEDecoder
@@ -700,11 +689,6 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 	if err != nil {
 		return nil, err
 	}
-	diagnostic, _ := ctx.Value(perfAttemptKey{}).(*perfAttempt)
-	if diagnostic != nil {
-		diagnostic.request(cfg, requestBody)
-		req = req.WithContext(httptrace.WithClientTrace(req.Context(), diagnostic.trace()))
-	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	if apiKey := strings.TrimSpace(cfg.APIKey); apiKey != "" {
@@ -718,7 +702,8 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 
 	clientCopy := *client
 	client = &clientCopy
-	client.Transport = &retryAfterCaptureTransport{base: client.Transport}
+	restrictProviderRedirects(client)
+	client.Transport = withModelBodyOverrides(&retryAfterCaptureTransport{base: client.Transport}, cfg.CustomBody)
 	var resp *http.Response
 	if cfg.AuthType == authChatGPTOAuth {
 		if cfg.chatGPTManager == nil {
@@ -731,12 +716,7 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 	if err != nil {
 		return nil, err
 	}
-	if diagnostic != nil {
-		diagnostic.run.mu.Lock()
-		diagnostic.row["request_id"] = resp.Header.Get("x-request-id")
-		diagnostic.row["http_status"] = resp.StatusCode
-		diagnostic.run.mu.Unlock()
-	}
+	resp.Body = modelResponseBody(resp, defaultStreamIdleTimeout)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		defer resp.Body.Close()
 		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxToolOutput))
@@ -762,7 +742,6 @@ func newOpenAIResponsesSSEStreamWithClient(ctx context.Context, cfg ConfigState,
 		}
 		return nil, failure
 	}
-	resp.Body = newIdleTimeoutReader(resp.Body, defaultStreamIdleTimeout)
 	decoder := newResponsesSSEDecoder(resp)
 	if decoder == nil {
 		resp.Body.Close()
@@ -1234,6 +1213,9 @@ func modelUsageFromResponses(usage *legacyopenai.ResponseUsage) *modelUsage {
 	}
 	result := modelUsageFromResponseTokenCounts(int64(usage.InputTokens), int64(usage.OutputTokens), int64(cached), 0, int64(write))
 	if result != nil {
+		if usage.InputTokensDetails == nil {
+			result.CacheMissTokens = 0
+		}
 		if usage.OutputTokensDetails != nil {
 			result.ReasoningTokens = usage.OutputTokensDetails.ReasoningTokens
 		}
@@ -1276,28 +1258,30 @@ func modelUsageFromResponseTokenCounts(input, output, hit, miss, write int64) *m
 	}
 }
 
-type responsesUsageTokenDetails struct {
+type openAIUsageTokenDetails struct {
 	CachedTokens     *int64 `json:"cached_tokens"`
-	CacheWriteTokens int64  `json:"cache_write_tokens"`
+	CacheWriteTokens *int64 `json:"cache_write_tokens"`
 }
 
-type responsesUsageWire struct {
+type openAIUsageWire struct {
 	TotalTokens         int64 `json:"total_tokens"`
 	OutputTokensDetails *struct {
 		ReasoningTokens int64 `json:"reasoning_tokens"`
 	} `json:"output_tokens_details"`
-	InputTokens           int64                       `json:"input_tokens"`
-	PromptTokens          int64                       `json:"prompt_tokens"`
-	OutputTokens          int64                       `json:"output_tokens"`
-	CompletionTokens      int64                       `json:"completion_tokens"`
-	InputTokensDetails    *responsesUsageTokenDetails `json:"input_tokens_details"`
-	PromptTokensDetails   *responsesUsageTokenDetails `json:"prompt_tokens_details"`
-	CachedInputTokens     *int64                      `json:"cached_input_tokens"`
-	CacheReadInputTokens  *int64                      `json:"cache_read_input_tokens"`
-	CacheWriteInputTokens int64                       `json:"cache_write_input_tokens"`
-	PromptCacheHitTokens  *int64                      `json:"prompt_cache_hit_tokens"`
-	PromptCacheMissTokens *int64                      `json:"prompt_cache_miss_tokens"`
-	CachedTokens          *int64                      `json:"cached_tokens"`
+	InputTokens             int64                    `json:"input_tokens"`
+	PromptTokens            int64                    `json:"prompt_tokens"`
+	OutputTokens            int64                    `json:"output_tokens"`
+	CompletionTokens        int64                    `json:"completion_tokens"`
+	InputTokensDetails      *openAIUsageTokenDetails `json:"input_tokens_details"`
+	PromptTokensDetails     *openAIUsageTokenDetails `json:"prompt_tokens_details"`
+	CachedInputTokens       *int64                   `json:"cached_input_tokens"`
+	CacheReadInputTokens    *int64                   `json:"cache_read_input_tokens"`
+	CacheWriteInputTokens   *int64                   `json:"cache_write_input_tokens"`
+	CacheCreatedInputTokens *int64                   `json:"cache_created_input_tokens"`
+	CacheWriteTokens        *int64                   `json:"cache_write_tokens"`
+	PromptCacheHitTokens    *int64                   `json:"prompt_cache_hit_tokens"`
+	PromptCacheMissTokens   *int64                   `json:"prompt_cache_miss_tokens"`
+	CachedTokens            *int64                   `json:"cached_tokens"`
 }
 
 // modelUsageFromResponsesEvent parses usage from a Responses JSON payload:
@@ -1310,9 +1294,9 @@ type responsesUsageWire struct {
 func modelUsageFromResponsesEvent(raw []byte) *modelUsage {
 	var payload struct {
 		Response *struct {
-			Usage *responsesUsageWire `json:"usage"`
+			Usage *openAIUsageWire `json:"usage"`
 		} `json:"response"`
-		Usage *responsesUsageWire `json:"usage"`
+		Usage *openAIUsageWire `json:"usage"`
 	}
 	if len(raw) == 0 || json.Unmarshal(raw, &payload) != nil {
 		return nil
@@ -1324,79 +1308,58 @@ func modelUsageFromResponsesEvent(raw []byte) *modelUsage {
 	if usage == nil {
 		return nil
 	}
-	input := usage.InputTokens
+	return usage.modelUsage()
+}
+
+// modelUsage covers both OpenAI-compatible wires, including aliases emitted by
+// gateways. A present zero is telemetry; missing cache fields are not.
+func (usage *openAIUsageWire) modelUsage() *modelUsage {
+	if usage == nil {
+		return nil
+	}
+	input, output := usage.InputTokens, usage.OutputTokens
 	if input <= 0 {
 		input = usage.PromptTokens
 	}
-	output := usage.OutputTokens
 	if output <= 0 {
 		output = usage.CompletionTokens
 	}
-	hit := int64(0)
-	if usage.InputTokensDetails != nil {
-		hit = responsesUsageCount(usage.InputTokensDetails.CachedTokens)
-	}
-	if hit <= 0 && usage.PromptTokensDetails != nil {
-		hit = responsesUsageCount(usage.PromptTokensDetails.CachedTokens)
-	}
-	if hit <= 0 {
-		for _, candidate := range []*int64{
-			usage.CachedInputTokens,
-			usage.CacheReadInputTokens,
-			usage.PromptCacheHitTokens,
-			usage.CachedTokens,
-		} {
-			if value := responsesUsageCount(candidate); value > 0 {
-				hit = value
-				break
-			}
+	var hit, write [2]*int64
+	for i, details := range []*openAIUsageTokenDetails{usage.InputTokensDetails, usage.PromptTokensDetails} {
+		if details != nil {
+			hit[i], write[i] = details.CachedTokens, details.CacheWriteTokens
 		}
 	}
-	// The cache-write counter is recorded as an observation on top of the derived
-	// miss (see modelUsage.CacheWriteTokens), read with the same field-name
-	// fallbacks as the hit side because compatible relays spell it differently.
-	write := int64(0)
-	if usage.InputTokensDetails != nil {
-		write = usage.InputTokensDetails.CacheWriteTokens
-	}
-	if write <= 0 && usage.PromptTokensDetails != nil {
-		write = usage.PromptTokensDetails.CacheWriteTokens
-	}
-	if write <= 0 {
-		write = usage.CacheWriteInputTokens
-	}
-	miss := responsesUsageCount(usage.PromptCacheMissTokens)
+	read := firstUsageCount(hit[0], hit[1], usage.PromptCacheHitTokens, usage.CachedTokens, usage.CachedInputTokens, usage.CacheReadInputTokens)
+	written := firstUsageCount(write[0], write[1], usage.CacheWriteInputTokens, usage.CacheCreatedInputTokens, usage.CacheWriteTokens)
+	miss := usageCount(usage.PromptCacheMissTokens)
 	if input <= 0 && miss <= 0 {
-		if usage.InputTokensDetails != nil {
-			miss = usage.InputTokensDetails.CacheWriteTokens
-		}
-		if miss <= 0 && usage.PromptTokensDetails != nil {
-			miss = usage.PromptTokensDetails.CacheWriteTokens
-		}
-		if miss <= 0 {
-			miss = usage.CacheWriteInputTokens
-		}
+		miss = usageCount(written)
 	}
-	result := modelUsageFromResponseTokenCounts(input, output, hit, miss, write)
-	if result != nil {
-		result.TotalTokens = int(usage.TotalTokens)
-		if usage.OutputTokensDetails != nil {
-			result.ReasoningTokens = int(usage.OutputTokensDetails.ReasoningTokens)
-		}
+	result := modelUsageFromResponseTokenCounts(input, output, usageCount(read), miss, usageCount(written))
+	if result == nil {
+		return nil
 	}
-	cacheReported := (usage.InputTokensDetails != nil && usage.InputTokensDetails.CachedTokens != nil) ||
-		(usage.PromptTokensDetails != nil && usage.PromptTokensDetails.CachedTokens != nil) ||
-		usage.CachedInputTokens != nil || usage.CacheReadInputTokens != nil ||
-		usage.PromptCacheHitTokens != nil || usage.PromptCacheMissTokens != nil || usage.CachedTokens != nil
-	if result != nil && !cacheReported {
-		// Missing telemetry is unknown, not a measured zero hit rate. Keep the
-		// input/output totals but omit cache counters from the round statistics.
+	result.TotalTokens = int(usage.TotalTokens)
+	if usage.OutputTokensDetails != nil {
+		result.ReasoningTokens = int(usage.OutputTokensDetails.ReasoningTokens)
+	}
+	if read == nil && written == nil && usage.PromptCacheMissTokens == nil {
 		result.CacheHitTokens, result.CacheMissTokens = 0, 0
 	}
 	return result
 }
 
-func responsesUsageCount(value *int64) int64 {
+func firstUsageCount(values ...*int64) *int64 {
+	for _, value := range values {
+		if value != nil {
+			return value
+		}
+	}
+	return nil
+}
+
+func usageCount(value *int64) int64 {
 	if value != nil {
 		return *value
 	}

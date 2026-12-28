@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"ally-dev/locales"
 	"strings"
 	"testing"
 
@@ -206,5 +207,20 @@ func TestTaskSectionsPreserveScopeAndRowOrder(t *testing.T) {
 	if len(after.services) != 2 || len(after.tasks) != 2 || len(removed.services) != 1 || removed.services[0].ID != "foreign-service" ||
 		len(removed.tasks) != 1 || removed.tasks[0].ID != "foreign-task" {
 		t.Fatal("removing a row affected another entry or an earlier snapshot")
+	}
+}
+
+func TestTasksDoNotShowEmptyStateBeforeLoadFinishes(t *testing.T) {
+	a := &desktop{ready: true, page: "tasks", prefs: defaultPrefs(), tabs: []*conversation{{ID: "task-load", Workspace: t.TempDir()}}}
+	a.tasksF.data.change(func(d *taskViewData) { d.loading = true })
+	tt := ui.NewTester(a.view, 900, 620)
+	t.Cleanup(tt.Close)
+	if !tt.HasExactText(locales.Text("正在加载…")) || tt.HasExactText(locales.Text("暂无后台服务")) {
+		t.Fatal("pending load was presented as empty results")
+	}
+	a.tasksF.data.change(func(d *taskViewData) { d.loading = false })
+	tt.Frame()
+	if tt.HasExactText(locales.Text("正在加载…")) || !tt.HasExactText(locales.Text("暂无后台服务")) {
+		t.Fatal("loaded empty list did not present its actual empty state")
 	}
 }

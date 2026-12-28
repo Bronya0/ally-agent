@@ -15,25 +15,27 @@ func (cfg ConfigState) Clone() ConfigState { return cloneConfig(cfg) }
 
 // cloneConfig owns mutable values; runtime service dependencies remain shared.
 func cloneConfig(cfg ConfigState) ConfigState {
-	cfg.ImageGeneration = cloneImageConfig(cfg.ImageGeneration)
-	cfg.VoiceModels = cloneVoiceModels(cfg.VoiceModels)
+	cfg.ImageGeneration = CloneImageConfig(cfg.ImageGeneration)
+	cfg.VoiceModels = CloneVoiceModels(cfg.VoiceModels)
 	cfg.APIKeys = slices.Clone(cfg.APIKeys)
 	cfg.ExtraRoots = slices.Clone(cfg.ExtraRoots)
 	cfg.CustomHeaders = maps.Clone(cfg.CustomHeaders)
+	cfg.CustomBody = cloneCustomBody(cfg.CustomBody)
 	cfg.Models = slices.Clone(cfg.Models)
 	for i := range cfg.Models {
 		cfg.Models[i].APIKeys = slices.Clone(cfg.Models[i].APIKeys)
 		cfg.Models[i].CustomHeaders = maps.Clone(cfg.Models[i].CustomHeaders)
-		cfg.Models[i].VisionCapable = cloneConfigPointer(cfg.Models[i].VisionCapable)
+		cfg.Models[i].CustomBody = cloneCustomBody(cfg.Models[i].CustomBody)
 	}
 	cfg.DisabledSkills = slices.Clone(cfg.DisabledSkills)
+	cfg.SkillScanDisabledRules = slices.Clone(cfg.SkillScanDisabledRules)
+	cfg.SkillScanExtraDirs = slices.Clone(cfg.SkillScanExtraDirs)
 	cfg.DisabledTools = slices.Clone(cfg.DisabledTools)
 	cfg.SubagentDisabledTools = slices.Clone(cfg.SubagentDisabledTools)
 	cfg.DisabledContext = slices.Clone(cfg.DisabledContext)
 	cfg.DisabledPlugins = slices.Clone(cfg.DisabledPlugins)
 	cfg.HiddenModes = slices.Clone(cfg.HiddenModes)
 	cfg.SkippedUpdates = slices.Clone(cfg.SkippedUpdates)
-	cfg.VisionCapable = cloneConfigPointer(cfg.VisionCapable)
 	cfg.LastUsedModel = cloneConfigPointer(cfg.LastUsedModel)
 	cfg.LastSubagentModel = cloneConfigPointer(cfg.LastSubagentModel)
 	cfg.AllowPrivateNetwork = cloneConfigPointer(cfg.AllowPrivateNetwork)
@@ -89,11 +91,11 @@ func normalizeStoredConfig(cfg ConfigState) ConfigState {
 		cfg.GitBashPath = resolveGitBashPath(cfg.GitBashPath)
 	}
 	cfg.ToolConcurrency = clampToolConcurrency(cfg.ToolConcurrency)
+	cfg.SubagentConcurrency = clampSubagentConcurrency(cfg.SubagentConcurrency)
 	cfg.ProxyMode = normalizeProxyMode(cfg.ProxyMode)
 	cfg.ProxyURL = strings.TrimSpace(cfg.ProxyURL)
 	cfg.ProxyNoProxy = strings.TrimSpace(cfg.ProxyNoProxy)
 	cfg.UserAgent = strings.TrimSpace(cfg.UserAgent)
-	cfg.GitHubToken = strings.TrimSpace(cfg.GitHubToken)
 	cfg.BackgroundOpacity = clampBackgroundOpacity(cfg.BackgroundOpacity)
 	cfg.AutoCompactMethod = normalizeAutoCompactMethod(cfg.AutoCompactMethod)
 	cfg.CompactThreshold = clampCompactThreshold(cfg.CompactThreshold)
@@ -102,6 +104,9 @@ func normalizeStoredConfig(cfg ConfigState) ConfigState {
 	cfg.CompactTimeoutSeconds = clampCompactTimeoutSeconds(cfg.CompactTimeoutSeconds)
 	applyConfigFontSizes(&cfg, nil)
 	cfg.DisabledSkills = normalizeSkillNameList(cfg.DisabledSkills)
+	scan := skillScanConfigFrom(cfg)
+	cfg.SkillScanDisabledRules = scan.DisabledRules
+	cfg.SkillScanExtraDirs = scan.ExtraDirs
 	seen := make(map[string]bool, len(cfg.Models))
 	reserved := make(map[string]bool, len(cfg.Models))
 	for _, model := range cfg.Models {
@@ -172,34 +177,24 @@ func clampFontSize(v, def, min, max float64) float64 {
 // Called only on owned model entries by stored and request normalization.
 func normalizeModelEntry(model ModelConfig) ModelConfig {
 	model.APIFormat = normalizeAPIFormat(model.APIFormat)
-	model.TokenParam = normalizeTokenParam(model.TokenParam)
-	model.ReasoningTag = normalizeReasoningTag(model.ReasoningTag)
 	model.ReasoningEffort = normalizeReasoningEffort(model.ReasoningEffort)
 	model.CustomHeaders = normalizeCustomHeaders(model.CustomHeaders)
+	model.TokenField = normalizeTokenField(model.TokenField)
 	syncModelAPIKeyFields(&model)
 	return model
 }
 
-// NormalizeImportedModel converts old file values before normal configuration handling.
+// NormalizeImportedModel applies the same normalization as saved models.
 func NormalizeImportedModel(model ModelConfig) ModelConfig {
-	model.TokenParam = importedTokenParam(model.TokenParam)
 	return normalizeModelEntry(model)
 }
 
-func importedTokenParam(value string) string {
-	switch separatorToUnderscoreReplacer.Replace(strings.ToLower(strings.TrimSpace(value))) {
-	case tokenParamOmit:
-		return tokenParamOmit
-	case "max_completion_token", "completion_tokens", "completion", tokenParamMaxCompletionTokens:
-		return tokenParamMaxCompletionTokens
-	case "max_token", "tokens", "legacy", tokenParamMaxTokens:
-		return tokenParamMaxTokens
-	default:
-		return tokenParamAuto
-	}
-}
-
 func validateStoredConfig(cfg ConfigState) error {
+	for _, model := range cfg.Models {
+		if err := ValidateModelOverrides(model); err != nil {
+			return err
+		}
+	}
 	if cfg.ProxyMode == proxyModeManual && normalizeProxyURL(cfg.ProxyURL, "http") == "" {
 		return errors.New("manual proxy URL must be a valid http://, https://, or socks5:// URL")
 	}
@@ -210,7 +205,6 @@ func validateStoredConfig(cfg ConfigState) error {
 // from explicit JSON zero, false, and empty values.
 func loadedConfig(loaded ConfigState) ConfigState {
 	loaded = cloneConfig(loaded)
-	loaded.TokenParam = importedTokenParam(loaded.TokenParam)
 	for i := range loaded.Models {
 		loaded.Models[i] = NormalizeImportedModel(loaded.Models[i])
 	}
@@ -229,12 +223,12 @@ func loadedConfig(loaded ConfigState) ConfigState {
 	return persistableConfig(cfg)
 }
 
-// Settings accept editable fields only, excluding request model fields and
-// ExtraRoots. Background filenames belong to the picker. Nil collections and
+// applyOwnedSettingsConfig consumes two private snapshots, applying editable
+// fields only. The transaction normalizes the final value before publication.
+// Excludes request model fields and ExtraRoots; background filenames belong to
+// the picker. Nil collections and
 // pointers preserve compatibility with callers that omit newer fields.
-func settingsConfig(base, req ConfigState) ConfigState {
-	cfg := cloneConfig(base)
-	req = cloneConfig(req)
+func applyOwnedSettingsConfig(cfg, req ConfigState) ConfigState {
 	if req.ImageGeneration != nil {
 		cfg.ImageGeneration = req.ImageGeneration
 	}
@@ -242,7 +236,6 @@ func settingsConfig(base, req ConfigState) ConfigState {
 		cfg.VoiceModels = req.VoiceModels
 	}
 	cfg.CustomPrompt = req.CustomPrompt
-	cfg.GitHubToken = req.GitHubToken
 	cfg.GitBashPath = req.GitBashPath
 	cfg.ProxyMode = req.ProxyMode
 	cfg.ProxyURL = req.ProxyURL
@@ -292,6 +285,9 @@ func settingsConfig(base, req ConfigState) ConfigState {
 	if req.ToolConcurrency != 0 {
 		cfg.ToolConcurrency = req.ToolConcurrency
 	}
+	if req.SubagentConcurrency != 0 {
+		cfg.SubagentConcurrency = req.SubagentConcurrency
+	}
 	cfg.LLMRetries = req.LLMRetries
 	if req.CompactThreshold != 0 {
 		cfg.CompactThreshold = req.CompactThreshold
@@ -317,15 +313,14 @@ func settingsConfig(base, req ConfigState) ConfigState {
 			cfg.LastUsedModel = identity
 		}
 	}
-	return normalizeStoredConfig(cfg)
+	return cfg
 }
 
 // Apply only edits made since the page was opened. Unchanged fields retain
 // the latest committed value, including registries modified by other pages.
-func settingsConfigChanges(current, baseline, draft ConfigState) ConfigState {
-	baseline = normalizeStoredConfig(cloneConfig(baseline))
-	edited := settingsConfig(baseline, draft)
-	result := cloneConfig(current)
+func applyOwnedSettingsChanges(result, baseline, draft ConfigState) ConfigState {
+	baseline = normalizeStoredConfig(baseline)
+	edited := normalizeStoredConfig(applyOwnedSettingsConfig(cloneConfig(baseline), draft))
 	before, after := reflect.ValueOf(baseline), reflect.ValueOf(edited)
 	dest := reflect.ValueOf(&result).Elem()
 	for i := 0; i < dest.NumField(); i++ {

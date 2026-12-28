@@ -8,7 +8,6 @@
 package app
 
 import (
-	"context"
 	"crypto/subtle"
 	"encoding/json"
 	"errors"
@@ -18,47 +17,26 @@ import (
 	"maps"
 	"net"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// networkEventSink 把 Agent 事件通过 HTTP 暴露给外部进程，供 WebSocket / SSE /
-// HTTP 轮询客户端消费。它实现 eventSink 接口，由 ServiceStartup 注入到
-// fanoutEventSink 中，核心代码零感知。
-//
-// 当前端点：
-//   - GET /events?since=<seq>   SSE 流（event: 行放事件名，data: 行放 JSON）
-//   - GET /poll?since=<seq>     一次性轮询，返回 {"events":[...],"next":seq}
-//   - GET /healthz              存活检查
-//
-// WebSocket 预留：eventSubscriber 抽象与传输无关（chan networkEvent），未来
-// 增加 WS handler 时复用同一订阅者即可；标准库不含 WS 实现，暂不引入依赖。
-//
-// 启用方式（默认关闭，不影响桌面端任何行为）：
-//   - ALLY_NETWORK_EVENTS=1      开启
-//   - ALLY_NETWORK_ADDR=127.0.0.1:39876   监听地址（默认仅回环）
-//   - ALLY_NETWORK_TOKEN=xxx     可选 Bearer token 鉴权
-//
-// 安全：监听非回环地址时未设置 token 会拒绝启动（fail closed）。
+// networkEventSink publishes Agent events to the headless API's SSE and polling
+// routes. The owning HTTP server is created and shut down by RunHeadless.
 type networkEventSink struct {
 	instance string
 	done     <-chan struct{} // host shutdown closes active SSE requests
-	addr     string
 	token    string
 
-	mu        sync.Mutex
-	subs      map[*eventSubscriber]struct{}
-	ring      *eventRing
-	server    *http.Server
-	closeOnce sync.Once
-	sses      int // 当前活跃 SSE 连接数
+	mu   sync.Mutex
+	subs map[*eventSubscriber]struct{}
+	ring *eventRing
+	sses int // 当前活跃 SSE 连接数
 }
 
 const (
-	defaultNetworkAddr    = "127.0.0.1:39876"
 	networkHistoryDefault = 200
 	subscriberQueueSize   = 64
 	SSEKeepaliveInterval  = 15 * time.Second
@@ -264,79 +242,14 @@ func newNetworkEventSink(addr, token string, history int) (*networkEventSink, er
 	}
 	loopback := host == "127.0.0.1" || host == "::1" || host == "localhost"
 	if !loopback && token == "" {
-		return nil, errors.New("ALLY_NETWORK_TOKEN is required when listening on a non-loopback address")
+		return nil, errors.New("API token is required when listening on a non-loopback address")
 	}
 	return &networkEventSink{
 		instance: newID(),
-		addr:     addr,
 		token:    token,
 		subs:     map[*eventSubscriber]struct{}{},
 		ring:     newEventRing(history),
 	}, nil
-}
-
-// start 监听 addr 并注册 HTTP handler；ctx 取消时关闭服务器。
-func (s *networkEventSink) start(ctx context.Context) error {
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	ln, err := net.Listen("tcp", s.addr)
-	if err != nil {
-		return err
-	}
-	s.addr = ln.Addr().String() // 实际绑定地址（传 :0 时是随机端口）
-	mux := http.NewServeMux()
-	mux.HandleFunc("/events", s.handleSSE)
-	mux.HandleFunc("/poll", s.handlePoll)
-	mux.HandleFunc("/healthz", s.handleHealthz)
-	s.server = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
-	go func() {
-		<-ctx.Done()
-		s.close()
-	}()
-	go func() {
-		if err := s.server.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Printf("network event sink serve error on %s: %v", s.addr, err)
-		}
-	}()
-	return nil
-}
-
-// close 关闭服务器；活跃 SSE 连接由 http.Server.Close 断开，handler 的
-// r.Context() 随之取消并自行 unsubscribe，无需显式关闭订阅 channel。
-// closeOnce 保证幂等，避免 start 与 ctx goroutine 双路径竞争。
-func (s *networkEventSink) close() {
-	s.closeOnce.Do(func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if s.server != nil {
-			_ = s.server.Close()
-		}
-	})
-}
-
-// newNetworkEventSinkFromEnv 按环境变量创建并启动 sink；未启用时返回 nil。
-// 启动失败（如端口占用）只记录日志并跳过，不破坏桌面端功能。
-func newNetworkEventSinkFromEnv(ctx context.Context) *networkEventSink {
-	if os.Getenv("ALLY_NETWORK_EVENTS") != "1" {
-		return nil
-	}
-	addr := os.Getenv("ALLY_NETWORK_ADDR")
-	if addr == "" {
-		addr = defaultNetworkAddr
-	}
-	s, err := newNetworkEventSink(addr, os.Getenv("ALLY_NETWORK_TOKEN"), networkHistoryDefault)
-	if err != nil {
-		log.Printf("network event sink disabled: %v", err)
-		return nil
-	}
-	if err := s.start(ctx); err != nil {
-		log.Printf("network event sink failed to start on %s: %v", addr, err)
-		return nil
-	}
-	// 打实际绑定地址：ALLY_NETWORK_ADDR=127.0.0.1:0 时用户需要真实端口。
-	log.Printf("network event sink listening on %s (SSE /events, poll /poll)", s.addr)
-	return s
 }
 
 func (s *networkEventSink) authOK(r *http.Request) bool {
@@ -461,11 +374,6 @@ func (s *networkEventSink) handlePoll(w http.ResponseWriter, r *http.Request) {
 	}
 	events, next, reset := s.replayRequest(r)
 	writeJSON(w, map[string]any{"events": events, "next": next, "instance": s.instance, "resyncRequired": reset})
-}
-
-func (s *networkEventSink) handleHealthz(w http.ResponseWriter, _ *http.Request) {
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(w, "ok")
 }
 
 // writeSSE 写一条 SSE 消息：event: 行放事件名，data: 行放 JSON 信封。

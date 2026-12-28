@@ -15,7 +15,7 @@ import (
 func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{ID: "purposes", Messages: []map[string]any{
-		{"role": "tool_call", "name": "read", "toolCallId": "read", "status": "success", "args": `{"purpose":"查看主流程与配置入口","files":[{"path":"main.go"},{"path":"config.go"}]}`, "result": map[string]any{"files": []any{map[string]any{"path": "main.go", "startLine": 1, "endLine": 40}, map[string]any{"path": "config.go", "startLine": 1, "endLine": 30}}}},
+		{"role": "tool_call", "name": "read", "toolCallId": "read", "status": "success", "args": `{"purpose":"查看主流程与配置入口","files":[{"path":"main.go"},{"path":"config.go"}]}`, "result": map[string]any{"durationMs": 2000, "files": []any{map[string]any{"path": "main.go", "startLine": 1, "endLine": 40}, map[string]any{"path": "config.go", "startLine": 1, "endLine": 30}}}},
 		{"role": "tool_call", "name": "command", "toolCallId": "cmd", "status": "success", "args": `{"purpose":"运行工具调用回归测试","command":"go test ./internal/app"}`, "result": map[string]any{"exitCode": 0, "durationMs": 32}},
 	}}
 	tt := ui.NewTester(func() {
@@ -27,12 +27,18 @@ func TestPurposeGroupDisclosesCallsBeforeFilesAndOutput(t *testing.T) {
 	if !tt.HasText("查看主流程与配置入口") || !tt.HasText("运行工具调用回归测试") {
 		t.Fatalf("collapsed group lost descriptions that fit: %v", tt.Texts())
 	}
+	if tt.HasExactText("<1s") || tt.HasExactText("2s") {
+		t.Fatalf("collapsed header should not show elapsed times: %v", tt.Texts())
+	}
 	if err := tt.Click("工具分组 purposes-readgroup-0"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	if !tt.HasExactText("查看主流程与配置入口") || !tt.HasExactText("运行工具调用回归测试") {
 		t.Fatalf("expanding should show both call descriptions: %v", tt.Texts())
+	}
+	if !tt.HasExactText("<1s") || !tt.HasExactText("2s") {
+		t.Fatalf("expanded calls lost elapsed times: %v", tt.Texts())
 	}
 	if tt.HasText("main.go") || tt.HasText("config.go") || tt.HasText("go test ./internal/app") {
 		t.Fatalf("call details leaked: %v", tt.Texts())

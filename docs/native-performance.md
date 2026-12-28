@@ -51,7 +51,7 @@
 - read 系列的 live UI 投影保留完整的逐文件错误、missing 信息及范围信息，磁盘错误另按原有预算截断，两者不能混用。
 - UI 投影保留明确的 `fastCompacted` 摘录；MCP 卡片只显示状态和耗时，事件及历史 UI 副本保留这些摘要，运行上下文保留完整结果。无结果的进度事件不凭空创建结果。
 - 新鲜 live UI 元数据不标记 `resultOmitted`，该标记表示历史结果已省略，不能把正常工具结果显示成历史缺失。
-- 本地 command 的 UI 消息只保留退出码、状态、耗时等摘要，展开时通过现有模型上下文入口按需加载详情，不为每条命令常驻另一份输出。
+- 本地 command 的 UI 消息只保留退出码、状态、耗时等摘要，展开时通过现有模型上下文入口按需加载详情，不为每条命令常驻另一份输出。 长耗时工具的逐秒计时仅在各可见调用行挂载，折叠分组、卸载或完成时释放；Wait 保留独立倒计时，快速工具不增加计时器。没有单独回执的取消或失败也结束前台计时，不显示虚假的结果加载动画。
 - 命令详情关闭、所在历史页离开、历史重写或会话释放时同步清理 `CommandDetails` 与展开状态，后续需要时重新按需加载。
 - 命令详情异步返回时核对 session ID、当前展开状态和同一 detail 对象，关闭后或替换后的迟到结果不能重新塞回缓存。
 - 已完成 success/error 工具收到迟到 `tool:update` 时在复制字段前返回，避免恢复已裁剪 create 正文或覆盖最终结果；入口见 [events.go](../desktop/events.go)。
@@ -101,10 +101,11 @@
 
 ## 工作区、文件预览与界面状态
 
-- 空白对话的常用开场使用当前工作区的本地会话首句，按重复次数和近期记录排序；没有候选时不占位。不在渲染线程读取会话数据，不在 API 或模型配置中保存此开关，也不生成第二份提示词历史。点击后才走正常消息发送路径。
+- Git 改动详情优先使用原生 `editor.DiffView` 的只读单文件补丁视图，状态随当前文件视图挂载；合并格式、多段补丁、截断或无法解析的内容保留原有分批文本展示。聊天中的 edit / remote_edit 也复用原生 DiffView，短补丁自适应高度，长补丁默认只将前 12 行传入 DiffView，按需每次追加最多 60 行、聊天内最多展示 120 行，到上限后展开入口才切换为完整差异查看，独立原生查看器按需挂载；DiffView 以已披露行的实际像素对齐高度固定绘制并负责横向滚动，纵向统一由聊天区负责；避免 FitContent 在聊天列表平滑跟随时读取过期可视范围造成首帧缺行；聊天预览隐藏首段 hunk 头、段间显示实际省略行数并关闭叠加的行内变色，保留行级红绿差异及语法高亮；历史省略上下文按实际行号转换为多个 hunk，有界采样和截断回执仍使用同一原生 DiffView，标示预览性质并隐藏无法可靠定位的源行号；无法识别的历史回执仅提示预览不可用，不再退回原始补丁文本。状态随工具卡片挂载，不保存全局 diff 状态，也不读取当前文件来重建历史差异。
 - 普通文件树按工作区保留展开、已加载子目录和滚动状态，同目录的 Tab 共用普通树；临时搜索不覆盖普通树，切换或关闭 Tab 时清理，不能转到同目录的另一个 Tab。入口见 [explorer_state.go](../desktop/explorer_state.go)。
 - 文件树用 `ui.Outline` 只建可见行，`children` 只查已加载的路径，展开目录的读取由 `Open` 集合的变化触发：Outline 每帧问所有可见行（含未展开的目录），在 `children` 里读盘会预读整屏目录；入口见 [page_explorer.go](../desktop/page_explorer.go) 的 `loadOpenedFileDirs`。
 - 路径归一化和“路径到条目”的索引在目录列表到达时建一次，行渲染只查表；目录列表写入 `files` / `fileChildren` 时必须调用 `reindexFileTree`。
+- 文件类型图标仅在 Outline 挂载可见行时依据扩展名选择共享 SVG；不在文件索引逐项存图标、不解析文件内容、不单独创建位图缓存。
 - 关闭工作区最后一个 tab 时释放目录树并清理当前别名引用，防止关闭后又把旧树写回缓存；迟到加载结果继续使用既有 epoch 检查。
 - 文件列表、缓冲区、分屏、查找和预览以顶层 Tab 的稳定槽位为归属；同目录可打开同一个文件的独立副本，磁盘写入仍走已有版本校验。在原 Tab 更换会话不换槽位，另开 Tab 分配新槽位。异步文件读取绑定槽位和发起分屏，关闭后取消且拒绝迟到结果。回归见 [editor_tab_isolation_test.go](../desktop/editor_tab_isolation_test.go)。
 - 每个打开的顶层 Tab 最多保留一个文件预览 WebView，图片或音频切换复用实例，视频走原生播放器。离开 Tab 暂停该 Tab 的媒体播放，已有非 Office 页面可保留。入口见 [workspace_preview.go](../desktop/workspace_preview.go)。
@@ -119,8 +120,16 @@
 - 历史会话与底部选择面板使用原生浮层覆盖正文，再次点击入口关闭，不把面板放进正常布局挤压聊天区域；入口见 [composer.go](../desktop/composer.go)。
 - 聊天滚动容器占满正文，只有内容在内部限宽居中，避免大窗口滚动条跑到页面中间；入口见 [page_chat.go](../desktop/page_chat.go)。
 - 滚轮和触控板由 MyGo 原生列表处理。列表用 `.FollowEnd().FollowAnimation(ui.Smooth)` 平滑跟随流式增长；上翻历史时停止跟随，系统减少动态效果时直接跟随。发送、追加消息和「回到最新」统一恢复原生列表的末尾跟随，由布局阶段根据最新数据确定末行。同一帧追加的子代理转交通知和回复也会一起纳入。
-- 消息内的展开（工具卡 Show more、diff、提问）用 `HoldPlace()` 保持视口。子代理卡片在消息列表之外，和 Plan 共用开合动画；列表和详情分别设高度上限并独立滚动。入口见 [page_chat.go](../desktop/page_chat.go)、[chat_rows.go](../desktop/chat_rows.go) 与 [subagent_panel.go](../desktop/subagent_panel.go)。
+- 消息内的展开（工具卡 Show more、diff、提问）用 `HoldPlace()` 保持视口。Plan 与子代理共用消息列表之外的单一标签卡与展开状态；各页独立滚动，非活动页不挂载。入口见 [page_chat.go](../desktop/page_chat.go)、[chat_rows.go](../desktop/chat_rows.go) 与 [subagent_panel.go](../desktop/subagent_panel.go)。
 - 最近工作区由访问记录维护并按最近访问展示，当前最多记录 100 个；不能用字母排序或扫描结果冒充最近访问；入口见 [workspace_history.go](../desktop/workspace_history.go)。
+
+### WebView 控制台诊断（MyGo beta.15+）
+
+默认关闭。仅排查预览脚本问题时，显式设置 `ALLY_PREVIEW_CONSOLE=1` 后从终端启动 Ally（开发检出目录可执行 `ALLY_PREVIEW_CONSOLE=1 go run .`；Windows PowerShell 可执行 `$env:ALLY_PREVIEW_CONSOLE = '1'; go run .`，结束后使用 `Remove-Item Env:ALLY_PREVIEW_CONSOLE`）。正常启动不安装 console listener、不新增导航或记录；取消该环境变量并重启即可关闭。
+
+- 诊断输出只写本地终端 stderr（不走持久错误日志、会话历史或模型/API 事件），如 `preview console [mermaid #1] error TypeError line=42 column=9`。记录警告/错误级别、已知异常类型或粗粒度原因、行列号、当前加载的临时编号；**不记录任意消息文本、路径/URL、脚本堆栈和页面数据**。每次加载最多 16 条加省略提示；进程队列最多 64 条，满时丢弃，不阻塞 UI。
+- 工具 HTML、Mermaid、Office 的独立临时协议 URL、直接文件 URL 和插件的独立本地源可采集；无法确认来源（包括普通 `LoadHTML` 使用的 `about:blank` 页面、无 URL 的 Eval、跨源脚本及无匹配的迟到事件）跳过，避免复用槽位时串日志。该 API 不包含内核自身的 CSP/网络加载日志、iframe/worker 消息。预览的真实加载失败继续走现有状态机，console.error 不等于加载失败。
+- 每个 WebView 使用自己的 Page listener；退役、复用和销毁前解除订阅，插件调试模式在初始页面加载前安装监听。未捕获异常仅用于开发期诊断，不改变脚本权限或安全策略。入口见 [previewdiag](../internal/previewdiag/console.go)。
 
 ## 常驻引用、列表与其他页面
 
@@ -132,11 +141,14 @@
 - 图片生成结果丢弃时释放旧预览图引用，语音模型重新加载时清理旧展示行；入口见 [page_image_playground.go](../desktop/page_image_playground.go) 与 [voice_models_io.go](../desktop/voice_models_io.go)。
 - 语音队列有界且消费/丢弃时清空旧槽位，仅多项时排序，避免已消费录音仍通过底层数组常驻；入口见 [voice_takes.go](../desktop/voice_takes.go)。
 - 会话列表只展示前 80 项时复制所需前缀再缓存，不用短切片继续引用全部排序结果；权威会话索引仍保留全部记录；入口见 [rail.go](../desktop/rail.go)。
+- 会话索引相同直接跳过发布；仅更新时间或计数且侧栏显示顺序未变时只更新数据，不重建行。运行状态绑定对应会话的 busy 信号；保留悬停动作与滚动。索引落盘使用紧凑 JSON，仍按原机制原子替换。
+- 工作区输入历史按剩余数量读取最近用户文本投影，兼容旧数据并复用有界解压；会话展示保存共享一次历史文本解析。
 - 模型列表按展示与搜索字段缓存筛选索引及供应商顺序，只绘制当前供应商，不每帧复制完整配置或给未显示供应商分组；入口见 [page_models.go](../desktop/page_models.go)。
 - 技能列表按同一份扫描结果缓存排序索引、来源分组、数量和标签，启停等当前状态仍读权威数据，不每帧排序并复制完整定义；入口见 [page_skills.go](../desktop/page_skills.go)。
 - 统计环形图按数据变化缓存标签、占比与扇区数据，Path 缓存键包含圆心、半径和扇区，悬停或布局变化时更新几何；入口见 [page_stats.go](../desktop/page_stats.go)。
 - 上下文构成的工具明细复用模型历史的增量统计与保存历史缓存，按实际工具名汇总次数、调用和结果 token；MCP 的 ToolExec 按目标工具归组。快照只含名称与数字，压缩或改写历史后重建，不从已裁剪的 UI 卡片估算；入口见 [biz_context_tools.go](../internal/app/biz_context_tools.go)。
 - 工具 Schema 分项复用固定工具与会话前缀缓存；展开明细用原生虚拟列表只建可见行，渲染期不扫描历史、不解码参数或结果，调用 token 仍归入 AI 回复，不重复加入总量；入口见 [context_breakdown.go](../desktop/context_breakdown.go)。
+- 实际请求统计存在且与所选模式一致时，footer 直接读取该前缀，避免先加载 AGENTS.md 与工具目录再丢弃；同一次 run 的工具统计只在工具集重建时重新估计。
 - Go 内存软限额为 320 MiB，作用于 Go 管理内存且不是硬上限，不包含 WebView、原生纹理等内存；入口见 [memory_tidy.go](../desktop/memory_tidy.go)。
 - 隐藏、最小化、关闭/新建 tab、新建会话时直接释放闲置 Go 堆：无延时、无排队回调，同一个 1 分钟内最多释放一次，先释放该动作丢弃的预览与位图再还内存。
 - `FreeOSMemory` 只用于低频用户动作的受控整理，不放进渲染或每条消息更新路径，不靠清空活跃内容或销毁保留预览降低工作集。

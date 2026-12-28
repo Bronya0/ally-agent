@@ -25,7 +25,7 @@ func MessageBubble(o MessageBubbleOptions, body func(), actions func(hidden func
 	}
 	message := ui.Column().Key(o.Key).Label(o.Label).Style(s.AlignSelf(s.End), s.Align(s.End), s.MaxWidth(s.Percent(o.MaxWidthPercent)), s.MinWidth(0), s.Gap(GapTight))
 	return message.Children(func() {
-		bubble := ui.Column().Key("bubble").Label(o.BodyLabel).Selectable().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Padding(10, 16), s.Radius(16),
+		bubble := ui.Column().Key("bubble").Label(o.BodyLabel).Selectable().Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Padding(PadCard, PadList), s.Radius(RadiusLarge),
 			s.Background(func() s.Color {
 				t := c.Theme()
 				if !t.Dark {
@@ -89,17 +89,4 @@ func HoverFooter(o HoverFooterOptions, build func()) ui.Element {
 		}
 		return 0
 	}).Children(build)
-}
-
-// SuggestionChip exposes the full label through its tooltip and activation
-// while letting native single-line layout shorten it to the available width.
-func SuggestionChip(key any, label, tip string, action func()) ui.Element {
-	b, text := ButtonWithOptions(key, label, ButtonSecondary, true, nil, ActionOptions{Round: true})
-	text.Style(s.FontSize(FontSmall), s.MinWidth(0))
-	b.Label(tip).Style(s.MinWidth(0), s.MaxWidth(s.Percent(100)), s.Padding(0, 12))
-	return Tooltip(b, tip).OnClick(func() {
-		if b.Valid() && action != nil {
-			action()
-		}
-	})
 }

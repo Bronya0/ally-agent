@@ -517,8 +517,8 @@ func TestLegacySelectionFollowsEditAndDelete(t *testing.T) {
 	}
 }
 
-// Legacy tokens remain intact even though self-updates no longer call the API.
-func TestGitHubTokenSurvivesReloadAndMerge(t *testing.T) {
+// A legacy unused token is ignored and no longer written back.
+func TestRetiredGitHubTokenIsIgnored(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -535,11 +535,18 @@ func TestGitHubTokenSurvivesReloadAndMerge(t *testing.T) {
 	if err := app.ensureInitialized(); err != nil {
 		t.Fatal(err)
 	}
-	if app.config.GitHubToken != "ghp_secret" {
-		t.Fatalf("the persisted token must survive the load, got %q", app.config.GitHubToken)
+	if app.config.Workspace != "/tmp/x" {
+		t.Fatalf("legacy config did not load: %q", app.config.Workspace)
 	}
-	if got := app.effectiveConfigSafe().GitHubToken; got != "ghp_secret" {
-		t.Fatalf("the effective config must preserve the legacy token, got %q", got)
+	if err := app.updateConfigAndPersist(func(cfg *ConfigState) { cfg.CustomPrompt = "saved" }); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "githubToken") || strings.Contains(string(raw), "ghp_secret") {
+		t.Fatal("retired token was written back")
 	}
 }
 
@@ -598,42 +605,18 @@ func TestSaveConfigConvergesDanglingLastUsedModel(t *testing.T) {
 	}
 }
 
-func TestOldTokenParamsConvertAtFileBoundaries(t *testing.T) {
-	for _, tc := range []struct{ old, want string }{
-		{"completion", "max_completion_tokens"}, {"max-completion-token", "max_completion_tokens"},
-		{"tokens", "max_tokens"}, {"legacy", "max_tokens"},
-		{"max_tokens", "max_tokens"}, {"max_completion_tokens", "max_completion_tokens"}, {"auto", "auto"},
-	} {
-		imported := NormalizeImportedModel(ModelConfig{TokenParam: tc.old, MaxTokens: 1234})
-		if imported.TokenParam != tc.want || imported.MaxTokens != 1234 {
-			t.Fatalf("import %q: %+v", tc.old, imported)
-		}
-	}
-	if normalizeTokenParam("completion") != tokenParamAuto || normalizeTokenParam("legacy") != tokenParamAuto {
-		t.Fatal("runtime still interprets retired token aliases")
-	}
-	a := newIsolatedTestApp(t)
-	configPath := filepath.Join(a.AppDataDir(), "config.json")
-	if err := os.MkdirAll(a.AppDataDir(), 0700); err != nil {
+func TestRetiredTokenParamIgnoredAtFileBoundaries(t *testing.T) {
+	var old ConfigState
+	if err := json.Unmarshal([]byte(`{"tokenParam":"omit","models":[{"providerName":"custom","model":"sample","tokenParam":"legacy","maxTokens":1234}]}`), &old); err != nil {
 		t.Fatal(err)
 	}
-	original := ConfigState{Models: []ModelConfig{{ProviderName: "custom", Model: "sample", TokenParam: "legacy", MaxTokens: 1234}}}
-	data, err := json.Marshal(original)
-	if err != nil {
-		t.Fatal(err)
+	cfg := loadedConfig(old)
+	if len(cfg.Models) != 1 || cfg.Models[0].MaxTokens != 1234 {
+		t.Fatalf("legacy configuration lost output cap: %+v", cfg.Models)
 	}
-	if err := os.WriteFile(configPath, data, 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.ensureInitialized(); err != nil {
-		t.Fatal(err)
-	}
-	saved, err := readConfigFile(configPath)
-	if err != nil || len(saved.Models) != 1 || saved.Models[0].TokenParam != "max_tokens" || saved.Models[0].MaxTokens != 1234 {
-		t.Fatalf("canonical token param not persisted: %+v %v", saved.Models, err)
-	}
-	if original.Models[0].TokenParam != "legacy" {
-		t.Fatal("load mutated caller config")
+	data, err := json.Marshal(cfg)
+	if err != nil || strings.Contains(string(data), "tokenParam") {
+		t.Fatalf("retired setting persisted: %s %v", data, err)
 	}
 }
 
@@ -667,9 +650,9 @@ func TestModelSourceURLCase(t *testing.T) {
 
 func TestLegacySourceCollisionKeepsStablePresetIDsAcrossLoads(t *testing.T) {
 	raw := ConfigState{Models: []ModelConfig{
-		{ProviderName: "relay", Model: "same", BaseURL: "https://one.invalid/v1", TokenParam: "auto"},
-		{ProviderName: "relay", Model: "same", BaseURL: "https://two.invalid/v1", TokenParam: "auto"},
-		{ProviderName: "relay", Model: "same", BaseURL: "https://three.invalid/v1", ModelID: "existing-id", TokenParam: "auto"},
+		{ProviderName: "relay", Model: "same", BaseURL: "https://one.invalid/v1"},
+		{ProviderName: "relay", Model: "same", BaseURL: "https://two.invalid/v1"},
+		{ProviderName: "relay", Model: "same", BaseURL: "https://three.invalid/v1", ModelID: "existing-id"},
 	}}
 	one, two := loadedConfig(raw), loadedConfig(raw)
 	if one.Models[0].ModelID != presetID(raw.Models[0]) || one.Models[2].ModelID != "existing-id" ||

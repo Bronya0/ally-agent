@@ -33,9 +33,10 @@ func CompactNotice(tone NoticeTone, message string, ink ...s.Color) {
 		color = SecondaryInk(ink)
 	}
 	ui.Row().Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(5, 10), s.Radius(RadiusSmall), s.Background(color.Alpha(0.06))).Children(func() {
-		Tooltip(ui.Text(strings.Join(strings.Fields(full), " ")).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(FontSmall), s.TextColor(func() s.Color {
+		shown := strings.Join(strings.Fields(full), " ")
+		OverflowTooltip(ui.Text(shown).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.FontSize(FontSmall), s.TextColor(func() s.Color {
 			t := c.Theme()
 			return t.Resolve(color).Mix(SecondaryInkOf(t, ink...), 0.5)
-		})), full)
+		})), shown, full)
 	})
 }

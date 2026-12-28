@@ -104,16 +104,10 @@ func (a *desktop) readingColors() markdownColors {
 		colors.heading = s.Hex("#e5e5e5")
 		seed := readingSeed(readingDarkSeeds, index)
 		accent := s.Hex(seed)
-		colors.strong = s.Hex("#d4d4d4").Mix(accent, 0.35)
+		colors.strong = colors.heading
 		colors.code = accent.Mix(s.Hex("#ffffff"), 0.28)
 		colors.link = accent.Mix(s.Hex("#ffffff"), 0.18)
-		if index == paletteNative {
-			colors.heading = s.Hex("#b8c9db")
-			colors.strong = s.Hex("#e0e3e8")
-		}
 		if index == paletteAmber {
-			colors.heading = s.Hex("#d7dedc")
-			colors.strong = s.Hex("#c4b894")
 			colors.code = s.Hex("#d4a574")
 			colors.link = s.Hex("#f0b66c")
 		}
@@ -129,10 +123,8 @@ func (a *desktop) readingColors() markdownColors {
 	if index == paletteCodex {
 		if a.currentPalette().dark {
 			colors.text = s.Hex("#cccccc")
-			colors.heading = s.Hex("#efaa87")
 			colors.code, colors.link = s.Hex("#a8d99f"), s.Hex("#8fb8f4")
 		} else {
-			colors.heading = s.Hex("#99512f")
 			colors.code, colors.link = s.Hex("#39713c"), s.Hex("#315fa5")
 		}
 		colors.syntax = readingSyntax(colors)
@@ -205,18 +197,7 @@ func (a *desktop) configureReadingMarkdown(options *markdown.Options) {
 	th.CodeColors = syntax
 	th.QuoteText, th.QuoteBar, th.Rule = colors.muted, colors.border, colors.border
 	for n, size := range readingHeadingScales {
-		color := colors.heading
-		if a.prefs.Palette == paletteCodex && a.currentPalette().dark {
-			if n == 0 {
-				color = s.Hex("#e5e5e5")
-			} else if n >= 2 {
-				color = s.Hex("#eddaa8")
-			}
-		}
-		if n == 1 && !a.currentPalette().dark {
-			color = colors.text
-		}
-		th.Headings[n] = markdown.HeadingStyle{Size: size, Weight: 600, Color: color, Top: 1, Bottom: 0.5}
+		th.Headings[n] = markdown.HeadingStyle{Size: size, Weight: 600, Color: colors.heading, Top: 1, Bottom: 0.5}
 	}
 
 }

@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package desktop
 
-import "testing"
+import (
+	"testing"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
 
 func TestComposerHidesRunIndicatorWhileWaitingForChildren(t *testing.T) {
 	tab := &conversation{ID: "session", RunID: "current", Busy: true}
@@ -84,6 +89,7 @@ func TestSubagentDeliveryNoticeIsRemovedOnCancellation(t *testing.T) {
 		a.applyEvent(event, p)
 	}
 	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{{"role": "Build", "status": "completed"}, {"role": "Review", "status": "completed"}}})
+	apply("run:retry", map[string]any{"attempt": 1, "maxAttempts": 2})
 	apply("run:stream", map[string]any{"content": "partial reply"})
 	apply("run:error", map[string]any{"status": "cancelled"})
 	if len(tab.Messages) != 1 || str(tab.Messages[0], "content") != "partial reply" {
@@ -110,7 +116,7 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 		apply("run:delegate_received", map[string]any{"delegateUpdateCount": 1})
 		apply("run:waiting_children", map[string]any{
 			"completedAt": "2026-12-20T12:55:39+08:00", "durationMs": 1500,
-			"inputTokens": tokens, "outputTokens": 20,
+			"inputTokens": tokens, "outputTokens": 20, "steps": tokens/100 + 1,
 		})
 	}
 	reply("First update", 100)
@@ -121,7 +127,7 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{{"role": "Build", "status": "completed"}}})
 	apply("run:stream", map[string]any{"content": "Final answer"})
 	apply("run:delegate_received", map[string]any{"delegateUpdateCount": 1})
-	apply("run:done", map[string]any{"inputTokens": 300})
+	apply("run:done", map[string]any{"inputTokens": 300, "steps": 4})
 
 	check := func(conv *conversation) {
 		t.Helper()
@@ -129,7 +135,7 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 		st := conv.uiState()
 		for i, index := range []int{1, 3, 5} {
 			placed, ok := st.RoundAt[index]
-			if stat := st.Round[index]; stat == nil || stat.InputTokens != (i+1)*100 || !ok || placed != index {
+			if stat := st.Round[index]; stat == nil || stat.InputTokens != (i+1)*100 || stat.Steps == nil || *stat.Steps != i+2 || !ok || placed != index {
 				t.Fatalf("reply %d lost its stats: stat=%+v, placement=%v", index, stat, st.RoundAt)
 			}
 		}
@@ -143,4 +149,90 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 	reopened := a.conversationFromSnapshot(saved)
 	restoreRoundStats(reopened)
 	check(reopened)
+}
+
+func TestSubagentDeliveryNoticeSurvivesAdapterRetry(t *testing.T) {
+	tab := &conversation{ID: "session", RunID: "current", Busy: true}
+	a := &desktop{tabs: []*conversation{tab}}
+	apply := func(event string, fields map[string]any) {
+		fields["sessionId"], fields["runId"] = tab.ID, tab.RunID
+		a.applyEvent(event, fields)
+	}
+
+	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{
+		{"id": "a1", "role": "review", "status": "completed"},
+	}})
+	apply("run:retry", map[string]any{"attempt": 1, "maxAttempts": 2, "httpStatus": 429, "keyIndex": 1})
+	if len(tab.Messages) != 1 || !pendingDelegateNotice(tab.Messages[0]) {
+		t.Fatalf("adapter retry discarded an in-flight notice: %#v", tab.Messages)
+	}
+	if saved := snapshot(tab); len(saved.Messages) != 0 {
+		t.Fatalf("retry saved an unconfirmed notice: %#v", saved.Messages)
+	}
+
+	// The adapter succeeds without another run:attempt.
+	apply("run:stream", map[string]any{"content": "review received"})
+	apply("run:delegate_received", map[string]any{"delegateUpdateCount": 1})
+	if saved := snapshot(tab); len(saved.Messages) != 2 ||
+		str(saved.Messages[0], "tone") != "subagent" || pendingDelegateNotice(saved.Messages[0]) ||
+		str(saved.Messages[1], "content") != "review received" {
+		t.Fatalf("confirmed notice wasn't saved with the response: %#v", saved.Messages)
+	}
+}
+
+func TestSubagentDeliveryNoticeStatusSurvivesReload(t *testing.T) {
+	a, _ := desktopExtraRootsTestApp(t)
+	tab := &conversation{ID: "notice-status", Workspace: t.TempDir(), RunID: "current", Busy: true,
+		Messages: []map[string]any{{"role": "notice", "tone": "subagent", "content": "legacy · Done"}}}
+	a.tabs = []*conversation{tab}
+	apply := func(event string, fields map[string]any) {
+		fields["sessionId"], fields["runId"] = tab.ID, tab.RunID
+		a.applyEvent(event, fields)
+	}
+	apply("run:attempt", map[string]any{"delegateUpdates": []map[string]any{
+		{"role": "review", "status": "completed", "stopReason": "step_limit"},
+		{"role": "build", "status": "waiting"},
+	}})
+	apply("run:delegate_received", map[string]any{"delegateUpdateCount": 2})
+	if err := a.core.SaveSession(snapshot(tab)); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := a.core.LoadSession(tab.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restored := a.conversationFromSnapshot(saved)
+	if len(restored.Messages) != 3 {
+		t.Fatalf("notice history lost: %#v", restored.Messages)
+	}
+	if status, label := delegateNoticeState(restored.Messages[0]); status != "" || label != "" {
+		t.Fatal("legacy text-only notice acquired a guessed status")
+	}
+	if status, label := delegateNoticeState(restored.Messages[1]); status != "partial" || label != "Limit" || agentDotTone(status) != pillWarn {
+		t.Fatalf("lost restored limit: %q %q", status, label)
+	}
+	if status, label := delegateNoticeState(restored.Messages[2]); status != "waiting" || label != "Wait" || agentDotTone(status) != pillWarn {
+		t.Fatalf("lost restored waiting state: %q %q", status, label)
+	}
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		ui.Column().Style(s.Width(s.Fill), s.Padding(16, 0, 0, 16)).Children(func() {
+			for i, m := range restored.Messages {
+				a.messageBody(restored, i, m, "notice")
+			}
+		})
+	}, 640, 140)
+	defer tt.Close()
+	tt.Frame()
+	for _, entry := range []struct{ name, label string }{{"Subagent · review · Limit", "Limit"}, {"Subagent · build · Wait", "Wait"}} {
+		if node, ok := tt.AccessNamed(entry.name); !ok || node.Description != entry.label {
+			t.Fatalf("restored notice missing accessible state %q: %+v", entry.label, node)
+		}
+		if _, ok := tt.AccessNamed(entry.label); ok {
+			t.Fatalf("notice contains a redundant standalone indicator %q", entry.label)
+		}
+	}
+	if node, ok := tt.AccessNamed("Subagent · legacy · Done"); !ok || node.Description != "" {
+		t.Fatal("legacy notice unexpectedly gained a guessed state")
+	}
 }

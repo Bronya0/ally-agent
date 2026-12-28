@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	toolshared "ally-dev/internal/tools/shared"
+
 	openai "github.com/sashabaranov/go-openai"
 )
 
@@ -166,78 +168,46 @@ func (r *runEventRecorder) Emit(name string, _ any) {
 	}
 }
 
-// TestRunChatSuccessfulSuggestEndsRun 验证成功的唯一 suggest 调用直接结束
-// run：chips 渲染在上一条 assistant 消息下方，之后不得再有任何模型输出。
-// 结束判断与执行器接受相同的工具名大小写，不能在成功后再次请求模型。
-func TestRunChatSuccessfulSuggestEndsRun(t *testing.T) {
-	t.Parallel()
-	for _, name := range []string{"suggest", "Suggest"} {
-		t.Run(name, func(t *testing.T) { checkSuccessfulSuggestEndsRun(t, name) })
-	}
+// Use a private transport entry for each fixture, never the default client.
+func offlineEndpoint(t *testing.T, cfg *ConfigState, serve http.HandlerFunc) string {
+	t.Helper()
+	cfg.ProxyMode, cfg.ProxyNoProxy = proxyModeOff, t.Name()
+	tr := proxyHTTPTransport(*cfg, true)
+	t.Cleanup(func() {
+		proxyTransportCache.Lock()
+		defer proxyTransportCache.Unlock()
+		for key, entry := range proxyTransportCache.entries {
+			if entry.transport == tr {
+				delete(proxyTransportCache.entries, key)
+			}
+		}
+	})
+	tr.RegisterProtocol("http", roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		defer r.Body.Close()
+		w := httptest.NewRecorder()
+		serve(w, r)
+		resp := w.Result()
+		resp.Request = r
+		return resp, nil
+	}))
+	return "http://fixture.invalid"
 }
 
-func checkSuccessfulSuggestEndsRun(t *testing.T, toolName string) {
-	t.Helper()
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.WriteHeader(http.StatusOK)
-		if requests.Add(1) > 1 {
-			fmt.Fprint(w, sseChatChunk("unexpected follow-up"), sseChatFinishChunk("stop"), sseDone)
-			return
-		}
-		fmt.Fprint(w, sseChatChunk("Here is the answer."))
-		fmt.Fprint(w, sseChatToolCallChunk("call_suggest_1", toolName, `{"items":["Run the tests"]}`))
-		fmt.Fprint(w, sseChatFinishChunk("tool_calls"))
-		fmt.Fprint(w, sseDone)
-	}))
-	defer server.Close()
-
-	app := newModelTestApp(t)
-	app.initialized = true // 跳过 ensureInitialized 的磁盘初始化
-	app.stats = nil        // 跳过 token 统计落盘
-	recorder := &runEventRecorder{done: make(chan struct{}, 1)}
-	app.events = recorder
-
-	if _, err := app.StartChat(ChatRequest{
-		SessionID: "suggest-e2e",
-		Message:   "hi",
-		Config: ConfigState{
-			APIFormat: apiFormatOpenAIChat,
-			BaseURL:   server.URL,
-			APIKeys:   []string{"test-key"},
-			Model:     "test-model",
-			MaxTokens: 64,
-			Workspace: t.TempDir(),
-		},
-	}); err != nil {
-		t.Fatalf("StartChat() error = %v", err)
-	}
-
-	select {
-	case <-recorder.done:
-	case <-time.After(15 * time.Second):
-		t.Fatal("run did not finish in time")
-	}
-	if recorder.end != "run:done" {
-		t.Fatalf("run ended with %q, want run:done", recorder.end)
-	}
-	if got := requests.Load(); got != 1 {
-		t.Fatalf("model requests = %d, want 1 (a successful sole suggest must end the run)", got)
-	}
-	recorder.mu.Lock()
-	defer recorder.mu.Unlock()
-	sawSuggestResult := false
-	for _, name := range recorder.names {
-		if name == "run:stream" && sawSuggestResult {
-			t.Fatal("run:stream emitted after the suggest tool result; the run must stop there")
-		}
-		if name == "tool:result" {
-			sawSuggestResult = true
-		}
-	}
-	if !sawSuggestResult {
-		t.Fatal("no tool:result event for the suggest call")
+func TestSuggestStopsAfterResult(t *testing.T) {
+	for _, name := range []string{"suggest", "Suggest"} {
+		t.Run(name, func(t *testing.T) {
+			cfg := ConfigState{APIFormat: apiFormatOpenAIChat, Model: "test-model", MaxTokens: 64}
+			requests, events := offlineToolTurn(t, cfg, "hi", func(w http.ResponseWriter, n int) {
+				if n > 1 {
+					fmt.Fprint(w, sseChatChunk("unexpected follow-up"), sseChatFinishChunk("stop"), sseDone)
+					return
+				}
+				fmt.Fprint(w, sseChatChunk("Here is the answer."), sseChatToolCallChunk("call_suggest_1", name, `{"items":["Run the tests"]}`), sseChatFinishChunk("tool_calls"), sseDone)
+			})
+			if len(requests) != 1 || slices.Contains(events[slices.Index(events, "tool:result")+1:], "run:stream") {
+				t.Fatalf("output continued after suggest: %d requests, events %v", len(requests), events)
+			}
+		})
 	}
 }
 
@@ -334,7 +304,7 @@ func TestReadReturnsCurrentContentAcrossRuns(t *testing.T) {
 	recorder := &sessionReadResultRecorder{end: make(chan struct{}, 1)}
 	app.events = recorder
 	workspace := t.TempDir()
-	writeToolTestFile(t, workspace, "sample.txt", "one\ntwo\n")
+	writeTestFile(t, workspace, "sample.txt", "one\ntwo\n")
 	cfg := ConfigState{
 		APIFormat: apiFormatOpenAIChat,
 		BaseURL:   server.URL,
@@ -345,7 +315,7 @@ func TestReadReturnsCurrentContentAcrossRuns(t *testing.T) {
 	}
 	for run := 0; run < 3; run++ {
 		if run == 2 {
-			writeToolTestFile(t, workspace, "sample.txt", "one\nTHREE\n")
+			writeTestFile(t, workspace, "sample.txt", "one\nTHREE\n")
 		}
 		if _, err := app.StartChat(ChatRequest{SessionID: "read-session", Message: "hi", Config: cfg}); err != nil {
 			t.Fatal(err)
@@ -559,17 +529,15 @@ func TestCancelRunKeepsSessionRegisteredUntilRunExits(t *testing.T) {
 	}
 }
 
-func TestMergeConfigNormalizesModelReasoningTags(t *testing.T) {
-	got := mergeConfig(ConfigState{}, ConfigState{
-		Models: []ModelConfig{{Model: "test-model"}},
-	})
-	// 顶层模型字段是派生值：没有可展开的模型时应保持空，mergeConfig 不再凭空补
-	// 默认值（调用方据此报 "model is required"）。
-	if got.ReasoningTag != "" {
-		t.Fatalf("expected empty top-level reasoning tag, got %q", got.ReasoningTag)
+func TestOldModelReasoningTagIsIgnored(t *testing.T) {
+	var old ConfigState
+	if err := json.Unmarshal([]byte(`{"reasoningTag":"reasoning_content","models":[{"model":"legacy","reasoningTag":"think","maxTokens":1234}]}`), &old); err != nil {
+		t.Fatal(err)
 	}
-	if len(got.Models) != 1 || got.Models[0].ReasoningTag != defaultReasoningTag {
-		t.Fatalf("expected saved model reasoning tag to default to %q, got %#v", defaultReasoningTag, got.Models)
+	got := mergeConfig(ConfigState{}, old)
+	data, err := json.Marshal(got)
+	if err != nil || len(got.Models) != 1 || got.Models[0].Model != "legacy" || got.Models[0].MaxTokens != 1234 || strings.Contains(string(data), "reasoningTag") {
+		t.Fatal("retired model field affected old configuration")
 	}
 }
 
@@ -665,8 +633,11 @@ func TestSaveConfigClearsCustomPrompt(t *testing.T) {
 func TestAgentDelegateSemaphoreRespectsCancelledContext(t *testing.T) {
 	redirectAppStateDir(t)
 	app := newModelTestApp(t)
-	for i := 0; i < cap(app.subSem); i++ {
-		app.subSem <- struct{}{}
+	for range DefaultSubagentConcurrency {
+		if err := app.acquireSubagentSlot(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer app.releaseSubagentSlot()
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -931,54 +902,45 @@ func TestToolCallProgressTrackerThrottlesLargeUpdates(t *testing.T) {
 	}
 }
 
-// TestDowngradeUnsupportedImages locks the image-input gate: only an explicit
-// false downgrades images (pi: transform-messages.ts:35-63, gated on
-// model.input). "unknown" (nil) and true both send the images unchanged, so a
-// custom model with no catalog data keeps today's behaviour instead of being
-// guessed at.
-func TestDowngradeUnsupportedImages(t *testing.T) {
-	imagePart := openai.ChatMessagePart{
-		Type:     openai.ChatMessagePartTypeImageURL,
-		ImageURL: &openai.ChatMessageImageURL{URL: "data:image/png;base64,AAA"},
+// Legacy non-vision flags must not silently remove the user's image. The
+// actual upstream rejection is surfaced instead of generating a text-only answer.
+func TestLegacyVisionFlagPreservesImageAndUpstreamError(t *testing.T) {
+	var cfg ConfigState
+	if err := json.Unmarshal([]byte(`{"visionCapable":false,"apiFormat":"openai_chat","model":"text-only","maxTokens":64,"apiKey":"test"}`), &cfg); err != nil {
+		t.Fatal(err)
 	}
-	textPart := openai.ChatMessagePart{Type: openai.ChatMessagePartTypeText, Text: "look at this"}
-	withImage := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: "hi"},
-		{Role: openai.ChatMessageRoleUser, MultiContent: []openai.ChatMessagePart{textPart, imagePart}},
-	}
-	yes, no := true, false
-
-	for _, tc := range []struct {
-		name string
-		cfg  ConfigState
-	}{
-		{"unknown capability keeps images", ConfigState{}},
-		{"vision model keeps images", ConfigState{VisionCapable: &yes}},
-	} {
-		got := downgradeUnsupportedImages(withImage, tc.cfg)
-		if len(got[1].MultiContent) != 2 || got[1].MultiContent[1].Type != openai.ChatMessagePartTypeImageURL {
-			t.Fatalf("%s: %#v", tc.name, got[1].MultiContent)
+	const image = "data:image/png;base64,AA=="
+	calls := 0
+	cfg.BaseURL = offlineEndpoint(t, &cfg, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		var body struct {
+			Messages []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
 		}
-	}
-
-	got := downgradeUnsupportedImages(withImage, ConfigState{VisionCapable: &no})
-	if len(got) != 2 || got[0].Content != "hi" {
-		t.Fatalf("non-image messages must pass through: %#v", got)
-	}
-	parts := got[1].MultiContent
-	if len(parts) != 2 {
-		t.Fatalf("expected text + placeholder, got %#v", parts)
-	}
-	if parts[0].Text != "look at this" {
-		t.Fatalf("text parts must keep their order, got %#v", parts)
-	}
-	if parts[1].Type != openai.ChatMessagePartTypeText || !strings.Contains(parts[1].Text, "image omitted") {
-		t.Fatalf("the image must become a text placeholder, got %#v", parts[1])
-	}
-	// The caller's messages must not be mutated: the same in-memory history is
-	// re-sent when the user switches back to a vision model.
-	if len(withImage[1].MultiContent) != 2 || withImage[1].MultiContent[1].Type != openai.ChatMessagePartTypeImageURL {
-		t.Fatalf("input must not be mutated: %#v", withImage[1].MultiContent)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		} else if len(body.Messages) != 1 {
+			t.Errorf("unexpected messages: %v", body.Messages)
+		} else {
+			var parts []openai.ChatMessagePart
+			if err := json.Unmarshal(body.Messages[0].Content, &parts); err != nil || len(parts) != 2 ||
+				parts[1].Type != openai.ChatMessagePartTypeImageURL || parts[1].ImageURL == nil || parts[1].ImageURL.URL != image {
+				t.Errorf("original image did not reach upstream: %s (%v)", body.Messages[0].Content, err)
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":{"message":"model does not support image inputs","type":"invalid_request_error"}}`)
+	})
+	a := newModelTestApp(t)
+	messages := []openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleUser, MultiContent: []openai.ChatMessagePart{
+		{Type: openai.ChatMessagePartTypeText, Text: "look at this"},
+		{Type: openai.ChatMessagePartTypeImageURL, ImageURL: &openai.ChatMessageImageURL{URL: image}},
+	}}}
+	_, err := a.streamModelResponse(context.Background(), cfg, cfg.Model, messages, nil, nil)
+	if calls != 1 || err == nil || !strings.Contains(err.Error(), "model does not support image inputs") {
+		t.Fatalf("expected the upstream error, got calls=%d err=%v", calls, err)
 	}
 }
 
@@ -1224,18 +1186,7 @@ func TestSessionCustomPromptFrozenWithinSession(t *testing.T) {
 }
 
 func TestSubagentToolsExcludeInteractiveToolsAndIncludeMCP(t *testing.T) {
-	redirectAppStateDir(t)
-	app := newModelTestApp(t)
-	app.mcpManager = NewMcpManager(t.TempDir(), nil)
-	app.mcpManager.clients["demo"] = &McpClientHandle{
-		ServerName: "demo",
-		Status:     "connected",
-		ToolDefs: []McpDiscoveredTool{{
-			ServerName: "demo", Name: "lookup", FunctionName: "mcp__demo__lookup",
-			Schema: map[string]any{"type": "object", "properties": map[string]any{}},
-		}},
-	}
-	tools := app.subagentTools(ConfigState{})
+	tools := subagentTools(ConfigState{}, false)
 	available := map[string]bool{"ToolSearch": false, "ToolExec": false, "edit": false, "command": false, "fetch": false}
 	for _, tool := range tools {
 		if tool.Function == nil {
@@ -1941,4 +1892,14 @@ func TestCleanAppliedUpdateDirsKeepsOnlyCurrentTag(t *testing.T) {
 			t.Errorf("expected stale tag directory %q to be removed", tag)
 		}
 	}
+}
+
+// Tests provide ordinary config values; the runtime takes ownership before merging.
+func mergeConfig(base, overlay ConfigState) ConfigState {
+	return mergeOwnedConfig(cloneConfig(base), overlay)
+}
+
+// Use private inputs as the real config transaction does.
+func settingsConfig(base, req ConfigState) ConfigState {
+	return normalizeStoredConfig(applyOwnedSettingsConfig(cloneConfig(base), cloneConfig(req)))
 }

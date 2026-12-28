@@ -385,18 +385,19 @@ func (a *App) remoteEdit(ctx context.Context, req RemoteEditRequest) (MultiEditR
 
 func applyRemoteEdit(host string, req FileTextEdits, file remoteRawFile, publish func([]byte, string) error) (EditResult, error) {
 	beforeHash := read.HashBytes(file.Data)
-	text, ending, hadBOM := normalizeText(file.Data)
-	result, replacements, err := edit.ApplyBatchTextChanges(text, toEditChanges(req.Changes))
+	text, ending, _ := normalizeText(file.Data)
+	result, replacements, err := edit.ApplyFileTextChanges(text, file.Data, toEditChanges(req.Changes))
 	if err != nil {
 		return EditResult{}, err
 	}
 	after, afterHash := file.rawBytes(), beforeHash
 	if result.Content != text {
-		after, err = read.EncodeLike(file.rawBytes(), result.Content)
+		var decodedAfter []byte
+		after, decodedAfter, err = result.EncodeLike(file.rawBytes())
 		if err != nil {
 			return EditResult{}, err
 		}
-		afterHash = read.HashBytes(encodeText(result.Content, ending, hadBOM))
+		afterHash = read.HashBytes(decodedAfter)
 	}
 	// An all-no-op batch (every change ignored as identical) succeeds without
 	// writing, mirroring the local edit contract instead of failing E_NOOP.

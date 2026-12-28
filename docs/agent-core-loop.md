@@ -5,7 +5,7 @@
 
 ## 0. 一句话概括
 
-Agent core = `internal/app/app.go` 的 `runChat` 里一个 `for step := 0; step < 9999; step++` 循环（`app.go:1794`）：
+Agent core = `internal/app/app.go` 的 `runChat` 里一个无固定步数上限的 `for` 循环：
 
 > 组装消息 → 流式请求模型 → 判定本回合是否结束 → 若模型要调工具就把工具结果塞回消息列表 → 下一步重发。
 
@@ -66,7 +66,7 @@ return runID, nil                          // 立刻返回，前端靠事件推�
 messages = a.buildSessionPrefixMessages(...)          // 一条固定 system + 自动加载的 user 资料
 messages = append(messages, a.loadSessionHistoryCopy(sessionID)...)
 messages = appendUserMessageWithAttachments(messages, req.Message, req.Attachments)
-return downgradeUnsupportedImages(messages, cfg)      // 不支持图片的模型 → 文字占位
+return messages                                      // 图片按原始多模态内容发送
 ```
 
 - **自动加载资料按会话冻结**：记忆索引、`AGENTS.md`、`CODEGRAPH.md`、工作区地图等不进入 `system`。请求前缀复用快照，成功压缩后才按原加载开关重建；统计预览不创建快照。
@@ -167,8 +167,8 @@ if len(toolCalls) == 0 { ... saveHistory; run:done; return }               // �
 | 无工具调用 | `app.go:2029` | `saveHistory` + `run:done` |
 | 单个成功的 `suggest` | `app.go:2185` | `run:done` |
 | 桌面 Esc / 取消 | `orch_desktop_interrupt.go`、`CancelRun` | 桌面 Esc 优先停止主代理；主代理已等待时再停剩余子代理。HTTP 取消停止整个运行。停止后记录中断，未收到的子代理结果在下轮补投。 |
+| API 运行超时 | `finishRun` | `run:error`（`E_RUN_TIMEOUT`） |
 | 供应商终止原因异常 | `app.go:2017` | `run:error`，usage 保留 |
-| 达到最大步数 | `app.go:2198` | `run:error`（`maxAgentSteps = 9999`，`app.go:55`） |
 | 不可重试的错误 | `app.go:1965` | `run:error` |
 | 超窗且压缩也失败 | `app.go:1951` | `run:error` 并提示删历史 |
 | runChat panic | `app.go:1779` | 转成 `run:error`，历史检查点照常落盘 |
@@ -187,7 +187,7 @@ if len(toolCalls) == 0 { ... saveHistory; run:done; return }               // �
 
 ## 10. 收尾
 
-`runChat` 开头的 `defer`（`app.go:1764`）保证**任何退出路径**（含 panic、超步数、取消）都会：
+`runChat` 开头的 `defer`（`app.go:1764`）保证**任何退出路径**（含 panic、取消）都会：
 
 1. 把消息做协议卫生修复后 `saveHistory` 落盘检查点（`success == false` 时）；
 2. 还原 token 口径（`restoreSavedHistoryBreakdown`）；

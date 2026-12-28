@@ -24,7 +24,7 @@ func MetricCard(o MetricCardOptions) ui.Element {
 	}
 	return GridCard(o.Key, o.Basis, func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
-			Muted(o.Title, FontSmall, o.Ink...)
+			SectionTitle(o.Title)
 			if o.HeaderRight != nil {
 				ui.Spacer()
 				o.HeaderRight()
@@ -45,7 +45,7 @@ func MetricCard(o MetricCardOptions) ui.Element {
 // MetricValue gives a formatted, selectable or tooltip-enabled value the
 // dashboard's primary emphasis without forcing it into a plain string.
 func MetricValue(value ui.Element) ui.Element {
-	return value.Style(s.FontSize(FontDisplay), s.FontWeight(s.Bold))
+	return value.Style(s.FontSize(FontDisplay), s.FontWeight(600), s.LetterSpacing(-0.6))
 }
 
 // MetricDetails groups several compact label/value pairs onto wrapping rows.
@@ -68,7 +68,7 @@ func MetricProgress(key any, label, detail, accessibleLabel, tooltip string, rat
 		ui.Spacer()
 		FieldNote(detail, ink...)
 	})
-	Tooltip(Meter(ratio, 0, 1, nil).Key(key).Style(s.Width(s.Fill), s.Height(4)).Label(accessibleLabel), tooltip)
+	Tooltip(Meter(ratio, 0, 1, nil).Key(key).Style(s.Width(s.Fill), s.Height(5)).Label(accessibleLabel), tooltip)
 }
 
 func LegendSwatch(label string, color s.Color, ink ...s.Color) ui.Element {

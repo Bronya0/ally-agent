@@ -31,6 +31,9 @@ func TestCommandTooltipStableDuringThinking(t *testing.T) {
 	}
 	tt.MoveTo(ui.Point{X: anchor.X + anchor.W/2, Y: anchor.Y + anchor.H/2})
 	tt.Advance(time.Second)
+	// The tooltip enters on this frame; settle its existing fade before
+	// comparing the stable rendering through reasoning updates.
+	tt.Advance(250 * time.Millisecond)
 	tip, ok := tt.Find(cmd)
 	if !ok {
 		t.Fatal("tooltip missing")

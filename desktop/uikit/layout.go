@@ -1,11 +1,24 @@
 package uikit
 
 import (
-	"time"
-
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+// LayoutWidth reports the parent width during layout, before the frame is
+// painted. Use inside a width-constrained container when a descendant needs
+// that width on its first frame. The observer takes no space in the flow.
+func LayoutWidth() func() float32 {
+	width := ui.NewSignal(float32(0))
+	ui.Box().Style(s.Position(s.Absolute), s.Width(s.Fill), s.Height(0), s.Left(0), s.Top(0)).
+		PassThrough(true).AccessHidden(true).Placer(widthObserver{width})
+	return width.Get
+}
+
+type widthObserver struct{ width *ui.Signal[float32] }
+
+func (widthObserver) ContentSize() (float32, float32) { return 0, 0 }
+func (o widthObserver) Place(w, _ float32)            { o.width.Set(w) }
 
 // MenuFixedGroup puts headers or actions outside the menu's scrolling rows.
 func MenuFixedGroup() ui.Element {
@@ -28,6 +41,21 @@ func MenuScrollingRows(percent, limit, chrome float32) ui.Element {
 
 const wheelHorizontalStep = 3
 
+// SplitHandleWidth widens the native divider's hit area without widening its
+// visible 1 DIP separator. The extra room is only two DIPs per side above the
+// native 6 DIP handle, so nearby controls stay usable.
+const SplitHandleWidth float32 = 10
+
+// horizontalTarget follows the last requested position while MyGo is still
+// laying out or gliding there. X is the position of the last rendered frame:
+// accumulating new gestures from that would lose input between frames.
+func horizontalTarget(st *ui.ScrollState) (x, y float32) {
+	if x, y, ok := st.Target(); ok {
+		return max(0, min(x, st.MaxX())), y
+	}
+	return st.X(), st.Y()
+}
+
 // HorizontalScroller turns a vertical wheel sideways and lets the enclosing
 // scroll region handle it again at either edge. Touchpad pixels and explicit
 // horizontal/Shift gestures retain the native handling.
@@ -44,11 +72,15 @@ func HorizontalScroller(st *ui.ScrollState) ui.Element {
 		if !ev.Precise {
 			step *= wheelHorizontalStep
 		}
-		to := max(float32(0), min(st.X()+step, st.MaxX()))
-		if to == st.X() {
-			return false
+		x, y := horizontalTarget(st)
+		to := max(float32(0), min(x+step, st.MaxX()))
+		if to == x {
+			// Keep the wheel here until the pending glide reaches the
+			// boundary to within half a DIP. Its subpixel spring tail
+			// must not trap wheel input that belongs to the parent.
+			return st.X() < to-0.5 || st.X() > to+0.5
 		}
-		st.ScrollTo(to, st.Y(), ui.Smooth)
+		st.ScrollTo(to, y, ui.Smooth)
 		return true
 	})
 }
@@ -59,26 +91,28 @@ func TabScroller(st *ui.ScrollState) ui.Element {
 	return HorizontalScroller(st).ScrollbarInsets(s.Pad(0, 0, -20, 0))
 }
 
-// PanTabStrip follows the drag immediately and consumes the accumulated delta.
-// The owner retains the gesture and scroll state with the strip.
-func PanTabStrip(st *ui.ScrollState, gesture *TabGesture) {
-	if gesture == nil {
-		return
-	}
-	defer func() { gesture.DX, gesture.DY = 0, 0 }()
-	if st == nil || st.MaxX() <= 0 || gesture.DX == 0 {
-		return
-	}
-	st.ScrollTo(st.X()-gesture.DX, st.Y(), ui.Animation{Duration: time.Millisecond})
-}
-
-// ScrollableTabStrip composes a clipping viewport around the tab strip; the
-// supplied gesture remains owned by its host.
-func ScrollableTabStrip(key any, st *ui.ScrollState, gesture *TabGesture, build func(*TabGesture)) {
-	if gesture != nil {
-		gesture.OnMove = func() { PanTabStrip(st, gesture) }
-	}
-	ui.Box().Key(key).Style(s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
-		TabScroller(st).Style(s.Width(s.Fill)).Children(func() { build(gesture) })
+// ScrollableTabStrip lets MyGo arbitrate clicks on tabs and horizontal drags
+// on their parent. Only the scroll offset belongs to the caller.
+func ScrollableTabStrip(key any, st *ui.ScrollState, build func()) ui.Element {
+	return ui.Box().Key(key).Style(s.Width(s.Fill), s.Overflow(s.Clip)).Children(func() {
+		strip := TabScroller(st).Style(s.Width(s.Fill))
+		if st != nil {
+			var last float32
+			strip.DragAxis(s.Horizontal).OnPointer(func(ev ui.PointerEvent) {
+				if ev.Button != 0 {
+					return
+				}
+				switch ev.Kind {
+				case ui.PointerPress:
+					last = ev.Window.X
+				case ui.PointerMove:
+					dx := ev.Window.X - last
+					last = ev.Window.X
+					x, y := horizontalTarget(st)
+					st.ScrollTo(max(float32(0), min(x-dx, st.MaxX())), y)
+				}
+			})
+		}
+		strip.Children(build)
 	})
 }

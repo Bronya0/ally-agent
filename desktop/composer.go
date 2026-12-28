@@ -16,14 +16,11 @@ import (
 	"unicode/utf8"
 
 	backend "ally-dev/internal/app"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// composerHint is what an empty composer shows. MyGo paints it in the theme's
-// TextMuted, which this app now sets to the faint placeholder tone: an empty
-// box says where to type without competing with the conversation above it.
-const composerHint = "输入消息，Enter 发送，Ctrl+Enter 换行，Esc 中断，/ 选择指令，@ 引用文件"
 const maxRecentModels = 5
 
 // The model menu holds its sections, search and footer still: only the rows
@@ -45,12 +42,13 @@ const (
 	composerSideInset             = 20
 )
 
-// Keep the empty-home layout roomy only when the user expands the window.
-func (a *desktop) homeComposerSize() ui.Size {
+// The home composer shares the conversation width; only its height changes
+// when the user expands the window.
+func (a *desktop) homeComposerHeight() float32 {
 	if a.windowExpanded.Get() {
-		return ui.Size{Width: 900, Height: 140}
+		return 88
 	}
-	return ui.Size{Width: 800, Height: 80}
+	return 64
 }
 
 // composer is the input area: menus, attachments, run status, the editor and
@@ -78,89 +76,68 @@ func (a *desktop) composer(t *conversation) {
 		).AccessHidden(func() bool { return !statusOpen() }).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Padding(0, 0, gapInline)).Children(func() { a.composerStatusRow(t) })
 		})
-		pendingAttachments := func(inCard bool) {
+		pendingAttachments := func(onHome bool) {
 			ui.DynamicOn(func() int {
-				if home.Get() != inCard {
+				if home.Get() != onHome {
 					return 0
 				}
 				return activity.Get().attachments
 			}, func(n int) {
-				if n == 0 {
-					return
+				if n > 0 {
+					uikit.BoundedContent("pending-attachments", 120, func() { a.pendingAttachmentRow(t) })
 				}
-				if inCard {
-					// Keep long, wrapped batches from displacing the whole composer.
-					uikit.BoundedContent("home-pending-attachments", 120, func() { a.pendingAttachmentRow(t) })
-					return
-				}
-				a.pendingAttachmentRow(t)
 			})
 		}
-		pendingAttachments(false)
 		if a.prefs.VoiceInputEnabled {
 			a.viewRegion("voice-status", a.voiceStatusRow)
 		}
 
 		var input *ui.TextAreaElement
-		card := uikit.AdaptiveInputCard("composer-card", home.Get)
+		fileHover := ui.NewSignal(false)
+		ui.Show(home.Get, func() { a.homeChatTitle(t) })
+		integrated := func() bool { return true }
+		card := uikit.AdaptiveInputCard("composer-card", integrated, fileHover.Get)
 		card.Children(func() {
-			inputRow := ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End))
-			inputRow.Children(func() {
-				draft := t.draftValue()
-				input = ui.TextAreaBase(draft).Placeholder(func() string {
-					if home.Get() {
-						return locales.Text("输入消息")
+			uikit.AdaptiveInputBody(integrated).Children(func() {
+				pendingAttachments(false)
+				inputRow := ui.Row().Key("composer-input-row").Style(style.Gap(gapField), style.Align(style.End))
+				inputRow.Children(func() {
+					draft := t.draftValue()
+					input = ui.TextAreaBase(draft).Placeholder(locales.Text("输入消息")).Lines(1, 24)
+					input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).Disabled(a.closing)
+					uikit.AdaptiveTextAreaChrome(input, uikit.AdaptiveTextAreaOptions{
+						Integrated: integrated, InlineMinHeight: 58, InlineMaxHeight: 576,
+						IntegratedHeight: func() (float32, float32) {
+							if !home.Get() {
+								return 58, max(58, min(576, windowSize.Get().Height*0.42))
+							}
+							height := a.homeComposerHeight()
+							return height, max(height, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))
+						},
+						OnFileDrop: func(paths []string) { a.dropAttachments(t, paths) },
+						FileHover:  fileHover,
+					})
+					if st.caretChange == nil {
+						st.caretChange = ui.NewSignal(uint64(0))
 					}
-					return locales.Text(composerHint)
-				}).Lines(1, 24)
-				input.Key(t.ID+"-draft").Label(locales.Text("消息输入框")).FocusBind(a.focusValue(), t.ID).Disabled(a.closing)
-				uikit.AdaptiveTextAreaChrome(input, uikit.AdaptiveTextAreaOptions{
-					Integrated: home.Get, InlineMinHeight: 58, InlineMaxHeight: 576,
-					IntegratedHeight: func() (float32, float32) {
-						height := a.homeComposerSize().Height
-						return height, max(height, min(homeComposerMaxHeight, windowSize.Get().Height*0.42))
-					},
-					OnFileDrop: func(paths []string) { a.dropAttachments(t, paths) },
-				})
-				uikit.Tooltip(input.Element, func() string {
-					if home.Get() && draft.Get() == "" {
-						return locales.Text(composerHint)
-					}
-					return ""
-				})
-
-				if st.caretChange == nil {
-					st.caretChange = ui.NewSignal(uint64(0))
-				}
-				ui.Watch(st.caretChange.Get, func(_, _ uint64) {
-					if st.RestoreCaret {
-						input.SetTextSelection(st.DraftCaret, st.DraftCaret)
-						st.RestoreCaret = false
-					}
-				})
-				a.composerKeys(t, input)
-			})
-			a.commandMenu(t, inputRow)
-			a.mentionMenu(t, inputRow)
-			pendingAttachments(true)
-			ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
-			a.composerInfoBar(t)
-		})
-		if a.core != nil && t.Workspace != "" {
-			ui.Show(home.Get, func() {
-				// The editable card only follows its own height. Loading or
-				// hiding suggestions doesn't change where the user is typing.
-				ui.Column().Key("composer-opening-prompts").Style(style.Position(style.Absolute),
-					style.Top(style.Percent(100)), style.Left(composerSideInset), style.Right(composerSideInset)).Children(func() {
-					a.workspacePrompts(t, a.core.WorkspaceOpeningSuggestions, func(text string) {
-						// IME preedit can still be live while the bound draft is empty.
-						if input != nil && !input.Composing() && a.send(t, text) {
-							a.focusValue().Set(t.ID)
+					ui.Watch(st.caretChange.Get, func(_, _ uint64) {
+						if st.RestoreCaret {
+							input.SetTextSelection(st.DraftCaret, st.DraftCaret)
+							st.RestoreCaret = false
 						}
 					})
+					a.composerKeys(t, input)
 				})
+				a.commandMenu(t, inputRow)
+				a.mentionMenu(t, inputRow)
+				pendingAttachments(true)
+				ui.Show(func() bool { return activity.Get().attachmentLoading }, func() { a.composerSendRow(t) })
+
+				ui.Show(home.Get, func() { a.homeComposerModel(t) })
+				a.composerInfoBar(t)
+				a.sessionToolDialog(t)
 			})
-		}
+		})
 	})
 }
 
@@ -172,6 +149,16 @@ func (a *desktop) cancelConversation(t *conversation) {
 	defer a.publishComposerPickers(t)
 	defer t.publishActivity()
 
+	if t.ptcProbe != nil {
+		t.ptcProbe = nil
+		t.publishFooter()
+		if !t.Busy {
+			st.CmdOpen.Set(false)
+			t.closeMentionSearch()
+			st.SessionsOpen.Set(false)
+			return
+		}
+	}
 	if st.CmdOpen.Peek() || st.Mention.Open.Peek() || st.SessionsOpen.Peek() {
 		st.CmdOpen.Set(false)
 		t.closeMentionSearch()
@@ -239,6 +226,10 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 		defer a.publishComposerPickers(t)
 		selectionStart, selectionEnd := input.TextSelection()
 		composing := input.Composing()
+		if k.Key == ui.KeyEscape && !composing && t.ptcProbe != nil {
+			a.cancelConversation(t)
+			return true
+		}
 		// Even an empty native text editor consumes word-navigation arrows.
 		// Use the live editor text, not the possibly stale bound draft, and
 		// handle the tab shortcut before the editor takes it.
@@ -361,9 +352,7 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 			}
 			// A built-in command typed by hand runs here rather than going to the
 			// model: only the menu path ever executed one, so "/sessions" and Enter
-			// used to arrive as plain text. It is taken at this entry point only, so
-			// the same words coming from a suggestion button stay a message, and a
-			// skill is left alone since the backend reads its arguments.
+			// used to arrive as plain text. Skills are left to the backend.
 			if cmd := a.builtinCommandFor(t, k.Text()); cmd != nil {
 				if a.runCommand(t, cmd) {
 					k.SetText("")
@@ -852,7 +841,7 @@ func (a *desktop) sessionsMenu(t *conversation, anchor ui.Element) {
 
 				label.Style(style.TextColor(p.accent)).Style(style.FontWeight(600))
 			}
-			uikit.Tooltip(label, title)
+			label.TooltipTruncated()
 			if s.ID == t.ID {
 				accentChip(locales.Text("当前"))
 			}
@@ -932,16 +921,6 @@ func (a *desktop) composerStatusRow(t *conversation) {
 	})
 }
 
-// thinkingTokensLine draws the one "Thinking N tokens" line shared by the
-// compacting and busy states, so both keep a single font size.
-func (a *desktop) thinkingTokensLine(count int) {
-	if count <= 0 {
-		return
-	}
-
-	ui.Textf("Thinking %s tokens", fmtK(count)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.SingleLine(true))
-}
-
 // runSpinner draws a continuous, staggered wave in a fixed 15x16 box.
 // Only painting is scheduled; messages and layout are not rebuilt per frame.
 func (a *desktop) runSpinner() {
@@ -998,7 +977,7 @@ func (a *desktop) retryBanner(info *retryInfo) {
 		errText = fmt.Sprintf("%d %s", info.HTTPStatus, errText)
 	}
 	msg := fmt.Sprintf(locales.Text("重试中 %d/%d：%s"), info.Attempt, info.MaxAttempts, errText)
-	uikit.Tooltip(ui.Text(msg).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Warning), style.Basis(0), style.Grow(1), style.MinWidth(0), style.SingleLine(true)), msg)
+	ui.Text(msg).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Warning), style.Basis(0), style.Grow(1), style.MinWidth(0), style.SingleLine(true)).TooltipTruncated()
 
 	if info.TotalKeys > 1 {
 
@@ -1025,33 +1004,59 @@ func (a *desktop) composerInfoBar(t *conversation) {
 	a.sessionsMenu(t, footer)
 }
 
+// A context estimate or Git refresh should not dismiss an unrelated menu.
+func (a *desktop) composerModeControl(t *conversation, compact func() bool) {
+	footer := t.footerValue()
+	ui.DynamicOn(func() toolModeSelectorState {
+		footer.Get()
+		t.activityValue().Get()
+		return toolModeSelectorState{backend.NormalizeToolMode(t.ToolMode), a.toolModeLocked(t), len(t.ToolOverrides)}
+	}, func(toolModeSelectorState) { a.toolModeSelector(t, compact) })
+}
+
+func (a *desktop) composerReasoningControl(t *conversation) {
+	footer := t.footerValue()
+	type reasoningState struct {
+		level string
+		busy  bool
+	}
+	ui.DynamicOn(func() reasoningState {
+		footer.Get()
+		level := t.Reasoning
+		if level == "" {
+			level = "auto"
+		}
+		return reasoningState{level, t.Busy}
+	}, func(reasoningState) { a.reasoningSelector(t) })
+}
+
+func (a *desktop) homeComposerModel(t *conversation) {
+	row := ui.Row().Key("home-composer-model").Style(style.Width(style.Fill), style.MinWidth(0),
+		style.NoShrink(true), style.Gap(gapField), style.Align(style.Center), style.Justify(style.End))
+	row.Children(func() {
+		// Let the native row shrink only the model name around the fixed selector.
+		a.modelSelector(t, true).Style(style.NoShrink(false), style.Shrink(1))
+		a.composerReasoningControl(t)
+	})
+}
+
 func (a *desktop) composerInfoBarActions(t *conversation, available func() float32) {
 	group := style.Of(style.NoShrink(true), style.Gap(composerBarGap), style.Align(style.Center))
 	prefix, model, suffix := ui.Row().Style(group), ui.Row().Style(group), ui.Row().Style(group)
+	inline := func() bool { return !t.homeComposer() }
+	var left, right func() float32
 	prefix.Children(func() {
+		left = uikit.LayoutWidth()
 		addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
 		iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
 			a.toggleSessionsMenu(t)
 		}).KeepFocus().Style(style.TextColor(a.currentPalette().muted))
-		ui.Show(t.homeComposer, a.welcomeCapabilities)
+		ui.Show(t.homeComposer, func() { a.welcomeCapabilities(t) })
 	})
 	suffix.Children(func() {
-		// Context estimates and Git refreshes publish footer revisions, but
-		// neither changes these controls. Rebuild only the selector whose
-		// inputs changed, so an unrelated refresh cannot dismiss its popup.
+		right = uikit.LayoutWidth()
+		ui.Show(inline, func() { a.composerReasoningControl(t) })
 		footer := t.footerValue()
-		type reasoningState struct {
-			level string
-			busy  bool
-		}
-		ui.DynamicOn(func() reasoningState {
-			footer.Get()
-			level := t.Reasoning
-			if level == "" {
-				level = "auto"
-			}
-			return reasoningState{level, t.Busy}
-		}, func(reasoningState) { a.reasoningSelector(t) })
 		type workspaceState struct {
 			path  string
 			roots []string
@@ -1069,14 +1074,17 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 			req := backend.WorkspacePathRequest{Workspace: t.Workspace}
 			a.job(func() error { return a.core.OpenWorkspaceTerminalAt(req) })
 		})
+		ui.Show(t.homeComposer, func() {
+			a.composerModeControl(t, func() bool { return available() < 300 })
+		})
 	})
-	left, right := prefix.Size(), suffix.Size()
 	model.Children(func() {
-		// Measure only fixed siblings, never the model itself. In a split,
-		// reserve a usable model trigger and let the lane scroll the rest.
-		a.modelSelector(t).Style(style.MaxWidth(func() float32 {
-			return max(96, available()-left.Get().Width-right.Get().Width-2*composerBarGap)
-		}))
+		ui.Show(inline, func() {
+			// Reserve room for the fixed siblings before shrinking the model name.
+			a.modelSelector(t, true).Style(style.MaxWidth(func() float32 {
+				return max(96, available()-left()-right()-2*composerBarGap)
+			}))
+		})
 	})
 }
 
@@ -1120,7 +1128,7 @@ func (a *desktop) composerInfoBarBadges(t *conversation, width func() float32) {
 	ui.Dynamic(func() { git.Get(); a.gitButton(t, width) })
 }
 
-func (a *desktop) modelSelector(t *conversation) ui.Element {
+func (a *desktop) modelSelector(t *conversation, showChevron ...bool) ui.Element {
 	type selection struct{ main, child string }
 	selectionNow := func() selection {
 		m := selection{main: a.modelLabelWithSource(t.Model, t.ModelRef)}
@@ -1149,14 +1157,17 @@ func (a *desktop) modelSelector(t *conversation) ui.Element {
 		b.Label(label).Disabled(busy).DimDisabled(false).Style(style.Height(28), style.Padding(1, 6), style.Gap(7), style.Radius(3), style.Shrink(1), style.MinWidth(0),
 			style.TextColor(ink), style.Background(style.Transparent), style.Hover(style.Background(style.Palette.SurfaceHover)),
 			style.Cursor(style.CursorPointer), style.When(busy, style.Cursor(style.CursorDefault))).Children(func() {
-			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable()
+			ui.Text(label).Style(style.FontSize(fsBody), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).Unselectable().TooltipTruncated()
 			ui.Show(func() bool { return current.Get().child != "" }, func() {
 				ui.Text("↳").Style(style.FontSize(fsSmall), style.TextColor(style.Palette.Accent), style.NoShrink(true))
 			})
+			if len(showChevron) > 0 && showChevron[0] {
+				iconGlyph("chevron", 11).Style(style.Rotate(90), style.TextColor(ink), style.NoShrink(true))
+			}
 		})
 		uikit.Tooltip(b, func() string {
 			m := current.Get()
-			tip := locales.Text("切换模型") + " · " + m.main
+			tip := ""
 			if m.child != "" {
 				tip = locales.Text("主代理") + " · " + m.main + "\n" + locales.Text("子代理") + " · " + m.child
 			}
@@ -1453,7 +1464,7 @@ func (a *desktop) selectChatModel(t *conversation, model backend.ModelConfig) {
 	id := modelIdentity(model)
 	a.config.LastUsedModel = &id
 	a.touchUI("welcome-summary")
-	a.prefs.RecentModels = rememberRecentModel(a.prefs.RecentModels, modelKey(model))
+	a.prefs.RecentModels = rememberRecentModel(a.config.Models, a.prefs.RecentModels, modelKey(model))
 	a.savePrefs()
 	if a.core == nil || a.win == nil {
 		return
@@ -1516,9 +1527,9 @@ func normalizeRecentModels(models []backend.ModelConfig, recent []string) []stri
 	return result
 }
 
-func rememberRecentModel(previous []string, option string) []string {
+func rememberRecentModel(models []backend.ModelConfig, previous []string, option string) []string {
 	recent := []string{option}
-	for _, old := range previous {
+	for _, old := range normalizeRecentModels(models, previous) {
 		if len(recent) == maxRecentModels {
 			break
 		}
@@ -1543,11 +1554,11 @@ func (a *desktop) reasoningSelector(t *conversation) {
 		a.rememberReasoning(t, level)
 	}).Key("composer-reasoning").
 		Label(locales.Text("思考强度"))
-	tip := locales.Text("思考强度（需模型支持，不支持的模型请保持 auto）")
 	if t.Busy {
-		tip = locales.Text("运行中锁定：本轮结束后切换才生效")
+		uikit.Tooltip(btn, locales.Text("运行中锁定：本轮结束后切换才生效"))
+	} else {
+		uikit.Tooltip(btn, locales.Text("思考强度"))
 	}
-	uikit.Tooltip(btn, tip)
 }
 
 // rememberReasoning stores the picked level on the model entry the Tab uses.
@@ -1676,10 +1687,7 @@ func (a *desktop) extraRootsButton(t *conversation) {
 	p := a.currentPalette()
 	roots := t.ExtraRoots
 	count := len(roots)
-	tip := locales.Text("附加目录：会话级附加工作区，添加后允许写入其他工作区。")
-	if count > 0 {
-		tip = fmt.Sprintf(locales.Text("附加目录（%d 个）：添加后允许写入其他工作区。"), count)
-	}
+	tip := locales.Text("附加目录")
 	st := t.uiState()
 
 	uikit.MenuButton(&st.ExtraRootsOpen, uikit.MenuOptions{
@@ -1822,10 +1830,12 @@ func (a *desktop) gitButton(t *conversation, width func() float32) {
 	}
 	tip := locales.Text("查看 Git 改动") + " · " + label
 	trigger := func(b ui.Element) {
-		b = uikit.Tooltip(b.Style(style.Height(22), style.MinWidth(0), style.MaxWidth(width)).Style(style.Padding(1, 7)).Style(style.Radius(11)).Style(style.Background(style.Palette.Surface)).Style(style.Cursor(style.CursorPointer)).Label(tip), tip)
+		b = b.Style(style.Height(22), style.MinWidth(0), style.MaxWidth(width)).Style(style.Padding(1, 7)).Style(style.Radius(11)).Style(style.Background(style.Palette.Surface)).Style(style.Cursor(style.CursorPointer)).Label(tip)
 		b.Children(func() {
 			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center), style.MinWidth(0), style.Shrink(1)).Children(func() {
-				ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.MaxWidth(104), style.MinWidth(0), style.Shrink(1), style.SingleLine(true))
+				// Leave space for the model and change counts on crowded toolbars.
+				branchWidth := func() float32 { return min(104, max(64, width()*0.1)) }
+				ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.MaxWidth(branchWidth), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).TooltipTruncated()
 				for _, part := range []struct {
 					value  int
 					symbol string

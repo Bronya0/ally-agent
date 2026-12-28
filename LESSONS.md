@@ -241,3 +241,20 @@
 [update-cancel-handoff] 2026-12-21 中危 下载后解压和哈希校验也要响应取消；最终 ready 与 Cancel 必须互斥，不能报告取消成功同时保留一份已就绪更新。@internal/app/biz_update.go
 
 [voice-catalog-scope] 2026-12-21 中危 语音模型目录请求不依赖当前手填模型名；连接变化才取消目录结果，模型名变化只应失效 Endpoint 验证。@desktop/voice_models.go
+
+[fd-search-native-path-and-ranking] 2026-12-22 中危 fd 输出路径必须按原生平台规范化；POSIX 的反斜杠可属于文件名，直接替换为斜杠会合并不同文件。短词不能在前 1000 个无序命中后提前终止，应在超时前以有界 top-k 处理完整候选流。fd 目录排除需测试任意深度、大小写及 .gitignore 覆盖，VCS 元数据也不区分大小写。@internal/app/host_explorer_search.go
+
+[credential-reorder-binding] 2026-12-22 中危 可编辑的 Key 列表增删或调序会改变 slice 元素地址和行身份；结构变更后重绑输入，拖拽只传不含密钥的 owner/generation/index，第一优先级变更使模型目录失效。@desktop/page_models.go
+
+
+[delegate-report-retention] 2026-12-23 中危 展示记录淘汰不能删除尚未确认的子代理报告；分离待投递记录，确认接收或释放会话再回收。@internal/app/orch_subagent.go
+
+[delegate-retry-question] 2026-12-23 中危 主代理请求重试期间子代理提问可能取消或过期；退避后、重新请求前校验临时输入，重建请求时保留有效报告及原重试预算。@internal/app/prov_model.go
+
+[delegate-retry-notice] 2026-12-23 中危 底层重试或切换 Key 不等于新一轮模型尝试；只有明确丢弃、新尝试或最终取消/失败才移除未确认的通知。卡片与通知使用同一终态及停止原因。@desktop/events.go
+
+[main-agent-step-accounting] 2026-12-23 中危 代理步数按本轮接受的有效主模型响应统计，不按模型请求次数（含重试、压缩等）或工具调用数统计；等待子代理时保存累计快照，正常收尾界面与模型 note 同源，旧历史无步数不填零。主代理步数仅统计、不设上限，仍保留超时、取消及子代理与计划任务的独立步数预算。@internal/app/app.go
+
+[delegate-slot-resize] 2026-12-23 中危 子代理待处理数量与执行并发是不同约束：派发不因排队长度失败，执行槽由实例设置统一控制。在线调节容量不能更换仍有持有者的信号量；缩容只阻止新的执行准入。等待和取消必须归还所属槽位，既不能丢报告也不能抢占其他任务。@internal/app/orch_subagent_slots.go
+
+[delegate-report-batch] 2026-12-23 高危 等待大量子代理结束后不能将所有完整报告无界拼接为一次主模型请求；仅超出估算上下文余量才分批，待回答提问优先，未确认报告保留原身份与全文，重试或跨轮补投不重复确认。@internal/app/orch_delegate.go

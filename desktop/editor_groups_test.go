@@ -725,11 +725,11 @@ func TestTabStripTreatsReorderAsActiveDrag(t *testing.T) {
 		t.Fatal("a reorder drag was not recognized")
 	}
 	strip.reorderFrom = ""
-	strip.gesture.Panning = true
+	strip.panning = true
 	if !strip.dragActive() {
 		t.Fatal("a pan gesture was not recognized")
 	}
-	strip.gesture.Panning = false
+	strip.panning = false
 	if strip.dragActive() {
 		t.Fatal("an idle strip was treated as dragging")
 	}

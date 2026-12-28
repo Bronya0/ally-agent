@@ -23,18 +23,17 @@ type modeItem struct {
 // column a page's label takes, so the tree and the page list share one grid.
 const railTreeIndent float32 = sizeRailIcon + 10
 
-// railSessionRowHeight is one session row in the rail, and railSessionBlockRows
-// is how many of them one workspace shows before its list scrolls.
-// is how much of the tree one workspace's list may take before it scrolls on its
-// own: less than half, so a busy workspace keeps its neighbours on screen.
+// Every opened workspace shows at most four recent rows. Only an explicit
+// More action enables a nested scroll list of the same height.
 const (
 	railSessionRowHeight float32 = 30
 	railSessionBlockRows         = 4
+	railSessionMoreSize  float32 = 22
 )
 
 // railMenuMinWidth keeps a group's popup from shrinking to the width of its
 // longest label: it hugs the entries, no wider.
-const railMenuMinWidth float32 = 132
+const railMenuMinWidth float32 = 162
 
 var baseModes = []modeItem{
 	{"chat", "Agent", "chat"},
@@ -379,12 +378,16 @@ func (a *desktop) railWorkspaces() {
 			ui.Dynamic(func() {
 				a.viewRevision("rail-workspace-tree").Get()
 				key := a.railTreeKey()
-				// A new visit order or query starts at the top. Folding a
-				// workspace keeps both the tree and its neighbours in place.
+				// A new visit order or query starts the outer tree at the top.
+				// Reordering workspaces must not collapse an intentionally
+				// expanded group when the user opens an older conversation.
 				identity := railListIdentity{visits: key.visits, query: key.query}
 				if a.railTreeScroll == nil || a.railListKey != identity {
 					a.railTreeScroll = ui.NewScrollState()
-					a.railSessionLists, a.railListKey = nil, identity
+					if a.railListKey.query != identity.query {
+						a.railSessionLists = nil
+					}
+					a.railListKey = identity
 				}
 				ui.ScrollView().Key("workspace-tree").TrackScroll(a.railTreeScroll).
 					Style(style.Width(style.Fill), style.Grow(1), style.MinHeight(0)).Label(locales.Text("工作区会话")).
@@ -497,32 +500,41 @@ func (a *desktop) railTreeContent(key railTreeKey, p palette) {
 	})
 }
 
-// railSessions draws one workspace's sessions as a list of their own: it holds
-// four rows and scrolls inside for the rest, and the wheel carries on to the tree
-// at its end, so the rail still reads as one column. A fixed window is what keeps
-// one busy workspace from pushing its neighbours out of sight.
+// A collapsed history renders ordinary rows, not a List or ScrollView: mouse
+// and trackpad scrolling belong exclusively to the outer workspace tree.
+// The optional virtual list retains the four-row footprint.
 func (a *desktop) railSessions(group railGroup, p palette) {
 	t := a.current()
-
-	ui.List(group.sessions, func(session backend.SessionIndexEntry) string { return session.ID }, func(session backend.SessionIndexEntry, _ ui.ListRow) {
-		a.railSessionRow(t, session, p)
-	}).RowHeight(railSessionRowHeight).TrackScroll(a.railSessionListState(group.root)).Key("rail-sessions-"+workspaceKey(group.root)).
-		Style(style.Width(style.Fill), style.MinHeight(0), style.MaxHeight(railSessionBlockHeight())).Label(workspaceLabel(group.root))
+	key := workspaceKey(group.root)
+	if state := a.railSessionLists[key]; state != nil && len(group.sessions) > railSessionBlockRows {
+		ui.List(group.sessions, func(session backend.SessionIndexEntry) string { return session.ID }, func(session backend.SessionIndexEntry, _ ui.ListRow) {
+			a.railSessionRow(t, session, p)
+		}).RowHeight(railSessionRowHeight).TrackScroll(state).Key("rail-sessions-"+key).
+			Style(style.Width(style.Fill), style.MinHeight(0), style.MaxHeight(railSessionBlockHeight())).Label(workspaceLabel(group.root))
+		return
+	}
+	for _, session := range group.sessions[:min(len(group.sessions), railSessionBlockRows)] {
+		ui.Column().Key("rail-recent-session-"+session.ID).Style(style.Width(style.Fill), style.NoShrink(true)).Children(func() {
+			a.railSessionRow(t, session, p)
+		})
+	}
 }
 
-// railSessionListState keeps one workspace's sessions where the reader left them,
-// so folding a neighbour open does not send the list back to its start.
-func (a *desktop) railSessionListState(root string) *ui.ScrollState {
+// A scroll state exists only after More was clicked. Jump to the first hidden
+// row so the button immediately reveals older history; scrolling back is free.
+func (a *desktop) toggleRailSessionMore(root string) {
 	key := workspaceKey(root)
-	if a.railSessionLists == nil {
-		a.railSessionLists = map[string]*ui.ScrollState{}
-	}
-	state, ok := a.railSessionLists[key]
-	if !ok {
-		state = ui.NewScrollState()
+	if a.railSessionLists[key] != nil {
+		delete(a.railSessionLists, key)
+	} else {
+		if a.railSessionLists == nil {
+			a.railSessionLists = map[string]*ui.ScrollState{}
+		}
+		state := ui.NewScrollState()
+		state.ScrollTo(0, railSessionBlockHeight())
 		a.railSessionLists[key] = state
 	}
-	return state
+	a.touchUI("rail-workspace-tree")
 }
 
 // railSessionBlockHeight is the window one workspace's sessions get: four rows,
@@ -562,6 +574,9 @@ func (a *desktop) setRailGroupOpen(root string, open bool) {
 		a.prefs.RailGroupOpen = map[string]bool{}
 	}
 	a.prefs.RailGroupOpen[key] = open
+	if !open {
+		delete(a.railSessionLists, key)
+	}
 	defer a.touchUI("rail-workspace-tree")
 	if len(a.prefs.RailGroupOpen) > maxRecentWorkspaces {
 		kept := make(map[string]bool, len(a.prefs.RailGroupOpen))
@@ -587,10 +602,10 @@ func (a *desktop) revealRailGroup(root string) {
 	a.setRailGroupOpen(root, true)
 }
 
-// railTreeLabelInk keeps dark-mode history at the rail's secondary ink level,
-// with a small lift for the current workspace and session.
-func railTreeLabelInk(p palette, active bool) style.Color {
-	return uikit.SidebarRowInk(p.dark, active, p.muted, p.text)
+// The selected session uses its background and the current workspace uses
+// its folder icon for emphasis. Tree labels keep one color and weight.
+func railTreeLabelInk(p palette) style.Color {
+	return uikit.SidebarRowInk(p.dark, p.muted, p.text)
 }
 
 // railWorkspaceGroupRow draws a workspace's own row: a folder and the name, the
@@ -601,7 +616,7 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 	if t := a.current(); t != nil && sameWorkspace(t.Workspace, row) {
 		active = true
 	}
-	// The active group is emphasized in text; its child owns the selection fill.
+	// The active group is indicated by its folder; its child owns the selection fill.
 	el := uikit.SidebarRow("rail-ws-"+row, railSessionRowHeight, 0, false, p.hover, row)
 	el.Children(func() {
 		uikit.SidebarRowButton("rail-ws-btn-"+row, workspaceLabel(row), true, 10, func() { a.toggleRailGroup(row) }, func() {
@@ -609,8 +624,12 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 			if group.open {
 				folder = "folderopen"
 			}
-			uikit.SidebarRowIcon(iconImage(folder), a.secondaryInk())
-			uikit.SidebarRowLabel(workspaceLabel(row), railTreeLabelInk(p, active), active, false)
+			folderInk := p.muted
+			if active {
+				folderInk = p.accent
+			}
+			uikit.SidebarRowIcon(iconImage(folder), folderInk)
+			uikit.SidebarRowLabel(workspaceLabel(row), railTreeLabelInk(p), false)
 		})
 		railRowActions(el, p, railSessionRowHeight, func(show func() bool) {
 			open := tightIconAction("rail-ws-new-"+row, locales.Text("新建会话"), "plus", 18, func() {
@@ -621,6 +640,15 @@ func (a *desktop) railWorkspaceGroupRow(group railGroup, p palette) {
 				a.removeWorkspaceHistory(row)
 			})
 			railHoverAction(del, show, false)
+			if group.open && len(group.sessions) > railSessionBlockRows {
+				label, icon := locales.Text("更多会话"), "chevrondown"
+				if a.railSessionLists[workspaceKey(row)] != nil {
+					label, icon = locales.Text("收起更多会话"), "chevronup"
+				}
+				more := uikit.IconButtonSized("rail-ws-more-"+row, label, iconImage(icon), railSessionMoreSize, 14, uikit.IconQuiet,
+					func() { a.toggleRailSessionMore(row) }, a.secondaryInk())
+				railHoverAction(more, show, false)
+			}
 		})
 	})
 }
@@ -713,20 +741,21 @@ func (a *desktop) workspaceSessionIDs(root string) []string {
 // already resolved, so a row pays no lookup of its own. Sessions sit one step
 // right of their workspace's row: the tree reads by indentation alone.
 func (a *desktop) railSessionRow(t *conversation, entry backend.SessionIndexEntry, p palette) {
-	busy := entry.ID == sessionBusyID(a, entry.ID)
+	busy := a.railSessionBusy(entry.ID)
 	active := t != nil && t.ID == entry.ID
 	title := entry.Title
 	if title == "" {
 		title = locales.Text("会话")
 	}
-	row := uikit.SidebarRow(nil, railSessionRowHeight, railTreeIndent, active, p.hover,
-		fmt.Sprintf(locales.Text("%s\n%s · %d 条"), title, fmtTime(entry.UpdatedAt), entry.MessageCount))
+	row := uikit.SidebarRow(nil, railSessionRowHeight, railTreeIndent, active, p.hover, "")
 	row.Children(func() {
 		uikit.SidebarRowButton("rail-sess-btn-"+entry.ID, title, true, 0, func() { a.openSession(entry.ID) }, func() {
 			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(5), style.Align(style.Center)).Children(func() {
-				uikit.SidebarRowLabel(title, railTreeLabelInk(p, active), active, true)
-				if busy {
-					ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
+				uikit.SidebarRowLabel(title, railTreeLabelInk(p), true)
+				if busy != nil {
+					ui.Show(busy, func() {
+						ui.Box().Style(style.Width(5), style.Height(5), style.NoShrink(true), style.Radius(3), style.Background(p.accent))
+					})
 				}
 			})
 		})
@@ -735,13 +764,51 @@ func (a *desktop) railSessionRow(t *conversation, entry backend.SessionIndexEntr
 			rename := tightIconAction("rail-sess-rename-"+entry.ID, locales.Text("重命名会话"), "edit", 18, func() {
 				a.openSessionRename(entry.ID, title)
 			})
-			railHoverAction(rename, show, busy)
+			uikit.HoverActionWhen(rename, show, busy)
 			del := tightDangerIconAction("rail-sess-del-"+entry.ID, locales.Text("删除会话"), "close", 18, func() {
 				a.deleteSession(entry.ID, title)
 			})
-			railHoverAction(del, show, busy)
+			uikit.HoverActionWhen(del, show, busy)
 		})
 	})
+}
+
+// railSessionBusy binds only the live session's busy bit, not each streamed
+// token or the entire workspace index. Opening/selecting a different session
+// already rebuilds the route; history-only rows need no live binding.
+func (a *desktop) railSessionBusy(id string) func() bool {
+	for _, t := range a.tabs {
+		if t.ID == id {
+			activity := t.activityValue()
+			return ui.NewMemo(func() bool { return activity.Get().busy }).Get
+		}
+	}
+	if t := a.openSessions[id]; t != nil {
+		activity := t.activityValue()
+		return ui.NewMemo(func() bool { return activity.Get().busy }).Get
+	}
+	return nil
+}
+
+// sameRailSessionRows compares the visible projection of two indexes. The
+// backend supplies newest-first order; an unsorted caller is conservatively
+// treated as changed if timestamps differ, since the rail sorts per workspace.
+func sameRailSessionRows(old, next []backend.SessionIndexEntry) bool {
+	if len(old) != len(next) {
+		return false
+	}
+	timesEqual, ordered := true, true
+	for i, entry := range old {
+		other := next[i]
+		if entry.ID != other.ID || entry.Workspace != other.Workspace || entry.Title != other.Title {
+			return false
+		}
+		timesEqual = timesEqual && entry.UpdatedAt == other.UpdatedAt
+		if i > 0 && (old[i-1].UpdatedAt < entry.UpdatedAt || next[i-1].UpdatedAt < other.UpdatedAt) {
+			ordered = false
+		}
+	}
+	return timesEqual || ordered
 }
 
 func sessionBusyID(a *desktop, id string) string {
@@ -841,13 +908,15 @@ func (a *desktop) railSectionHeader(id, label string, open bool, tip string, tog
 	if open {
 		arrow = "chevrondown"
 	}
-	uikit.SidebarSectionHeader(id, label, railContentInset(), iconImage(arrow), toggle, func() {
+	uikit.SidebarSectionHeader(id, label, railContentInset(), iconImage(arrow), toggle, func(show func() bool) {
 		tone := uikit.IconQuiet
 		if searchOpen {
 			tone = uikit.IconAccentOn
 		}
-		uikit.IconButtonSized(id+"-search", locales.Text("搜索")+" · "+label, iconImage("search"), 22, 20*uikit.IconGlyphScale, tone, search, a.secondaryInk()).Style(style.NoShrink(true))
-		uikit.IconButtonSized(id+"-add", tip, iconImage("plus"), 22, 20*uikit.IconGlyphScale, uikit.IconQuiet, add, a.secondaryInk()).Style(style.NoShrink(true))
+		searchButton := uikit.IconButtonSized(id+"-search", locales.Text("搜索")+" · "+label, iconImage("search"), 22, 20*uikit.IconGlyphScale, tone, search, a.secondaryInk())
+		uikit.HoverAction(searchButton, func() bool { return searchOpen || show() }, false)
+		addButton := uikit.IconButtonSized(id+"-add", tip, iconImage("plus"), 22, 20*uikit.IconGlyphScale, uikit.IconQuiet, add, a.secondaryInk())
+		uikit.HoverAction(addButton, show, false)
 	}, a.secondaryInk())
 }
 

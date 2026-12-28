@@ -193,8 +193,8 @@ func TestSettingsConfigCoversEveryEditableField(t *testing.T) {
 	excluded := map[string]bool{
 		"AuthType": true, "OAuthAccountID": true, "ProviderName": true, "APIFormat": true,
 		"BaseURL": true, "APIKey": true, "APIKeys": true, "Model": true, "MaxTokens": true,
-		"ContextWindow": true, "TokenParam": true, "ReasoningTag": true, "VisionCapable": true,
-		"ReasoningEffort": true, "CustomHeaders": true, "ExtraRoots": true, "BackgroundImage": true,
+		"ContextWindow":   true,
+		"ReasoningEffort": true, "CustomHeaders": true, "CustomBody": true, "TokenField": true, "ExtraRoots": true, "BackgroundImage": true,
 		"LastSubagentModel": true, // The chat model picker owns this default.
 	}
 	want, actual := reflect.ValueOf(expected), reflect.ValueOf(got)

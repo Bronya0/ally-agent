@@ -125,6 +125,7 @@ start "" /b /wait .\ally-native.exe --headless --port 47821 --data-dir "D:\AllyD
 - 监听参数优先级：命令行 > 指定的 JSON 文件 > `ALLY_SERVER_HOST` /
   `ALLY_SERVER_PORT` 环境变量（兼容旧 `WAILS_SERVER_HOST` / `WAILS_SERVER_PORT`） > 默认值（127.0.0.1:47821）。
 - `--max-runs 16` 或 JSON 的 `maxRuns` 限制同时运行的会话任务数，默认 0 不限。等待答题也占名额，满载时新任务返回 429。这个上限不覆盖直接模型补全、定时任务或子代理并行调用。
+- 委派模型执行并发与会话数分别控制：通过 `PUT /api/v1/settings` 设置 `subagentConcurrency`（默认 4，范围 1–1000），超出执行容量的子代理排队，不限制待处理数量。模型定时任务也共用执行槽；降低并发不取消已经开始的任务。`toolConcurrency`（默认 4，范围 1–128）控制单代理每批工具及批量读取的并发数，文件读取仍有独立的实例级 IO 限流。两个字段均为实例持久化设置，而非 `--config` 启动参数。
 - `--workspace` 可省略：保留已有配置的工作区；创建会话时可以指定各自的服务器工作区。
 - 数据目录默认 `~/.ally_agent`，也可用 `ALLY_DATA_DIR`；`--data-dir` 优先。
 - 认证可用 `--token` / JSON 的 `token`，或 `--token-file` / `tokenFile`，
@@ -246,6 +247,11 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 `tool:error`、`run:done`、`run:error`。按 payload 的 `sessionId` /
 `runId` 在客户端分流；这是全实例事件流。
 
+`run:waiting_children`（主代理正常回复后等待子代理）、`run:done`、`run:error` 的
+`payload.steps` 是本轮主代理累计有效模型步骤数（含最终正常回复）。一次并行工具批次
+仍算一个模型步骤；失败重试、切换 Key、压缩请求及子代理工作不计入。等待后继续运行
+时累计而非清零；`modelRequests` 仍是供应商请求次数，不能代替步数。主代理不设固定步数上限，API 配置的运行超时及取消机制仍然有效。
+
 `ToolExec` 的超长错误在 `tool:error`（子代理为 `sub:tool:error`）中提供 `details`。
 成功保留日志时，`details.outputFilePath` 是 Ally 本机工作区中的日志路径，不是下载 URL；
 `details.outputFileIncomplete` 表示日志不完整。若错误预览使事件超过大小上限，
@@ -269,13 +275,17 @@ MCP 配置、服务凭证和事件流是实例共享的，不提供多租户隔�
 任务状态仍为取消或错误，尚未形成完整调用的工具不会执行。
 若供应商已交付正式图片，Ally 不会因随后断流而自动重跑生成；仅有预览时仍按正常规则重试。
 
-子代理更新的转交通知从 `run:attempt` 移到了 `run:delegate_received`。
-旧客户端应改从新事件的 payload 读取 `sessionId`、`runId` 和 `delegateUpdateCount`。
-新事件只在主代理对这批更新返回有效模型响应后发出。`run:attempt` 可带
+子代理更新的预览与接收回执分两步：`run:attempt` 可带
 `delegateUpdatePendingCount` 和 `delegateUpdates`，其中 `delegateUpdates` 列出本批更新
-对应的子代理 `id`、`role` 和 `status`，可在回复前逐条展示，不包含报告正文，也不是接收回执。
-请求失败或重试时应清除该次请求的待转交提示，直到新请求发出。
-这条通知不表示子代理或整轮任务已经完成。
+对应的子代理 `id`、`role`、`status`，结束报告如有停止原因还带 `stopReason`。
+客户端可在回复前逐条展示，不包含报告正文，也不是接收回执。
+`run:delegate_received` 只在主代理对这批更新返回有效模型响应后发出，
+payload 包含 `sessionId`、`runId` 和 `delegateUpdateCount`。
+大量报告按主模型估算上下文余量一次投递或分批，待回答的提问优先。每批独立确认，保留完整报告，尚未确认的更新仍按原规则补投。
+收到带 `discardCurrentResponse: true` 的重试、下一次 `run:attempt` 或最终取消/错误时，
+清除上一请求尚未确认的提示；无 discard 标记的底层重试（含切换 Key）沿用本次待确认提示。
+若重试期间子代理提问已失效，Ally 会重建请求并发出新的 `run:attempt`。
+接收回执不表示子代理成果已通过验收或整轮任务已经完成。
 
 SSE 消息示例：
 
@@ -298,8 +308,7 @@ data: {"name":"run:start","payload":{"sessionId":"...","runId":"..."},"seq":12,"
   Bearer header，可用支持流式读取的 fetch 客户端。
 - 消息和事件里出现的产物地址（`/generated-images/...`）同样要带 Bearer，
   浏览器直接打开会 401；用带 Token 的请求下载。
-- 该协议也兼容已有的独立网络事件服务 `/events`、`/poll`；桌面环境变量
-  `ALLY_NETWORK_EVENTS` 行为保留，无头不另外开启该监听器。
+- 事件只通过同端口无头 API 的 `/api/v1/events` 和 `/api/v1/events/poll` 提供。
 
 ## 退出与恢复
 

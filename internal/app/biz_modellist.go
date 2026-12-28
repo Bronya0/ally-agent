@@ -78,7 +78,7 @@ func (a *App) fetchModelListQuery(baseUrl, apiKey string, customHeaders map[stri
 	}
 	applyModelHeaders(req, cfg)
 
-	resp, err := proxyHTTPClient(cfg, true, 15*time.Second).Do(req)
+	resp, err := providerHTTPClient(cfg, true, 15*time.Second).Do(req)
 	if err != nil {
 		return nil, err
 	}

@@ -64,11 +64,12 @@ type Result struct {
 	FirstChangedLine int
 	LastChangedLine  int
 	Warnings         []string
+	mixedContent     []byte // restored decoded bytes, present only for changed mixed-EOL files
 }
 
-// NormalizeEditString converts Windows CRLF to Unix LF.
+// NormalizeEditString uses the same canonical line breaks as read.
 func NormalizeEditString(s string) string {
-	return strings.ReplaceAll(s, "\r\n", "\n")
+	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
 }
 
 // ValidateBatchTextChanges checks the model-facing batched changes form.
@@ -657,6 +658,17 @@ func appendAfterIndentationMatch(source, oldText, newText string, match indentat
 // validates overlaps, then assembles the result. Local and SSH callers share
 // this engine; later changes never search text introduced by earlier changes.
 func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, error) {
+	return applyBatchTextChanges(content, changes, nil)
+}
+
+// ApplyFileTextChanges also receives the decoded, unnormalized source. This
+// lets the existing ordered edit assembly preserve mixed line endings without
+// a second diff of the complete file or a list of every replaceAll match.
+func ApplyFileTextChanges(content string, decoded []byte, changes []TextChange) (*Result, int, error) {
+	return applyBatchTextChanges(content, changes, newMixedLineEndings(decoded))
+}
+
+func applyBatchTextChanges(content string, changes []TextChange, mixed *mixedLineEndings) (*Result, int, error) {
 	if err := ValidateBatchTextChanges(changes); err != nil {
 		return nil, 0, err
 	}
@@ -829,10 +841,22 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 	_, _, _ = walk(func(change locatedChange) {
 		builder.WriteString(content[cursor:change.start])
 		builder.WriteString(change.newText)
+		if mixed != nil {
+			mixed.unchanged(content[cursor:change.start])
+			mixed.replacement(content[change.start:change.end], change.newText)
+		}
 		cursor = change.end
 	})
 	builder.WriteString(content[cursor:])
 	updated := builder.String()
+	var mixedContent []byte
+	if mixed != nil {
+		mixed.unchanged(content[cursor:])
+		mixedContent, err = mixed.finish(updated)
+		if err != nil {
+			return nil, 0, err
+		}
+	}
 	if updated == content {
 		return nil, 0, toolerrors.New("E_NOOP", errors.New("changes produced no content changes"))
 	}
@@ -842,6 +866,7 @@ func ApplyBatchTextChanges(content string, changes []TextChange) (*Result, int, 
 		FirstChangedLine: changedRange.FirstChangedLine,
 		LastChangedLine:  changedRange.LastChangedLine,
 		Warnings:         warnings,
+		mixedContent:     mixedContent,
 	}, replacements, nil
 }
 

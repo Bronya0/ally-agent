@@ -4,6 +4,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -45,7 +46,7 @@ func TestSessionIndexCacheHandsOutCopies(t *testing.T) {
 	}
 }
 
-func TestSessionIndexFileMatchesMarshalIndent(t *testing.T) {
+func TestSessionIndexFileMatchesCompactJSON(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedChatTestApp(t)
 	for _, entry := range []SessionIndexEntry{
@@ -61,7 +62,7 @@ func TestSessionIndexFileMatchesMarshalIndent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := json.MarshalIndent(entries, "", "  ")
+	want, err := json.Marshal(entries)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +71,7 @@ func TestSessionIndexFileMatchesMarshalIndent(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Fatalf("index file differs from MarshalIndent output:\n got %q\nwant %q", got, want)
+		t.Fatalf("index file differs from compact JSON output:\n got %q\nwant %q", got, want)
 	}
 }
 
@@ -202,4 +203,42 @@ func TestSessionDiskIDScanSeparatesSnapshotsAndLegacyHistory(t *testing.T) {
 	if got := a.diskHistorySessionIDs(); !slices.Equal(got, want) {
 		t.Fatalf("history IDs: %q, want %q", got, want)
 	}
+}
+
+func BenchmarkSessionIndexWrite(b *testing.B) {
+	entries := make([]SessionIndexEntry, 2000)
+	for i := range entries {
+		entries[i] = SessionIndexEntry{ID: fmt.Sprintf("session-%d", i), Title: strings.Repeat("title", 15), Workspace: "D:/workspace/path", FirstPrompt: strings.Repeat("question ", 15), CreatedAt: 1000, UpdatedAt: int64(i + 1000)}
+	}
+	b.Run("PreviousIndented", func(b *testing.B) {
+		path := filepath.Join(b.TempDir(), "index.json")
+		var buf bytes.Buffer
+		enc := json.NewEncoder(&buf)
+		enc.SetIndent("", "  ")
+		b.ReportAllocs()
+		for range b.N {
+			buf.Reset()
+			if err := enc.Encode(entries); err != nil {
+				b.Fatal(err)
+			}
+			if err := writeAtomicBytes(path, bytes.TrimSuffix(buf.Bytes(), []byte{'\n'}), 0600); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if stat, err := os.Stat(path); err == nil {
+			b.ReportMetric(float64(stat.Size()), "file-B")
+		}
+	})
+	b.Run("Compact", func(b *testing.B) {
+		path := filepath.Join(b.TempDir(), "index.json")
+		b.ReportAllocs()
+		for range b.N {
+			if err := writeSessionIndexFile(path, entries); err != nil {
+				b.Fatal(err)
+			}
+		}
+		if stat, err := os.Stat(path); err == nil {
+			b.ReportMetric(float64(stat.Size()), "file-B")
+		}
+	})
 }

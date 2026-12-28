@@ -79,3 +79,28 @@ func TestFormFieldSharedCaptionAndValue(t *testing.T) {
 		})
 	}
 }
+
+func TestDialogActionsWrapWithinNarrowWidth(t *testing.T) {
+	labels := []string{"Restore default settings", "Cancel", "Apply changes"}
+	clicked := ""
+	tt := ui.NewTester(func() {
+		ui.Column().Style(s.Width(240)).Children(func() {
+			DialogActions(func() {
+				for _, label := range labels {
+					Action(label, ActionOptions{Small: true}).OnClick(func() { clicked = label })
+				}
+			})
+		})
+	}, 240, 180)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	for _, label := range labels {
+		item, ok := tt.AccessNamed(label)
+		if !ok || item.Offscreen || item.Bounds.X < 0 || item.Bounds.X+item.Bounds.W > 241 {
+			t.Fatalf("action %q outside narrow footer: %+v", label, item)
+		}
+		if err := tt.Click(label); err != nil || clicked != label {
+			t.Fatalf("cannot activate %q: %v", label, err)
+		}
+	}
+}

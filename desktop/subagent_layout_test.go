@@ -52,12 +52,12 @@ func TestSubagentReceiptsKeepDetailedReportsOutOfRestoredAndLiveChat(t *testing.
 	if !okReply || !okHeader || !okInput || !(reply.Y < header.Y && header.Y+header.H <= input.Y) {
 		t.Fatalf("status card is not between history and composer: reply=%v header=%v input=%v", reply, header, input)
 	}
-	for _, want := range []string{"读取文件", "Subagent · Spawn", "Restored reviewer", "Subagent · Status", "失败"} {
+	for _, want := range []string{"读取文件", "Subagent · Spawn", "Restored reviewer", "Subagent · Status"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing compact tool receipt %q: %v", want, tt.Texts())
 		}
 	}
-	for _, bad := range []string{"hidden spawn detail", "hidden former status error", "hidden former wait error", "Restored agent", "Restored report"} {
+	for _, bad := range []string{"失败", "hidden spawn detail", "hidden former status error", "hidden former wait error", "Restored agent", "Restored report"} {
 		if tt.HasText(bad) {
 			t.Fatalf("collapsed status card leaked %q into the main feed: %v", bad, tt.Texts())
 		}

@@ -404,6 +404,9 @@ func execSubagent(a *App, call toolCall) (any, []string, error) {
 	if err != nil {
 		return nil, warnings, err
 	}
+	if req.Answer != nil && (req.Action != "send" || req.Task != "") {
+		return nil, warnings, codedToolError("E_BAD_ARGS", errors.New("answer requires action=send without task"))
+	}
 	if !req.spawn() {
 		result, err := a.controlDelegate(call.sessionID, req)
 		return result, warnings, err

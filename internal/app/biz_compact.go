@@ -101,7 +101,7 @@ func clampCompactTimeoutSeconds(v int) int {
 // for the given session.
 func (a *App) compactSessionRunning(sessionID string) bool {
 	a.mu.Lock()
-	_, running := a.compactingSessions[sessionID]
+	_, running := a.compactingCancels[sessionID]
 	a.mu.Unlock()
 	return running
 }
@@ -231,19 +231,17 @@ func (a *App) compactSessionWithMode(parent context.Context, sessionID, instruct
 	// compactions on the same session would interleave saveHistory calls and
 	// pay for the LLM request twice. Guard at the session level so other
 	// sessions compact independently.
-	if _, running := a.compactingSessions[sessionID]; running {
+	if _, running := a.compactingCancels[sessionID]; running {
 		a.mu.Unlock()
 		return nil, errSessionCompacting
 	}
 	// The summary LLM call runs on a cancellable child of the app context so
 	// CancelCompaction (ESC) can abort it mid-flight.
 	ctx, cancel := context.WithCancel(parent)
-	a.compactingSessions[sessionID] = struct{}{}
 	a.compactingCancels[sessionID] = cancel
 	a.mu.Unlock()
 	defer func() {
 		a.mu.Lock()
-		delete(a.compactingSessions, sessionID)
 		delete(a.compactingCancels, sessionID)
 		a.mu.Unlock()
 		cancel()
@@ -326,7 +324,7 @@ func (a *App) compactRunHistory(ctx context.Context, cfg ConfigState, sessionID,
 			return nil, nil, err
 		}
 		compacted := a.loadSessionHistoryCopy(sessionID)
-		messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
+		messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg), req.ToolMode)
 		messages = append(messages, compacted...)
 		result["sessionId"] = sessionID
 		result["reason"] = reason
@@ -345,7 +343,7 @@ func (a *App) compactRunHistory(ctx context.Context, cfg ConfigState, sessionID,
 	a.mu.Lock()
 	compacted := sanitizeHistoryMessages(a.histories[sessionID])
 	a.mu.Unlock()
-	messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
+	messages := a.buildSessionPrefixMessages(sessionID, cfg, a.listCachedSkillsForConfig(cfg), req.ToolMode)
 	messages = append(messages, compacted...)
 	if strings.TrimSpace(req.Message) != "" || len(req.Attachments) > 0 || len(req.Messages) > 0 {
 		if latest, ok := latestCompactUserInput(h); ok {
@@ -429,8 +427,7 @@ func (a *App) saveRewrittenHistory(sessionID string, history []openai.ChatComple
 	inMemory, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileMemory)
 	task = projectHistoryTask(task, history, inMemory, origins)
 	if a.sessionsDir != "" {
-		disk := sanitizeHistoryMessagesForDisk(inMemory)
-		payload := a.modelHistoryPayloadForStorage(sessionID, disk, inMemory, task, replayOffset)
+		payload := a.modelHistoryPayloadForStorage(sessionID, inMemory, task, replayOffset)
 		if err := a.writeSessionHistory(sessionID, payload); err != nil {
 			return fmt.Errorf("save rewritten history: %w", err)
 		}
@@ -534,13 +531,16 @@ func (a *App) summarizeCompactHistory(ctx context.Context, cfg ConfigState, inst
 	compactPrompt := `The conversation context is getting long and is being compacted. Write a concise, structured handoff that lets the next assistant continue the work from its current state after the conversation history is replaced.
 
 LANGUAGE AND OUTPUT:
-- Write in the user's primary language, including the headings. Use the seven sections below, in order, with short factual bullets. If a section has no relevant information, say "None" in the user's language; do not invent content to fill it.
+- Write in the user's primary language, including the headings. Use the eight sections below, in order, with short factual bullets. If a section has no relevant information, say "None" in the user's language; do not invent content to fill it.
 - Output only the Markdown summary. Do not call tools, answer the user's task, or continue the work.
 
 CONTINUITY AND REQUIREMENTS:
 - Use any previous compaction summary as the baseline and update it with the newer messages, even if it used different headings. Preserve every still-effective goal, requirement, and user constraint across repeated compactions; do not silently weaken or drop them for brevity.
 - Express the current effective requirements after all clarifications. The user's latest explicit correction supersedes an older conflicting instruction; a follow-up question or status request does not by itself cancel unfinished work. Do not revive superseded requirements or recount the history of their changes unless it affects the next action.
 - Keep exact wording where it affects scope, prohibitions, acceptance criteria, or permission. Distinguish user requirements from assistant proposals, confirmed facts from hypotheses, and planned actions from executed or verified actions.
+
+## Original User Requirements / 用户原始需求概述
+Briefly recap the user's original requests and meaningful follow-up instructions in chronological order, including the intended outcome, concrete deliverables, and important corrections. Use the user's own wording for distinctions that matter; preserve it across repeated compactions, rather than replacing it with the assistant's interpretation. Identify changed or superseded requirements as such; never reconstruct missing wording or treat generated summaries, tool results, or assistant proposals as new user requests. Keep this section concise and avoid duplicating the current effective requirements below.
 
 ## Goal / 目标
 The active objective, expected deliverable, and explicit acceptance criteria. Include other unfinished user requests that remain in scope; make clear which task is currently active.
@@ -592,7 +592,7 @@ INFORMATION BUDGET:
 	if compactionMaxTokens <= 0 {
 		compactionMaxTokens = defaultMaxTokensForAPIFormat(cfg.APIFormat)
 	}
-	summary, usage, err := a.streamModelTextWithUsage(perfReason(ctx, "compaction"), cfg, cfg.Model, compactionMessages, compactionMaxTokens, onDelta)
+	summary, usage, err := a.streamModelTextWithUsage(ctx, cfg, cfg.Model, compactionMessages, compactionMaxTokens, onDelta)
 	if err != nil {
 		// The model and endpoint belong in the error: the transport error only
 		// names the URL, which is exactly what the user cannot map back to a

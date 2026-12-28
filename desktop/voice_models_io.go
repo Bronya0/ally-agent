@@ -74,7 +74,7 @@ func (a *desktop) importVoiceModels() {
 			if s == nil || s.busy.Peek() {
 				return
 			}
-			next := cloneVoiceModelConfigs(s.models)
+			next := backend.CloneVoiceModels(s.models)
 			added, updated := 0, 0
 			for _, model := range imported {
 				found := -1
@@ -102,7 +102,7 @@ func (a *desktop) importVoiceModels() {
 
 func (a *desktop) exportVoiceModels() {
 	a.ensureVoiceModels()
-	models := cloneVoiceModelConfigs(a.voiceModels.models)
+	models := backend.CloneVoiceModels(a.voiceModels.models)
 	// Credentials are deliberately omitted from portable exports, including keys
 	// entered as custom Authorization / API-key headers.
 	for i := range models {
@@ -132,14 +132,14 @@ func (a *desktop) commitVoiceModels(models []backend.VoiceModelConfig, success s
 		return
 	}
 	s.busy.Set(true)
-	next := cloneVoiceModelConfigs(models)
+	next := backend.CloneVoiceModels(models)
 	a.commitModelConfig(func() error { return a.core.SaveNativeVoiceModels(next) }, func(cfg backend.ConfigState, err error) {
 		s.busy.Set(false)
 		if err != nil {
 			a.notifyError(err.Error())
 			return
 		}
-		s.models = cloneVoiceModelConfigs(cfg.VoiceModels)
+		s.models = backend.CloneVoiceModels(cfg.VoiceModels)
 		s.lines = nil
 		if closeForm {
 			s.formOpen.Set(false)

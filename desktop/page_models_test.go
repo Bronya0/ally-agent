@@ -26,6 +26,38 @@ func clickModelRole(t *testing.T, tt *ui.Tester, role ui.AccessRole, label strin
 	tt.ClickAt(control.Bounds.Center())
 }
 
+func TestModelProviderFilterRestoresSelectionAndClonesVisibleRow(t *testing.T) {
+	a := &desktop{ready: true, page: "models", prefs: defaultPrefs(), config: backend.ConfigState{Models: []backend.ModelConfig{
+		{ProviderName: "Atlas", Model: "a-chat"},
+		{ProviderName: "Beacon", Model: "b-chat", APIKey: "fixture", ContextWindow: 1000000, MaxTokens: 384000},
+	}}}
+	tt := ui.NewTester(a.view, 960, 680)
+	t.Cleanup(tt.Close)
+	clickModelRole(t, tt, ui.RoleTab, "Beacon")
+	if !tt.HasExactText("b-chat") || tt.HasExactText("a-chat") {
+		t.Fatal("selecting a provider did not switch the list")
+	}
+	clickModelControl(t, tt, "搜索模型")
+	tt.Type("a-chat")
+	if !tt.HasExactText("a-chat") || tt.HasExactText("b-chat") {
+		t.Fatal("search did not reveal a result from another provider")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.modelSearch.Peek() != "" || !tt.Focused(locales.Text("搜索模型")) || !tt.HasExactText("b-chat") || tt.HasExactText("a-chat") {
+		t.Fatal("clearing the query lost focus or the previously selected provider")
+	}
+	if !tt.HasExactText("1m / 384k") {
+		t.Fatal("model token tags are missing")
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, locales.Text("删除")); !ok {
+		t.Fatal("delete is not directly available on the model row")
+	}
+	clickModelControl(t, tt, "复制")
+	if !a.modelForm.Open.Peek() || !a.modelForm.CloneMode || a.modelDraft.ProviderName != "Beacon" || a.modelDraft.Model != "b-chat" || a.modelDraft.APIKey != "" {
+		t.Fatal("copy did not start a credential-free draft of the visible model")
+	}
+}
+
 func TestModelManagementRefreshKeepsImageDraftAndFocus(t *testing.T) {
 	saved := backend.ImageModelConfig{ProviderName: "Fixture", Model: "image-fixture", Protocol: "openai-images", BaseURL: "https://example.invalid/v1"}
 	a := &desktop{ready: true, page: "models", prefs: defaultPrefs(), config: backend.ConfigState{

@@ -36,13 +36,10 @@ func TestVoiceRowLinesAreCached(t *testing.T) {
 	if first.providerLine != "SiliconFlow · https://api.siliconflow.cn/v1/audio/transcriptions" || first.modelLine != "模型：SenseVoiceSmall" {
 		t.Fatalf("lines = %+v", first)
 	}
-	if len(s.lines) != 1 {
-		t.Fatalf("cache size = %d", len(s.lines))
-	}
-	// Same fields: the cached struct comes back and nothing is rewritten.
-	second := s.rowLines(model)
-	if second.providerLine != first.providerLine || len(s.lines) != 1 {
-		t.Fatalf("cache miss on unchanged fields: %+v", second)
+	var cached voiceRowLines
+	allocs := testing.AllocsPerRun(10, func() { cached = s.rowLines(model) })
+	if cached != first || allocs != 0 {
+		t.Fatalf("unchanged row: got %+v, %.1f allocations per lookup", cached, allocs)
 	}
 	// A changed endpoint must rebuild the line.
 	model.Endpoint = "http://127.0.0.1:8786/v1/audio/transcriptions"
@@ -53,20 +50,6 @@ func TestVoiceRowLinesAreCached(t *testing.T) {
 	model.Model = ""
 	if got := s.rowLines(model).modelLine; got != "" {
 		t.Fatalf("model line = %q, want empty", got)
-	}
-}
-
-// A model file written before the ASR/TTS split has no kind; it must import as ASR
-// instead of being rejected.
-func TestImportedVoiceModelIsASRWithoutKind(t *testing.T) {
-	const file = `{"kind":"ally-voice-models","formatVersion":1,"models":[
-		{"id":"old","endpoint":"http://127.0.0.1:8786/v1/audio/transcriptions"}]}`
-	models, err := parseVoiceModelFile([]byte(file))
-	if err != nil {
-		t.Fatalf("import failed: %v", err)
-	}
-	if len(models) != 1 || models[0].Kind != backend.VoiceKindASR {
-		t.Fatalf("imported kind = %+v, want asr", models)
 	}
 }
 
@@ -115,21 +98,17 @@ func TestSettingsPendingEditsSeesPrefsFields(t *testing.T) {
 // then validation rejected the model as "bearer / header".
 func TestImportedVoiceModelUsesBackendDefaults(t *testing.T) {
 	const file = `{"kind":"ally-voice-models","formatVersion":1,"models":[
+		{"id":"old","endpoint":"http://127.0.0.1:8786/v1/audio/transcriptions"},
 		{"id":"imported","protocol":"chat_audio","endpoint":"https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions","model":"qwen3-asr-flash"}]}`
 	models, err := parseVoiceModelFile([]byte(file))
 	if err != nil {
 		t.Fatalf("import failed: %v", err)
 	}
-	if len(models) != 1 {
-		t.Fatalf("models = %+v", models)
+	if len(models) != 2 || models[0].ID != "old" || models[0].Kind != backend.VoiceKindASR {
+		t.Fatalf("legacy model without a category should import as ASR: %+v", models)
 	}
-	if models[0].AuthMode != "bearer" {
-		t.Fatalf("authMode = %q, want the chat_audio default bearer", models[0].AuthMode)
-	}
-	// A remote endpoint must not be labelled local just because the field was
-	// omitted.
-	if models[0].Deployment != "api" {
-		t.Fatalf("deployment = %q, want api for a remote host", models[0].Deployment)
+	if remote := models[1]; remote.ID != "imported" || remote.AuthMode != "bearer" || remote.Deployment != "api" {
+		t.Fatalf("wrong defaults for remote chat_audio: %+v", remote)
 	}
 }
 

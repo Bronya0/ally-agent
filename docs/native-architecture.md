@@ -17,4 +17,4 @@ UI 状态仅在主线程修改。后台工作通过 `Window.Update` 发布结果
 
 新增页面时使用 `page_<功能>.go`，在 `window.go` 的页面路由中组合；优先复用 `widgets.go` 的表单、弹窗和主题浮层。后台业务进入 `internal/app` 或独立工具包，避免继续堆到页面渲染函数中。
 
-`migration/legacy-host/*.txt` 仅保存旧宿主迁移参考，不参与 Go 构建。其他 `docs/*.md` 保留原项目后端设计资料，涉及 Wails/Vue 的历史描述不代表本分支的界面实现。
+旧宿主迁移代码保留在 Git 历史中，不参与 Go 构建。其他 `docs/*.md` 保留原项目后端设计资料，涉及 Wails/Vue 的历史描述不代表本分支的界面实现。

@@ -9,7 +9,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"golang.org/x/image/draw"
 )
 
 const (
@@ -61,6 +60,9 @@ func (a *desktop) openImagePreview(t *conversation, att map[string]any) {
 	}
 	a.closeImagePreview()
 	p := &imagePreview{Open: openedSurface(), conversation: t, id: str(att, "id"), name: str(att, "name"), cancel: make(chan struct{})}
+	if attachmentIsToolImage(att) {
+		p.name = locales.Text("图片预览")
+	}
 	if p.name == "" {
 		p.name = locales.Text("图片")
 	}
@@ -116,11 +118,11 @@ func (a *desktop) decodePreviewCopy(p *imagePreview, ref, dataURL string) {
 }
 
 func (a *desktop) decodeImagePreviewBitmap(ref, dataURL string, limit int) (*ui.Bitmap, error) {
-	img, err := a.decodeAttachmentImage(ref, dataURL)
+	data, err := a.readAttachmentImage(ref, dataURL)
 	if err != nil {
 		return nil, err
 	}
-	return ui.NewBitmap(resizeImageWithScaler(img, limit, draw.ApproxBiLinear)), nil
+	return ui.DecodeBitmapScaled(data, limit)
 }
 
 // A cancelled waiter must not keep a slot, even when cancellation races with

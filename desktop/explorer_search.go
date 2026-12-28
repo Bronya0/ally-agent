@@ -55,7 +55,7 @@ func (a *desktop) searchFiles(query string) {
 		return
 	}
 	t := a.current()
-	if t == nil || a.core == nil || a.win == nil {
+	if t == nil || strings.TrimSpace(t.Workspace) == "" || a.core == nil || a.win == nil {
 		return
 	}
 	s := &a.filesF.Search
@@ -93,7 +93,6 @@ func (a *desktop) searchFiles(query string) {
 			for path := range opened {
 				a.expandedFiles().Add(path)
 			}
-			a.reindexFileTree()
 			s.Note = fmt.Sprintf(locales.Text("找到 %d 个文件"), len(result.Entries))
 			if result.Truncated {
 				s.Note += locales.Text("（结果受限，请缩小范围）")
@@ -101,6 +100,7 @@ func (a *desktop) searchFiles(query string) {
 			if err != nil {
 				s.Note = locales.Text("搜索未完成：") + err.Error()
 			}
+			a.reindexFileTree()
 		})
 	}()
 }
@@ -125,8 +125,11 @@ func explorerSearchTree(files []backend.FileEntry) ([]backend.FileEntry, map[str
 			}
 			dir := i < len(parts)-1
 			if !seen[current] {
-				entry := file
-				entry.Path, entry.Name, entry.Dir = current, name, dir
+				entry := backend.FileEntry{Path: current, Name: name, Dir: dir}
+				if !dir {
+					entry = file
+					entry.Path, entry.Name = current, name
+				}
 				children[parent] = append(children[parent], entry)
 				seen[current] = true
 			}

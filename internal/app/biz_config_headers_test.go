@@ -123,7 +123,9 @@ func TestModelRequestCarriesCustomHeaders(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	var sawAuth, sawRelay, sawVersion bool
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	cfg := ConfigState{APIFormat: apiFormatOpenAIChat, APIKeys: []string{"test-key"}, Model: "test-model", MaxTokens: 64,
+		CustomHeaders: map[string]string{"Authorization": "Gateway-Token", "X-Relay-Route": "premium", "x-api-version": "2023-06-01"}}
+	cfg.BaseURL = offlineEndpoint(t, &cfg, func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		sawAuth = r.Header.Get("Authorization") == "Gateway-Token"
 		sawRelay = r.Header.Get("X-Relay-Route") == "premium"
@@ -133,21 +135,13 @@ func TestModelRequestCarriesCustomHeaders(t *testing.T) {
 		fmt.Fprint(w, sseChatChunk("ok"))
 		fmt.Fprint(w, sseChatFinishChunk("stop"))
 		fmt.Fprint(w, sseDone)
-	}))
-	defer server.Close()
+	})
 
 	app := newIsolatedTestApp(t)
 	app.initialized = true
 	result, err := app.streamModelResponse(
 		context.Background(),
-		ConfigState{
-			APIFormat:     apiFormatOpenAIChat,
-			BaseURL:       server.URL,
-			APIKeys:       []string{"test-key"},
-			Model:         "test-model",
-			MaxTokens:     64,
-			CustomHeaders: map[string]string{"Authorization": "Gateway-Token", "X-Relay-Route": "premium", "x-api-version": "2023-06-01"},
-		},
+		cfg,
 		"test-model", nil, nil, nil,
 	)
 	if err != nil {

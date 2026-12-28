@@ -11,22 +11,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/egoist/mygo"
-	openai "github.com/sashabaranov/go-openai"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo"
+	openai "github.com/sashabaranov/go-openai"
 )
 
-// The legacy field name is retained so Agent core code stays unchanged.
-type wailsAppHandle struct {
-	app    *mygo.Application
-	window *mygo.Window
-}
+// Keep the MyGo type at the native host boundary.
+type nativeWindow = mygo.Window
 
-func (a *App) SetNativeWindow(w *mygo.Window) { a.wails = &wailsAppHandle{app: mygo.App, window: w} }
+func (a *App) SetNativeWindow(w *mygo.Window) { a.window = w }
 
 type nativeEventSink struct{ send func(string, any) }
 
@@ -52,9 +50,9 @@ func (a *App) StartNative(ctx context.Context, send func(string, any)) error {
 func (a *App) ShutdownNative() error { return a.stopRuntime(20 * time.Second) }
 func (a *App) quitApp()              { mygo.App.Quit() }
 func (a *App) showMainWindow() {
-	if a.wails != nil && a.wails.window != nil {
-		a.wails.window.Show()
-		a.wails.window.Focus()
+	if a.window != nil {
+		a.window.Show()
+		a.window.Focus()
 	}
 }
 func (a *App) ShowMainWindow() { a.showMainWindow() }
@@ -205,7 +203,7 @@ type contextMessage struct {
 // ExportSessionContext renders the assembled model context, not the display
 // transcript. It shares message assembly and role projection with requests,
 // before provider-specific formatting and run-only notices.
-func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, error) {
+func (a *App) ExportSessionContext(sessionID string, cfg ConfigState, modes ...string) (string, error) {
 	if err := a.ensureInitialized(); err != nil {
 		return "", err
 	}
@@ -214,11 +212,28 @@ func (a *App) ExportSessionContext(sessionID string, cfg ConfigState) (string, e
 	cfg = a.effectiveConfig(cfg)
 	cfg.APIKey, cfg.APIKeys = "", nil
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
-	preload := a.sessionContextForPreview(sessionID, cfg, a.listCachedSkillsForConfig(cfg))
+	ctx := context.Background()
+	mode := StandardMode
+	if len(modes) > 0 {
+		mode = NormalizeToolMode(modes[0])
+	}
+	preload := sessionContextForMode(a.sessionContextForPreview(sessionID, cfg, a.listCachedSkillsForConfig(cfg)), mode)
 	prefix := sessionPrefixMessages(preload, a.peekSessionWorkspaceMap(sessionID, cfg))
-	catalog := a.sessionMcpCatalog(context.Background(), sessionID, cfg, false)
-	prefix = withSessionContextBlock(prefix, catalog.content)
-	messages := wireRequestMessages(a.buildMessagesWithPrefix(ChatRequest{SessionID: sessionID}, cfg, prefix))
+	var direct []openai.Tool
+	if mode != ChatMode {
+		direct = a.sessionToolsetForBreakdown(sessionID, cfg)
+	}
+	direct, ctx = toolModePresentation(ctx, direct, mode)
+	prefix = withToolModeSystemPrompt(prefix, ctx, direct, mode)
+	content := ""
+	if mode != ChatMode {
+		content = a.sessionMcpCatalog(ctx, sessionID, cfg, false).content
+		if mode == PTCMode {
+			content = ptcMcpCatalog(content)
+		}
+	}
+	prefix = withSessionContextBlock(prefix, content)
+	messages := wireRequestMessages(a.assembleMessages(ChatRequest{SessionID: sessionID}, cfg, prefix))
 	out := make([]contextMessage, 0, len(messages))
 	for _, m := range messages {
 		var content any = m.Content

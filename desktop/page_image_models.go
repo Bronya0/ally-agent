@@ -47,9 +47,9 @@ func (a *desktop) imageModelsSection() {
 	models := a.filteredImageModels(s)
 
 	if len(s.config.Models) == 0 {
-		emptyState(locales.Text("尚未配置生图模型"), locales.Text("点击“添加”创建第一个生图模型。"), a.secondaryInk())
+		uikit.EmptyPanel(iconImage("image"), locales.Text("尚未配置生图模型"), locales.Text("点击“添加”创建第一个生图模型。"), nil)
 	} else if len(models) == 0 {
-		emptyState(locales.Text("没有匹配的模型"), locales.Text("清空上方搜索框可查看全部模型。"), a.secondaryInk())
+		uikit.EmptyPanel(iconImage("search"), locales.Text("没有匹配的模型"), locales.Text("清空上方搜索框可查看全部模型。"), nil)
 	} else {
 		for _, m := range models {
 			m := m
@@ -73,7 +73,7 @@ func (a *desktop) imageModelsSection() {
 				cardFlat(locales.Text("测试")).Disabled(s.busy).OnClick(func() {
 					s.openTest(*imageIdentity(m))
 				})
-				cardDanger(locales.Text("删除")).Disabled(s.busy).OnClick(func() {
+				cardDanger(locales.Text("删除")).Disabled(s.busy.Get).OnClick(func() {
 					a.deleteImageModel(m)
 				})
 			}}, func() {

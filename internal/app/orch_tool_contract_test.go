@@ -68,7 +68,7 @@ func TestDisabledBuiltinFollowsInjectedTools(t *testing.T) {
 	existing := withBuiltinToolAvailability(context.Background(), a.buildToolsForSession("existing", cfg))
 	cfg.DisabledTools = []string{"CALCULATE"}
 	fresh := withBuiltinToolAvailability(context.Background(), a.buildToolsForSession("fresh", cfg))
-	child := withBuiltinToolAvailability(existing, a.subagentTools(cfg))
+	child := withBuiltinToolAvailability(existing, subagentTools(cfg, false))
 	for _, tc := range []struct {
 		name    string
 		ctx     context.Context

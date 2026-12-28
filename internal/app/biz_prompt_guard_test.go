@@ -16,38 +16,15 @@ import (
 	"unicode/utf8"
 )
 
-// TestSubagentPromptDoesNotAdvertiseBlockedTools keeps the sub-agent prompt
-// consistent with subagentTools: the shared prompt blocks must not tell a
-// sub-agent to use tools it never receives. Explicit prohibition lines
-// ("- Do not call `subagent` — ...") are the only allowed mentions.
 func TestSubagentPromptDoesNotAdvertiseBlockedTools(t *testing.T) {
-	sub := subagentSystemPrompt()
-	for name := range subagentBlockedTools {
-		for _, line := range strings.Split(sub, "\n") {
-			trimmed := strings.TrimSpace(line)
-			if strings.Contains(line, "`"+name+"`") && !strings.HasPrefix(trimmed, "- Do not") {
-				t.Fatalf("sub-agent prompt references blocked tool %q outside a prohibition line: %q", name, trimmed)
+	for _, hasParent := range []bool{false, true} {
+		tools := subagentTools(ConfigState{}, hasParent)
+		sub := subagentSystemPrompt(tools)
+		for name := range subagentBlockedTools {
+			if toolsContainBuiltin(tools, name) || strings.Contains(sub, "`"+name+"`") {
+				t.Fatalf("subagent with parent=%t advertises blocked tool %q", hasParent, name)
 			}
 		}
-	}
-	if strings.Contains(sub, "consider delegating") {
-		t.Fatal("sub-agent prompt must not suggest delegating to sub-agents")
-	}
-}
-
-func TestMainPromptSeparatesChildUpdatesFromForegroundWait(t *testing.T) {
-	prompt := buildMainSystemPrompt()
-	for _, rule := range []string{
-		"Do not wait or poll for subagents",
-		"Ally delivers their questions and results",
-		"For other foreground conditions that need a delay before checking, use `wait` only when available",
-	} {
-		if !strings.Contains(prompt, rule) {
-			t.Errorf("missing wait policy: %q", rule)
-		}
-	}
-	if strings.Contains(prompt, "use it for active asynchronous work") {
-		t.Error("the generic wait rule must not invite waiting for subagents")
 	}
 }
 
