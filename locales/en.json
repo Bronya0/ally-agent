@@ -2025,5 +2025,9 @@
   "ui_e910775e3236": "Custom request body (JSON)",
   "ui_daf4c5d2e949": "Custom request body",
   "ui_0ce2f04ac59d": "Custom request body must be a JSON object",
-  "ui_cf2794a1e573": "Override automatic parameters; null removes a field. Leave blank to keep defaults. Core message and tool fields are protected."
+  "ui_cf2794a1e573": "Override automatic parameters; null removes a field. Leave blank to keep defaults. Core message and tool fields are protected.",
+  "ui_cd3266d91ae1": "Delete account",
+  "ui_delete_chatgpt_models": "This will also delete all model configurations linked to this account. This cannot be undone.",
+  "ui_f0df70b14004": "Account deleted",
+  "ui_e8b86f67d0f3": "Local account deleted, but the remote authorization was not revoked."
 }

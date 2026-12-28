@@ -450,7 +450,7 @@ func (a *desktop) chatModelFields() {
 	auth := a.modelDraft.AuthType
 	authOptions := []uikit.Option{{Value: "api_key", Label: locales.Text("API Key 认证")}, {Value: "chatgpt_oauth", Label: locales.Text("ChatGPT 登录")}}
 
-	uikit.SelectField(&auth, authOptions, a.secondaryInk()).Key("model-auth").Label(locales.Text("认证方式")).Style(style.Width(style.Fill)).OnChange(func() {
+	uikit.SelectField(&auth, authOptions, a.secondaryInk()).Key("model-auth").Label(locales.Text("认证方式")).Style(style.Width(style.Fill)).Disabled(a.modelSaving.Get).OnChange(func() {
 		a.changeModelAuth(auth)
 	})
 	if a.modelForm.CloneMode {

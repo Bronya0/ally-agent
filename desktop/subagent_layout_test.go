@@ -52,7 +52,10 @@ func TestSubagentReceiptsKeepDetailedReportsOutOfRestoredAndLiveChat(t *testing.
 	if !okReply || !okHeader || !okInput || !(reply.Y < header.Y && header.Y+header.H <= input.Y) {
 		t.Fatalf("status card is not between history and composer: reply=%v header=%v input=%v", reply, header, input)
 	}
-	for _, want := range []string{"读取文件", "Subagent · Spawn", "Restored reviewer", "Subagent · Status"} {
+	if !tt.HasExactText(locales.Text("工具目的 ")+"read") || !tt.HasText("a.go") {
+		t.Fatalf("restoring delegate receipts lost the adjacent file read: %v", tt.Texts())
+	}
+	for _, want := range []string{"Subagent · Spawn", "Restored reviewer", "Subagent · Status"} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing compact tool receipt %q: %v", want, tt.Texts())
 		}

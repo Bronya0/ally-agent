@@ -32,6 +32,7 @@ const requestedScopes = "openid profile email offline_access resource.invoke cha
 
 var errSession = errors.New("ChatGPT sign-in required")
 var errPermission = errors.New("ChatGPT plan permission required")
+var errAccountNotFound = errors.New("ChatGPT account registration not found")
 
 // IsPermanent prevents runtime retries from looping on a signed-out account,
 // missing consent or a terminal refresh error. Network/5xx failures retain their
@@ -127,11 +128,18 @@ func randomValue() string {
 	}
 	return base64.RawURLEncoding.EncodeToString(b)
 }
-func find(v *vault, id string) *credential {
+func (v *vault) accountIndex(id string) int {
 	for i := range v.Accounts {
 		if v.Accounts[i].ID == id {
-			return &v.Accounts[i]
+			return i
 		}
+	}
+	return -1
+}
+
+func find(v *vault, id string) *credential {
+	if i := v.accountIndex(id); i >= 0 {
+		return &v.Accounts[i]
 	}
 	return nil
 }
@@ -155,7 +163,7 @@ func (m *Manager) Login(ctx context.Context, client *http.Client, id string, con
 		if id != "" {
 			c := find(v, id)
 			if c == nil {
-				return false, errors.New("ChatGPT account registration not found")
+				return false, errAccountNotFound
 			}
 			original = *c
 		}
@@ -453,10 +461,11 @@ func (m *Manager) Logout(ctx context.Context, client *http.Client, id string) (L
 	m.mu.Unlock()
 	result := LogoutResult{}
 	err := m.withVault(ctx, func(v *vault) (bool, error) {
-		c := find(v, id)
-		if c == nil {
-			return false, errors.New("ChatGPT account registration not found")
+		idx := v.accountIndex(id)
+		if idx < 0 {
+			return false, errAccountNotFound
 		}
+		c := &v.Accounts[idx]
 		if c.Refresh != "" {
 			if p, err := m.provider(ctx, client); err == nil {
 				var metadata struct {
@@ -487,13 +496,19 @@ func (m *Manager) Logout(ctx context.Context, client *http.Client, id string) (L
 				}
 			}
 		}
-		c.clear()
+		v.Accounts = slices.Delete(v.Accounts, idx, idx+1)
 		result.LocalCleared = true
 		return true, nil
 	})
 	if err != nil {
 		result.LocalCleared = false
+		if !errors.Is(err, errAccountNotFound) {
+			return result, err
+		}
 	}
+	m.mu.Lock()
+	delete(m.paused, id)
+	m.mu.Unlock()
 	return result, err
 }
 func validEndpoint(endpoint, issuer string) bool {

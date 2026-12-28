@@ -125,6 +125,40 @@ func (a *App) DeleteNativeModel(id ModelIdentity) error {
 		return nil
 	})
 }
+
+// DeleteChatGPTAccountModels removes saved models bound to a deleted OAuth account.
+func (a *App) DeleteChatGPTAccountModels(accountID string) ([]ModelConfig, error) {
+	if accountID == "" {
+		return nil, nil
+	}
+	if err := a.ensureInitialized(); err != nil {
+		return nil, err
+	}
+	var removed []ModelConfig
+	err := a.commitConfig(func(cfg *ConfigState) error {
+		for i := 0; i < len(cfg.Models); {
+			m := cfg.Models[i]
+			if m.AuthType != authChatGPTOAuth || m.OAuthAccountID != accountID {
+				i++
+				continue
+			}
+			removed = append(removed, m)
+			removeModelEntry(cfg, i)
+		}
+		if len(removed) == 0 {
+			return errNativeModelUnchanged
+		}
+		return nil
+	})
+	if errors.Is(err, errNativeModelUnchanged) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return removed, nil
+}
+
 func (a *App) SelectNativeModel(id ModelIdentity) error {
 	if err := a.ensureInitialized(); err != nil {
 		return err
