@@ -134,6 +134,24 @@ func (a *desktop) loadOAuthAccounts() {
 	}()
 }
 
+func (v *oauthView) finishDeletion(id string, accounts []chatgpt.Account, reloadErr error, result chatgpt.LogoutResult) {
+	if reloadErr == nil {
+		v.accounts = accounts
+	} else {
+		kept := make([]chatgpt.Account, 0, len(v.accounts))
+		for _, account := range v.accounts {
+			if account.ID != id {
+				kept = append(kept, account)
+			}
+		}
+		v.accounts = kept
+	}
+	v.notice = locales.Text("账号已删除")
+	if !result.RemoteRevoked {
+		v.notice = locales.Text("本地账号已删除，远程授权未撤销")
+	}
+}
+
 func (o oauthView) account(id string) *chatgpt.Account {
 	for i := range o.accounts {
 		if o.accounts[i].ID == id {
@@ -247,45 +265,70 @@ func (a *desktop) loginOAuth(id string, enablePlan bool) {
 
 func (a *desktop) logoutOAuth() {
 	o := a.oauth
-	if o == nil || o.peek().busy || o.peek().loggingOut || a.core == nil {
+	if o == nil || o.peek().busy || o.peek().loggingOut || a.core == nil || a.modelSaving.Peek() || a.closing {
 		return
 	}
 	id := a.modelDraft.OAuthAccountID
-	if id == "" {
+	account := o.peek().account(id)
+	if id == "" || account == nil {
 		return
 	}
+	epoch := o.epoch
+	detail := accountLabel(*account) + "\n" + locales.Text("同时删除此账号关联的所有模型配置，无法撤销。")
+	a.confirmAction(locales.Text("删除账号"), detail, nil, func() {
+		if a.oauth != o || o.epoch != epoch || a.modelDraft.OAuthAccountID != id || a.modelSaving.Peek() || a.closing {
+			return
+		}
+		a.deleteOAuthAccount(o, id)
+	})
+}
+
+func (a *desktop) deleteOAuthAccount(o *oauthState, id string) {
 	o.epoch++
 	epoch := o.epoch
-	o.change(func(v *oauthView) { v.loggingOut, v.loading, v.models = true, false, nil })
-	go func() {
-		result, err := a.core.LogoutChatGPT(id)
-		var accounts []chatgpt.Account
-		if err == nil {
-			accounts, err = a.core.GetChatGPTAccounts()
+	o.change(func(v *oauthView) { v.loggingOut, v.loading = true, false })
+	a.modelSaving.Set(true)
+	var result chatgpt.LogoutResult
+	var removed []backend.ModelConfig
+	var accounts []chatgpt.Account
+	var reloadErr error
+	a.commitModelConfig(func() error {
+		var err error
+		result, err = a.core.LogoutChatGPT(id)
+		if err != nil {
+			return err
 		}
-		a.win.Update(func() {
-			if a.oauth != o || o.epoch != epoch || a.closing {
-				return
+		removed, err = a.core.DeleteChatGPTAccountModels(id)
+		accounts, reloadErr = a.core.GetChatGPTAccounts()
+		return err
+	}, func(cfg backend.ConfigState, err error) {
+		a.modelSaving.Set(false)
+		// The configuration belongs to the window, even if the editor changed.
+		if err == nil && len(removed) > 0 {
+			a.applyDeletedModels(cfg, removed)
+		}
+		if a.oauth != o || o.epoch != epoch || a.closing {
+			if err != nil && !a.closing {
+				a.notifyError(err.Error())
 			}
-			o.change(func(v *oauthView) {
-				v.loggingOut = false
-				if err != nil {
-					v.notice = err.Error()
-					return
-				}
-				v.accounts = accounts
-				v.notice = locales.Text("账号已退出")
-				if !result.RemoteRevoked {
-					v.notice = locales.Text("本地账号已退出，远程授权未撤销")
-				}
-				if v.account(id) == nil {
+			return
+		}
+		o.change(func(v *oauthView) {
+			v.loggingOut = false
+			if result.LocalCleared {
+				v.finishDeletion(id, accounts, reloadErr, result)
+				if a.modelDraft.OAuthAccountID == id && v.account(id) == nil {
+					v.models = nil
 					a.modelDraft.OAuthAccountID = ""
 					a.modelDraft.Model = ""
 					a.modelDraft.DisplayName = ""
 				}
-			})
+			}
+			if err != nil {
+				v.notice = err.Error()
+			}
 		})
-	}()
+	})
 }
 func (a *desktop) oauthPanel(o oauthView) {
 	c := ui.Current()
@@ -330,9 +373,7 @@ func (a *desktop) oauthPanel(o oauthView) {
 				}
 				id := current.ID
 				flat(label).Disabled(o.busy || o.loggingOut).OnClick(func() { a.loginOAuth(id, plan) })
-				if current.SignedIn {
-					flat(locales.Text("退出账号")).Disabled(o.busy || o.loggingOut).OnClick(a.logoutOAuth)
-				}
+				flat(locales.Text("删除账号")).Disabled(func() bool { return o.busy || o.loggingOut || a.modelSaving.Get() }).OnClick(a.logoutOAuth)
 				flat(locales.Text("刷新模型")).Disabled(o.busy || o.loading || o.loggingOut || !current.PlanEnabled).OnClick(func() { a.fetchOAuthModels(id) })
 			}
 

@@ -242,6 +242,57 @@ func TestOfflineVoiceForm(t *testing.T) {
 	}
 }
 
+func TestDeleteChatGPTAccountModelsRemovesOnlyMatchingModels(t *testing.T) {
+	a := configTransactionApp(t)
+	first := ModelConfig{AuthType: authChatGPTOAuth, ProviderName: chatGPTProviderName, Model: "one-a", OAuthAccountID: "account-1", APIFormat: apiFormatOpenAIResponses}
+	second := first
+	second.Model = "one-b"
+	other := first
+	other.OAuthAccountID = "account-2"
+	other.Model = "two-a"
+	apiModel := ModelConfig{ProviderName: "custom", Model: "api-model"}
+	for _, model := range []ModelConfig{first, second, other, apiModel} {
+		if err := a.SaveNativeModel(model, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.SelectNativeModel(identityOfModel(first)); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetNativeSubagentModel(&SubagentModelSelection{Model: identityOfModel(second)}); err != nil {
+		t.Fatal(err)
+	}
+	removed, err := a.DeleteChatGPTAccountModels("account-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(removed) != 2 {
+		t.Fatalf("removed models = %+v", removed)
+	}
+	cfg, err := a.GetConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.Models) != 2 {
+		t.Fatalf("remaining models = %+v", cfg.Models)
+	}
+	var keptOther, keptAPI bool
+	for _, model := range cfg.Models {
+		switch model.Model {
+		case "two-a":
+			keptOther = model.OAuthAccountID == "account-2"
+		case "api-model":
+			keptAPI = true
+		}
+	}
+	if !keptOther || !keptAPI {
+		t.Fatalf("unrelated models changed: %+v", cfg.Models)
+	}
+	if cfg.LastUsedModel != nil || cfg.LastSubagentModel != nil {
+		t.Fatalf("deleted model references remain: used=%v subagent=%v", cfg.LastUsedModel, cfg.LastSubagentModel)
+	}
+}
+
 func TestNativeModelsKeepOAuthAccountsSeparate(t *testing.T) {
 	a := configTransactionApp(t)
 	cfg := a.config
