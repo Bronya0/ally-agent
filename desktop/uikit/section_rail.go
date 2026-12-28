@@ -46,14 +46,14 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 			}
 		})
 		button.Children(func() {
-			ui.Box().PassThrough(true).Style(s.Height(2), s.Radius(1), s.Background(s.Palette.Text), s.Dynamic(func() s.Attr {
+			ui.Box().PassThrough(true).Style(s.Width(8), s.Height(2), s.Radius(1), s.Background(s.Palette.Text), s.Opacity(func() float32 {
 				switch {
 				case hot.Is(row.Index()):
-					return s.Of(s.Width(28), s.Opacity(1))
+					return 1
 				case active.Is(row.Index()):
-					return s.Of(s.Width(16), s.Opacity(0.8))
+					return 0.8
 				default:
-					return s.Of(s.Width(8), s.Opacity(0.3))
+					return 0.3
 				}
 			}))
 		})

@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"testing"
 
+	"ally-dev/locales"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -21,10 +22,18 @@ func TestPromptRailAfterCancelledCompaction(t *testing.T) {
 	}, 900, 350)
 	defer tt.Close()
 	tt.Frame()
+	if _, ok := tt.Find(locales.Text("提问")); ok {
+		t.Fatal("a single prompt should not display the rail")
+	}
 	const question = "question after preview"
 	conv.Messages = append(conv.Messages,
 		map[string]any{"role": "user", "content": question},
 		map[string]any{"role": "assistant", "content": "shifted answer"})
+	conv.publishChatRows()
+	tt.Frame()
+	if _, ok := tt.Find(locales.Text("提问")); !ok {
+		t.Fatal("second prompt did not reveal the rail")
+	}
 	for i := range 8 {
 		conv.Messages = append(conv.Messages,
 			map[string]any{"role": "user", "content": "later " + strconv.Itoa(i)},

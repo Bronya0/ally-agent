@@ -28,7 +28,7 @@ func (t *conversation) promptRail(viewport, plan ui.Element, list *ui.ListElemen
 			valid := func(i int) bool {
 				return epoch == t.historyEpoch && i >= 0 && i < len(t.Messages) && str(t.Messages[i], "role") == "user"
 			}
-			ui.Show(func() bool { return len(items()) > 0 }, func() {
+			ui.Show(func() bool { return len(items()) >= 2 }, func() {
 				uikit.SectionRail(uikit.SectionRailOptions[int]{
 					Key: t.ID + "-prompts", Label: locales.Text("提问"), Items: items,
 					Height: func() float32 { return area.Get().Height },

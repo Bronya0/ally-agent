@@ -18,7 +18,8 @@ theme. Each call to `BuiltinTheme` returns an independent `*ui.Theme`.
 `SectionRail` overlays a virtualized index in an existing left gutter. Only
 mount it when the gutter covers `SectionRailInset`; it never reserves space.
 Supply stable keys, the current section index, bounded plain-text previews
-and a jump callback. The rail scrolls independently on long documents.
+and a jump callback. Markers keep a fixed width; hover and current state
+change opacity only. The rail scrolls independently on long documents.
 
 Run `go run ./desktop/uikit/_gallery` from the Ally repository to inspect the
 standalone gallery in light and dark themes. On Windows, build a GUI executable
