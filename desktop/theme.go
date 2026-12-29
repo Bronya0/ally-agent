@@ -103,11 +103,6 @@ const (
 	fsAux         = uikit.FontTiny
 	// 编辑器和工具卡正文是 desktop 自己的尺度。
 	fsEditor float32 = 15
-	fsDiff   float32 = 13.5
-	// diff 记号列宽：一个等宽字符的宽度。
-	diffMarkerWidth float32 = 10
-	// diff 行高：记号、行号、代码共用，行高加上下内边距等于 diff 行的最小高度。
-	diffLineHeight float32 = 20
 	// Chat-parity tokens, mirroring main's CSS variables (--ally-tool-font-size
 	// 15px for tool verbs, --ally-aux-font-size 12px for support lines).
 	fsTool float32 = 15

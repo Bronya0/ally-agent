@@ -91,17 +91,25 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 			markers.ScrollTo(to.index, 0, glide)
 		}
 	})
-	ui.Show(func() bool { return hover.Get() >= 0 && hover.Get() < len(o.Items()) }, func() {
+	// Highlight immediately, but only preview a mark the pointer rests on.
+	preview := ui.NewSignal(-1)
+	ui.Watch(hover.Get, func(index, _ int) {
+		preview.Set(-1)
+		if index >= 0 {
+			ui.OnCleanup(ui.Current().After(railPreviewDelay, func() { preview.Set(index) }))
+		}
+	})
+	ui.Show(func() bool { return preview.Get() >= 0 && preview.Get() < len(o.Items()) }, func() {
 		panel := ui.Column().Role(ui.RoleTooltip).IgnoreInput(true)
 		size := panel.Size()
 		panel.Style(s.Position(s.Absolute), s.Right(sectionRight+sectionWidth+4), s.Top(func() float32 {
-			y := top() + float32(hover.Get()*sectionStep) + sectionStep/2 - scroll.Y()
+			y := top() + float32(preview.Get()*sectionStep) + sectionStep/2 - scroll.Y()
 			return y - size.Get().Height/2
 		}), s.MaxWidth(320), s.Padding(GapField, PadCard), s.Radius(RadiusCard), s.Background(s.Palette.Surface),
 			s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 3, Blur: 12, Color: s.RGBA(0, 0, 0, 0.15)}))
 		panel.Children(func() {
 			ui.Text(func() string {
-				i, items := hover.Get(), o.Items()
+				i, items := preview.Get(), o.Items()
 				if i < 0 || i >= len(items) {
 					return ""
 				}

@@ -48,7 +48,7 @@ const (
 	microcompactMarkerSuffix = "]"
 	// microcompactTurnMarker opens the conclusion block a collapsed turn leaves behind.
 	microcompactTurnMarker = "[trimmed tool calls]"
-	// microcompactNoticeThreshold is the tool-result threshold for reminders.
+	// Reminders and execution use the same interval, not the per-call ID limit.
 	microcompactNoticeThreshold = toolshared.MicrocompactNoticeThreshold
 	// microcompactMaxTrims bounds the input array in one call.
 	microcompactMaxTrims = toolshared.MicrocompactMaxTrims
@@ -326,55 +326,16 @@ func isSuccessfulMicrocompactReceipt(content string) bool {
 	return err == nil && cleared > 0
 }
 
-func countsForMicrocompactNotice(content string) bool {
+func ordinaryToolResult(content string) bool {
 	return !strings.HasPrefix(content, microcompactReceiptPrefix) && microcompactShortID(content) != ""
 }
 
-// Count back to the latest successful clear or the result present when we
-// last offered cleanup. Results from the batch that cleared history precede
-// the operation even if they follow its receipt in provider call order.
 func microcompactRecentResults(messages []openai.ChatCompletionMessage, noticeAfter string) (count int, newest string) {
-	batchCount := 0
-	for i := len(messages) - 1; i >= 0; i-- {
-		m := messages[i]
-		if m.Role != openai.ChatMessageRoleTool {
-			batchCount = 0
-			if entries, ok := decodeFastCompactHistory(m); ok {
-				for j := len(entries) - 1; j >= 0; j-- {
-					e := entries[j]
-					if e.CleanupReset || (e.CleanupResult && noticeAfter != "" && e.ToolCallID == noticeAfter) {
-						return count, newest
-					}
-					if e.CleanupResult {
-						count++
-						if newest == "" {
-							newest = e.ToolCallID
-						}
-					}
-				}
-			}
-			continue
-		}
-		if isSuccessfulMicrocompactReceipt(m.Content) {
-			return count - batchCount, newest
-		}
-		if !countsForMicrocompactNotice(m.Content) {
-			continue
-		}
-		if noticeAfter != "" && m.ToolCallID == noticeAfter {
-			break
-		}
-		if newest == "" {
-			newest = m.ToolCallID
-		}
-		count++
-		batchCount++
-	}
-	return count, newest
+	return toolResultWindow{After: noticeAfter, ResetOnCleanup: true}.count(messages)
 }
 
 func isMicrocompactCandidate(m openai.ChatCompletionMessage) bool {
-	if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || !countsForMicrocompactNotice(m.Content) {
+	if m.Role != openai.ChatMessageRoleTool || m.ToolCallID == "" || !ordinaryToolResult(m.Content) {
 		return false
 	}
 	// A disk placeholder exposes an ID but carries no original output to clear.
@@ -479,8 +440,9 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 		}
 		var group microcompactTurnGroup
 		behind := map[string]bool{}
-		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
-			result := messages[j]
+		end := i + 1
+		for ; end < len(messages) && messages[end].Role == openai.ChatMessageRoleTool; end++ {
+			result := messages[end]
 			if result.ToolCallID == "" {
 				continue
 			}
@@ -503,7 +465,7 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 			continue
 		}
 		clearable += len(group.rows)
-		group.foldable = microcompactTurnFolds(m, behind, already, group.rows)
+		group.foldable = microcompactResultsMatch(m, behind, end-i-1) && microcompactTurnFolds(m, already, group.rows)
 		if group.foldable {
 			overhead := estimateTokensFromText(m.ReasoningContent)
 			for _, call := range m.ToolCalls {
@@ -542,17 +504,26 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 	return out, clearable
 }
 
-// microcompactTurnFolds reports whether naming every listed row of this turn in
-// one call would actually collapse it. It mirrors the plan pass in
-// applyMicrocompact: a multimodal or legacy function-call message keeps its
-// parts, a call whose result is not directly behind it would be left an orphan,
-// and every call the turn declared has to end up spent — named now, or cleared
-// by an earlier call. A batch larger than microcompactMaxTrims cannot be sent
-// at all, so such a turn is never advertised as foldable.
-func microcompactTurnFolds(m openai.ChatCompletionMessage, behind, already map[string]bool, rows []microcompactCandidate) bool {
-	if len(m.ToolCalls) == 0 || m.FunctionCall != nil || len(m.MultiContent) > 0 {
+// The whole result run is removed on collapse. Require a one-to-one match
+// with the declared calls, including when the results arrived out of order.
+// Both the reminder and the apply pass own and consume their local ID set.
+func microcompactResultsMatch(m openai.ChatCompletionMessage, behind map[string]bool, count int) bool {
+	if count != len(m.ToolCalls) || m.FunctionCall != nil || len(m.MultiContent) > 0 {
 		return false
 	}
+	for _, call := range m.ToolCalls {
+		id := strings.TrimSpace(call.ID)
+		if id == "" || !behind[id] {
+			return false
+		}
+		delete(behind, id)
+	}
+	return true
+}
+
+// microcompactTurnFolds reports whether naming every listed row of this turn in
+// one call would spend every result, including any cleared by an earlier call.
+func microcompactTurnFolds(m openai.ChatCompletionMessage, already map[string]bool, rows []microcompactCandidate) bool {
 	if len(rows) > microcompactMaxTrims {
 		return false
 	}
@@ -562,9 +533,6 @@ func microcompactTurnFolds(m openai.ChatCompletionMessage, behind, already map[s
 	}
 	for _, call := range m.ToolCalls {
 		id := strings.TrimSpace(call.ID)
-		if id == "" || !behind[id] {
-			return false
-		}
 		if !named[id] && !already[id] {
 			return false
 		}
@@ -810,6 +778,13 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 			"nothing cleared: "+strings.Join(dropped, "; "))))
 	}
 
+	// Only an actual clear spends the interval. A reminder is not a reset.
+	if count, _ := microcompactRecentResults(messages, ""); count < microcompactNoticeThreshold {
+		return receipt(microcompactReceipt(fmt.Sprintf(
+			`cleared=0 | results=%d/%d | remaining=%d | note="Continue the task. Wait for more ordinary tool results before retrying; do not call tools just to reach the limit."`,
+			count, microcompactNoticeThreshold, microcompactNoticeThreshold-count)))
+	}
+
 	// Index both clearable results and the ones a previous call already cleared,
 	// so a turn can collapse once all of its results have been cleared.
 	uses := microcompactResultUses(messages)
@@ -865,17 +840,17 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	// declared is spent — cleared now or cleared earlier — and at least one of
 	// them is cleared now: collapsing a turn nobody asked about would rewrite
 	// history beyond the request.
-	collapse := make(map[int][]string)
-	collapseIDs := make(map[int][]string)
+	type foldedTurn struct {
+		start, end int // assistant and its immediate results, end exclusive
+		ids        []string
+		lines      []string
+		reason     string // only set for a single shared conclusion
+	}
+	var folds []foldedTurn
 	covered := make(map[string]bool, len(accepted))
 	for i := range messages {
 		m := messages[i]
 		if m.Role != openai.ChatMessageRoleAssistant || len(m.ToolCalls) == 0 {
-			continue
-		}
-		// A multimodal assistant message keeps its parts: rewriting Content
-		// would drop the image blocks it carries.
-		if m.FunctionCall != nil || len(m.MultiContent) > 0 {
 			continue
 		}
 		// Most turns are unrelated to this batch. Do not allocate a result
@@ -887,7 +862,6 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 			continue
 		}
 		lines := make([]string, 0, len(m.ToolCalls))
-		// Only merge within a fully folded turn. Live results still need their own receipts.
 		toolsByReason := make(map[string][]string)
 		ids := make([]string, 0, len(m.ToolCalls))
 		spent := true
@@ -895,15 +869,16 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		// keeps the pairing valid once the calls are gone. A result anywhere else
 		// would be left as an orphan the provider rejects.
 		behind := make(map[string]bool, len(m.ToolCalls))
-		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
-			behind[messages[j].ToolCallID] = true
+		end := i + 1
+		for end < len(messages) && messages[end].Role == openai.ChatMessageRoleTool {
+			behind[messages[end].ToolCallID] = true
+			end++
+		}
+		if !microcompactResultsMatch(m, behind, end-i-1) {
+			continue
 		}
 		for _, call := range m.ToolCalls {
 			id := strings.TrimSpace(call.ID)
-			if id == "" || id == myCallID || !behind[id] {
-				spent = false
-				break
-			}
 			reason, asked := requested[id]
 			if !asked {
 				reason, asked = already[id]
@@ -926,11 +901,26 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 		if !spent {
 			continue
 		}
-		for j, reason := range lines {
-			lines[j] = "- " + strings.Join(toolsByReason[reason], ", ") + ": " + reason
+		turn := foldedTurn{start: i, end: end, ids: ids, lines: lines}
+		if len(lines) == 1 {
+			turn.reason = lines[0]
 		}
-		collapse[i] = lines
-		collapseIDs[i] = ids
+		// Only an uninterrupted run can refer back to its first conclusion.
+		// Keep each assistant ordinal and the tool names, even on repeats.
+		const same = "(same as above)"
+		repeat := false
+		if n := len(folds); n > 0 && turn.reason != "" && strings.TrimSpace(m.Content) == "" {
+			prev := folds[n-1]
+			repeat = prev.end == i && prev.reason == turn.reason && estimateTokensFromText(turn.reason) > estimateTokensFromText(same)
+		}
+		for j, reason := range lines {
+			names := toolsByReason[reason]
+			if repeat {
+				reason = same
+			}
+			lines[j] = "- " + strings.Join(names, ", ") + ": " + reason
+		}
+		folds = append(folds, turn)
 		for _, id := range ids {
 			covered[id] = true
 		}
@@ -942,13 +932,14 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 	// Capture the high-water mark before replacing any IDs.
 	ordinal := microcompactNextOrdinal(messages) - 1
 	freed := 0
-	for i, lines := range collapse {
+	for _, turn := range folds {
+		i := turn.start
 		before := microcompactCost(messages[i])
-		for j := i + 1; j < len(messages) && messages[j].Role == openai.ChatMessageRoleTool; j++ {
+		for j := i + 1; j < turn.end; j++ {
 			drop[j] = true
 			before += microcompactCost(messages[j])
 		}
-		block := microcompactTurnMarker + "\n" + strings.Join(lines, "\n")
+		block := microcompactTurnMarker + "\n" + strings.Join(turn.lines, "\n")
 		if text := strings.TrimSpace(messages[i].Content); text != "" {
 			block = text + "\n\n" + block
 		}
@@ -959,7 +950,7 @@ func (a *App) applyMicrocompact(messages []openai.ChatCompletionMessage, calls [
 			freed += before - after
 		}
 		applied.collapse++
-		applied.dropped = append(applied.dropped, collapseIDs[i]...)
+		applied.dropped = append(applied.dropped, turn.ids...)
 	}
 
 	applied.trimmed = accepted

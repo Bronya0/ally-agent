@@ -192,10 +192,6 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, prefix, alias str
 				if command := commandText(); command != "" {
 					toolCodeWindowHeight(key+"-source", command, true, "command.sh", 100, true, ink)
 				}
-				if reason := str(m, "trimmedReason"); reason != "" {
-					fieldNote(locales.Text("已清理")+" · "+reason, ink)
-					return
-				}
 				if state == "running" || state == "pending" {
 					return
 				}

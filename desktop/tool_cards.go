@@ -341,7 +341,7 @@ func isFoldablePTC(m map[string]any) bool {
 }
 
 func isFoldableToolGroupItem(m map[string]any) bool {
-	return isToolRecord(m) && (isFoldableReadTool(m) || isFoldableCommand(m) || isFoldablePTC(m))
+	return isToolRecord(m) && str(m, "trimmedReason") == "" && (isFoldableReadTool(m) || isFoldableCommand(m) || isFoldablePTC(m))
 }
 
 func readGrepGroupName(m map[string]any) string {
@@ -790,8 +790,10 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	c := ui.Current()
 
 	if reason := str(m, "trimmedReason"); reason != "" {
-		// A cleared result keeps its row so the transcript still shows where it
-		// sat, but it costs one muted line instead of the whole payload.
+		label := locales.Text("已清理")
+		if count := t.cachedTranscriptRows().trimmedCounts[index]; count > 1 {
+			label += " ×" + strconv.Itoa(count)
+		}
 		row := ui.Row().Key("tool-"+toolCardKey(t, index, m)).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center))
 		row.Children(func() {
 			name := toolMessageName(m)
@@ -799,7 +801,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				name = mcpExecToolKind
 			}
 			toolIcon(name, a.secondaryInk())
-			ui.Text(locales.Text("已清理")).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.NoShrink(true))
+			ui.Text(label).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.NoShrink(true))
 
 			text := short(reason, 120)
 			uikit.OverflowTooltip(ui.Text(text).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)), text, reason)

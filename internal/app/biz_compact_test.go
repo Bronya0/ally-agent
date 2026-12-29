@@ -116,6 +116,7 @@ func TestCompactionWriteFailureKeepsSessionHistory(t *testing.T) {
 			lock := a.contextLocks[sid]
 			a.recordContextAnchor(sid, history, &modelUsage{PromptTokens: 50000})
 			anchor := a.contextAnchorFor(sid)
+			a.recordMicrocompactNotice(sid, "old-checkpoint")
 			_, state, revision := a.sessionHistorySnapshot(sid)
 			task := state.task
 			replayCfg := ConfigState{Model: "m", APIFormat: apiFormatOpenAIResponses, responsesPromptCacheKey: openAIResponsesPromptCacheKey(sid)}
@@ -162,7 +163,10 @@ func TestCompactionWriteFailureKeepsSessionHistory(t *testing.T) {
 					t.Fatalf("compact:done = %v, want one failure event", done)
 				}
 			}
-			after, _, afterRevision := a.sessionHistorySnapshot(sid)
+			after, current, afterRevision := a.sessionHistorySnapshot(sid)
+			if current.microcompactNoticeAfter != "old-checkpoint" {
+				t.Fatal("failed rewrite consumed the previous cleanup reminder")
+			}
 			if !reflect.DeepEqual(after, history) || afterRevision != revision || state.task != task || a.contextAnchorFor(sid) != anchor || a.sessionRequestPrefixes[sid] != prefix || a.contextLocks[sid] != lock {
 				t.Fatal("failed compaction changed the live history or its context state")
 			}
@@ -355,6 +359,7 @@ func TestCompactSessionManualAlwaysRunsTheSummaryTier(t *testing.T) {
 		{Role: openai.ChatMessageRoleTool, ToolCallID: "p1", Content: "Todos:\n- [ ] 收尾前端"},
 	}
 	app.saveHistory(sessionID, history)
+	app.recordMicrocompactNotice(sessionID, "p1")
 
 	result, err := app.CompactSession(sessionID, "", overlay)
 	if err != nil {
@@ -362,6 +367,12 @@ func TestCompactSessionManualAlwaysRunsTheSummaryTier(t *testing.T) {
 	}
 	if result["tier"] != "summary" {
 		t.Fatalf("tier = %v, want summary (one LLM tier only)", result["tier"])
+	}
+	// A provider can reuse a call ID from before the summary.
+	fresh := microcompactSizedHistory(microcompactNoticeThreshold)
+	fresh[0].ToolCalls[0].ID, fresh[1].ToolCallID = "p1", "p1"
+	if notice, _ := app.microcompactNotice(sessionID, fresh, microcompactNoticeTools()); notice == "" {
+		t.Fatal("a pre-summary checkpoint suppressed the first new reminder")
 	}
 	summary, _ := result["summary"].(string)
 	if !strings.Contains(summary, "已完成工作") {

@@ -810,6 +810,9 @@ func subagentSystemPrompt(tools []openai.Tool) string {
 	}
 	b.WriteString("Leave global profile and memory updates to the parent. Use the network only when the assignment needs it.\n\n")
 	b.WriteString(sharedToolUseRules() + sharedBatchStrategy())
+	if enabled(microcompactName) {
+		b.WriteString(microcompactRule)
+	}
 	if enabled("skill") {
 		b.WriteString(skillUseRule + "- Use the returned dir for references.\n")
 	}

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -161,12 +162,67 @@ func assertToolPairing(t *testing.T, messages []openai.ChatCompletionMessage) {
 	}
 }
 
-func TestMicrocompactCanClearBeforeReminder(t *testing.T) {
-	messages, calls := microcompactHistory(1, "r1")
-	got, applied := (&App{}).applyMicrocompact(messages, calls)
-	if len(applied.trimmed) != 1 || hasToolResult(got, "call_0") || !strings.Contains(lastToolContent(got), "cleared=1") {
-		t.Fatalf("early cleanup did not clear the result: %+v, receipt=%q", applied, lastToolContent(got))
+func TestToolResultWindowIndependentCheckpoints(t *testing.T) {
+	archive := encodeFastCompactHistory([]fastCompactEntry{
+		{Role: "tool_call", ToolCallID: "first", CleanupResult: true},
+		{Role: "tool_call", ToolCallID: "second", CleanupResult: true},
+		{Role: "tool_call", ToolCallID: "cleanup", CleanupReset: true},
+		{Role: "tool_call", ToolCallID: "third", CleanupResult: true},
+	})
+	history := append([]openai.ChatCompletionMessage{archive}, microcompactSizedHistory(1)...)
+	for window, want := range map[toolResultWindow]int{
+		{After: "first"}:                       3,
+		{After: "first", ResetOnCleanup: true}: 2,
+		{After: "third", ResetOnCleanup: true}: 1,
+	} {
+		if n, newest := window.count(history); n != want || newest != "call_0" {
+			t.Fatalf("window %+v: count=%d newest=%q", window, n, newest)
+		}
 	}
+}
+
+func TestMainRunMicrocompactBelowQuotaKeepsEvidence(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	a.stats = nil
+	const session = "below-quota"
+	if err := a.saveHistory(session, microcompactSizedHistory(1)); err != nil {
+		t.Fatal(err)
+	}
+	h := newSubagentReportHarness(t, subagentToolCallReply(microcompactName, microcompactCall("r1").Function.Arguments), subagentTextReply("done"))
+	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
+	a.runChat(t.Context(), "early", ChatRequest{SessionID: session, Message: "continue"}, cfg)
+	requests := h.recorded()
+	if len(requests) != 2 || !requestHasMessage(requests[1], "tool", "id=r1") || !requestHasMessage(requests[1], "tool", fmt.Sprintf("remaining=%d |", microcompactNoticeThreshold-1)) {
+		t.Fatal("next request must retain the evidence and tell the model how many results are missing")
+	}
+	assertToolPairing(t, requests[1].Messages)
+}
+
+func TestMicrocompactRequiresFullInterval(t *testing.T) {
+	a := &App{}
+	messages, calls := microcompactHistory(microcompactNoticeThreshold-1, "r1")
+	before := cloneChatMessages(messages)
+	got, applied := a.applyMicrocompact(messages, calls)
+	assertOnlyReceiptChanged(t, before, got)
+	if len(applied.trimmed) != 0 || len(applied.dropped) != 0 || !strings.HasPrefix(lastToolContent(got), microcompactReceiptPrefix+"0 |") || !strings.Contains(applied.receipt, "remaining=1 |") {
+		t.Fatalf("early cleanup: %+v", applied)
+	}
+	// The denial is neither a new result nor a reset. A sibling arriving
+	// after the next cleanup call in wire order can complete the interval.
+	if n, _ := microcompactRecentResults(got, ""); n != microcompactNoticeThreshold-1 {
+		t.Fatalf("denied cleanup changed quota to %d", n)
+	}
+	call := microcompactCall("r1")
+	call.ID = "second"
+	got = appendMicrocompactTurn(got, call)
+	batch := &got[len(got)-2]
+	batch.ToolCalls = append(batch.ToolCalls, openai.ToolCall{ID: "sibling", Function: openai.FunctionCall{Name: "read"}})
+	got = append(got, openai.ChatCompletionMessage{Role: "tool", ToolCallID: "sibling", Content: toolResultContentForModel("keep", microcompactMintID("read", microcompactNoticeThreshold))})
+	got, applied = a.applyMicrocompact(got, []openai.ToolCall{call})
+	if applied.collapse != 1 || hasToolResult(got, "call_0") || !hasToolResult(got, "sibling") {
+		t.Fatalf("cleanup at threshold: %+v", applied)
+	}
+	assertToolPairing(t, got)
 }
 
 func TestMicrocompactRetryAfterFailureClearsBatch(t *testing.T) {
@@ -277,15 +333,82 @@ func TestMicrocompactReminderRestartsAtSuccessfulBatch(t *testing.T) {
 	}
 	reloaded, _ := a.readHistoryFromDisk("cleared")
 	for label, history := range map[string][]openai.ChatCompletionMessage{"live": got, "saved": reloaded} {
-		if n, _ := microcompactRecentResults(history, ""); n != 0 {
-			t.Fatalf("%s: counted %d results after the successful cleanup batch", label, n)
+		if n, newest := microcompactRecentResults(history, ""); n != 0 || newest != "" {
+			t.Fatalf("%s: counted %d results after the successful cleanup batch, newest=%q", label, n, newest)
 		}
 	}
 	second := microcompactCall("r2")
 	second.ID = "call_mc_second"
 	_, applied = a.applyMicrocompact(appendMicrocompactTurn(got, second), []openai.ToolCall{second})
-	if len(applied.trimmed) != 1 || !strings.Contains(applied.receipt, "cleared=1") {
-		t.Fatalf("repeated cleanup did not clear another result: %s", applied.receipt)
+	if len(applied.trimmed) != 0 || !strings.Contains(applied.receipt, fmt.Sprintf("remaining=%d |", microcompactNoticeThreshold)) {
+		t.Fatalf("repeated cleanup did not respect reset: %s", applied.receipt)
+	}
+}
+
+func TestMicrocompactIntervalAcrossFastCompactAndRestart(t *testing.T) {
+	const session = "archived-quota"
+	a := newIsolatedChatTestApp(t)
+	prior := append([]openai.ChatCompletionMessage{{Role: "user", Content: "old task"}}, microcompactSizedHistory(microcompactNoticeThreshold-1)...)
+	prior = append(prior, openai.ChatCompletionMessage{Role: "assistant", Content: "done"}, openai.ChatCompletionMessage{Role: "user", Content: "new task"})
+	if err := a.saveHistory(session, prior); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := a.FastCompactSession(session); err != nil || result["changed"] != true {
+		t.Fatalf("expected a fast rewrite: changed=%v err=%v", result["changed"], err)
+	}
+	if err := a.ReleaseSession(session); err != nil {
+		t.Fatal(err)
+	}
+	restarted := newIsolatedChatTestApp(t)
+	restarted.sessionsDir, restarted.historiesDir = a.sessionsDir, a.historiesDir
+	for _, app := range []*App{a, restarted} {
+		history := app.loadSessionHistoryCopy(session)
+		if len(history) == 0 || !isFastCompactHistory(history[0]) {
+			t.Fatal("missing archived history after reopen")
+		}
+		if n, _ := microcompactRecentResults(history, ""); n != microcompactNoticeThreshold-1 {
+			t.Fatalf("restored quota = %d", n)
+		}
+		fresh := microcompactSizedHistory(microcompactNoticeThreshold)
+		history = append(history, fresh[len(fresh)-2:]...)
+		call := microcompactCall("r1", microcompactShortID(history[len(history)-1].Content))
+		_, applied := app.applyMicrocompact(appendMicrocompactTurn(history, call), []openai.ToolCall{call})
+		if len(applied.trimmed) != 1 || applied.trimmed[0].ID != fresh[len(fresh)-1].ToolCallID {
+			t.Fatalf("only the fresh result should be clearable: %s", applied.receipt)
+		}
+	}
+}
+
+func TestMicrocompactCountsFailedAndCancelledReceipts(t *testing.T) {
+	const session = "failed-tools"
+	a := newIsolatedChatTestApp(t)
+	a.stats = nil
+	if err := a.saveHistory(session, microcompactSizedHistory(microcompactNoticeThreshold-2)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	a.events = nativeEventSink{send: func(event string, payload any) {
+		if p, ok := payload.(map[string]any); ok && event == "tool:execute" && p["name"] == "wait" {
+			cancel()
+		}
+	}}
+	h := newSubagentReportHarness(t,
+		sseChatToolCallChunk("bad", "calculate", `{"expression":"1/0"}`)+sseChatFinishChunk("tool_calls")+sseDone,
+		sseChatToolCallChunk("stop", "wait", `{"seconds":1,"reason":"cancel"}`)+sseChatFinishChunk("tool_calls")+sseDone,
+	)
+	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
+	a.runChat(ctx, "run", ChatRequest{SessionID: session, Message: "continue"}, cfg)
+	history := a.loadSessionHistoryCopy(session)
+	for id, outcome := range map[string]string{"bad": "failed", "stop": "cancelled"} {
+		if !slices.ContainsFunc(history, func(m openai.ChatCompletionMessage) bool {
+			return m.Role == "tool" && m.ToolCallID == id && strings.Contains(m.Content, "outcome="+outcome)
+		}) {
+			t.Fatalf("missing %s receipt for %s", outcome, id)
+		}
+	}
+	if n, newest := microcompactRecentResults(history, ""); n != microcompactNoticeThreshold || newest != "stop" {
+		t.Fatalf("count=%d newest=%q", n, newest)
 	}
 }
 
@@ -816,10 +939,14 @@ func TestMicrocompactShortIDsAreUniqueAndReadable(t *testing.T) {
 }
 
 func TestMicrocompactDoesNotReuseClearedIDs(t *testing.T) {
-	messages, calls := microcompactHistory(1, "r1")
+	ids := make([]string, microcompactNoticeThreshold)
+	for i := range ids {
+		ids[i] = microcompactMintID("read", i+1)
+	}
+	messages, calls := microcompactHistory(len(ids), ids...)
 	got, applied := (&App{}).applyMicrocompact(messages, calls)
-	if applied.collapse != 1 || hasToolResult(got, "call_0") {
-		t.Fatal("expected the first result to be removed")
+	if applied.collapse != len(ids) || hasToolResult(got, "call_0") {
+		t.Fatal("expected all original results to be removed")
 	}
 	// A successful cleanup receipt must keep the ordinal after a restart.
 	disk := sanitizeHistoryMessagesForDisk(got)
@@ -833,18 +960,16 @@ func TestMicrocompactDoesNotReuseClearedIDs(t *testing.T) {
 	}
 	for _, stage := range [][]openai.ChatCompletionMessage{got, disk, archived.history} {
 		next := microcompactNextOrdinal(stage)
-		if next != 2 {
+		if next != len(ids)+1 {
 			t.Fatalf("cleared ID was recycled: next ordinal %d", next)
 		}
-		fresh := openai.ToolCall{ID: "new_read", Function: openai.FunctionCall{Name: "read", Arguments: `{}`}}
-		live := append(cloneChatMessages(stage),
-			openai.ChatCompletionMessage{Role: "assistant", ToolCalls: []openai.ToolCall{fresh}},
-			openai.ChatCompletionMessage{Role: "tool", ToolCallID: fresh.ID, Content: toolResultContentForModel("new evidence", microcompactMintID("read", next))},
-		)
+		// Issue another complete interval so quota cannot mask a stale address.
+		fresh := microcompactSizedHistory(len(ids) + microcompactNoticeThreshold)[2*len(ids):]
+		live := append(cloneChatMessages(stage), fresh...)
 		stale := microcompactCall("r1")
 		stale.ID = "stale_cleanup"
 		after, again := a.applyMicrocompact(appendMicrocompactTurn(live, stale), []openai.ToolCall{stale})
-		if len(again.trimmed) != 0 || !hasToolResult(after, fresh.ID) {
+		if len(again.trimmed) != 0 || !hasToolResult(after, fresh[1].ToolCallID) || strings.Contains(again.receipt, "remaining=") {
 			t.Fatal("a stale ID cleared new evidence")
 		}
 	}
@@ -1223,6 +1348,85 @@ func TestMicrocompactGroupedIDs(t *testing.T) {
 	got, applied := (&App{}).applyMicrocompact(messages, calls)
 	if len(applied.trimmed) != 3 || applied.collapse != 1 || !strings.Contains(got[0].Content, "read, command: checked together") || strings.Count(got[0].Content, "checked together") != 1 || applied.trimmed[2].Reason != "separate" {
 		t.Fatalf("grouped result: %q %v", got[0].Content, applied)
+	}
+}
+
+func TestMainRunMicrocompactSharesAdjacentConclusions(t *testing.T) {
+	const session = "adjacent-trims"
+	const reason = "同一组文件的格式和编译检查均通过"
+	const args = `{"trims":[{"ids":["r3","r1","r2"],"reason":"` + reason + `"}]}`
+	a := newIsolatedChatTestApp(t)
+	a.stats = nil
+	history, _ := microcompactHistory(microcompactNoticeThreshold)
+	history[0].Content = "检查相关文件"
+	if err := a.saveHistory(session, history[:len(history)-2]); err != nil {
+		t.Fatal(err)
+	}
+	h := newSubagentReportHarness(t, subagentToolCallReply(microcompactName, args), subagentTextReply("done"))
+	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
+	a.runChat(t.Context(), "trim-run", ChatRequest{SessionID: session, Message: "continue"}, cfg)
+	requests := h.recorded()
+	if len(requests) != 2 {
+		t.Fatalf("model requests = %d, want 2", len(requests))
+	}
+	wire := requests[1].Messages
+	assertToolPairing(t, wire)
+	for _, messages := range [][]openai.ChatCompletionMessage{wire, sanitizeHistoryMessagesForDisk(a.loadSessionHistoryCopy(session))} {
+		turns := collapsedTurns(messages)
+		if len(turns) != 3 || !strings.Contains(turns[0].Content, "检查相关文件") || !strings.Contains(turns[0].Content, reason) {
+			t.Fatalf("missing original text, conclusion or assistant ordinal: %+v", turns)
+		}
+		_, original, _ := TrimmedTurnBlock(turns[0].Content)
+		for _, m := range turns[1:] {
+			_, lines, ok := TrimmedTurnBlock(m.Content)
+			if !ok || len(lines) != 1 || !strings.Contains(lines[0], "read") || strings.Contains(m.Content, reason) || estimateTokensFromText(lines[0]) >= estimateTokensFromText(original[0]) {
+				t.Fatalf("repeated turn was not reduced to a short tool reference: %q", m.Content)
+			}
+		}
+		if !hasToolResult(messages, "call_3") {
+			t.Fatal("live result lost after the folded run")
+		}
+	}
+}
+
+func TestMicrocompactSharedConclusionBoundaries(t *testing.T) {
+	const reason = "已核对相关文件，结果无需重复读取"
+	for _, boundary := range []string{"user", "comment", "live", "short"} {
+		t.Run(boundary, func(t *testing.T) {
+			messages, _ := microcompactHistory(microcompactNoticeThreshold + 1)
+			messages = messages[:len(messages)-2]
+			if boundary != "live" {
+				messages = slices.Delete(messages, 2, 4)
+			}
+			want := reason
+			switch boundary {
+			case "user":
+				messages = slices.Insert(messages, 2, openai.ChatCompletionMessage{Role: "user", Content: "继续"})
+			case "comment":
+				messages[2].Content = "开始下一项检查"
+			case "short":
+				want = "ok"
+			}
+			call := microcompactCall()
+			call.Function.Arguments = `{"trims":[{"ids":["r1","r3"],"reason":"` + want + `"}]}`
+			got, _ := (&App{}).applyMicrocompact(appendMicrocompactTurn(messages, call), []openai.ToolCall{call})
+			turns := collapsedTurns(got)
+			if len(turns) != 2 || !strings.Contains(turns[0].Content, want) || !strings.Contains(turns[1].Content, want) {
+				t.Fatalf("independent conclusion lost: %+v", turns)
+			}
+			assertToolPairing(t, got)
+		})
+	}
+}
+
+func TestMicrocompactUnpairedResultPreventsCollapse(t *testing.T) {
+	messages, calls := microcompactHistory(microcompactNoticeThreshold, "r1")
+	extra := openai.ChatCompletionMessage{Role: "tool", ToolCallID: "unrelated", Content: "keep"}
+	messages = slices.Insert(messages, 2, extra)
+	rows, _ := microcompactCandidates(messages[:3], 1)
+	got, applied := (&App{}).applyMicrocompact(messages, calls)
+	if len(rows) != 1 || rows[0].foldable || applied.collapse != 0 || !isTrimmedResult(got[1]) || got[2].Content != extra.Content {
+		t.Fatal("unpaired result must block the fold, but not the individual trim")
 	}
 }
 

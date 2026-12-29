@@ -177,25 +177,35 @@ type editSummaryLine struct {
 	number int
 }
 
+type editDiffPreview struct {
+	lines         []editSummaryLine
+	maxNumber     int
+	hiddenChanges bool
+}
+
+func isEditChange(line string) bool {
+	return strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-")
+}
+
 // Deletions use original line numbers; other rows use saved line numbers.
-// Hidden context advances both counters, but newline notes advance neither.
-func editDiffLines(p editor.FilePatch, expanded bool) (out []editSummaryLine, hiddenChanges bool) {
+// Count hidden context too, but never count a missing-newline note.
+func projectEditDiff(p editor.FilePatch, expanded bool) (out editDiffPreview) {
 	for _, h := range p.Hunks {
 		old, next := h.OldStart, h.NewStart
-		changed := false
+		prevChanged := false
 		for i, line := range h.Lines {
 			if strings.HasPrefix(line, "\\") {
 				continue
 			}
-			if !expanded && len(out) == compactEditDiffRows {
-				if line[0] == '+' || line[0] == '-' {
-					return out, true
+			changed := isEditChange(line)
+			if !expanded && len(out.lines) == compactEditDiffRows {
+				// Hidden context alone doesn't warrant an expand button.
+				if changed {
+					out.hiddenChanges = true
+					return out
 				}
 				continue
 			}
-			nextChanged := i+1 < len(h.Lines) && (strings.HasPrefix(h.Lines[i+1], "+") || strings.HasPrefix(h.Lines[i+1], "-"))
-			show := expanded || line[0] != ' ' || changed || nextChanged
-			changed = line[0] != ' '
 			number := next
 			if line[0] == '-' {
 				number = old
@@ -205,23 +215,23 @@ func editDiffLines(p editor.FilePatch, expanded bool) (out []editSummaryLine, hi
 			if line[0] != '+' {
 				old++
 			}
-			if show {
-				out = append(out, editSummaryLine{line, number})
+			// Keep one line of context on either side of each change.
+			show := expanded || changed || prevChanged || (i+1 < len(h.Lines) && isEditChange(h.Lines[i+1]))
+			prevChanged = changed
+			if !show {
+				continue
 			}
+			out.lines = append(out.lines, editSummaryLine{line, number})
+			out.maxNumber = max(out.maxNumber, number)
 		}
 	}
-	return out, false
+	return out
 }
 
-func (a *desktop) editDiffView(key string, patch editor.FilePatch, note string, expanded bool) bool {
-	lines, hiddenChanges := editDiffLines(patch, expanded)
+func (p editDiffPreview) render(key, note string, expanded bool) {
 	var width float32
 	if note == "" {
-		var largest int
-		for _, row := range lines {
-			largest = max(largest, row.number)
-		}
-		width = max(32, float32(len(strconv.Itoa(largest))*8+6))
+		width = max(32, float32(len(strconv.Itoa(p.maxNumber))*8+6))
 	}
 	box := ui.ScrollView().Label("Edit diff").Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true))
 	if expanded {
@@ -235,12 +245,11 @@ func (a *desktop) editDiffView(key string, patch editor.FilePatch, note string, 
 	size := box.Size()
 	box.Children(func() {
 		ui.Column().Style(s.MinWidth(func() float32 { return size.Get().Width }), s.NoShrink(true)).Children(func() {
-			for _, row := range lines {
+			for _, row := range p.lines {
 				uikit.DiffSummaryRow(row.line, monoFamily, row.number, width)
 			}
 		})
 	})
-	return hiddenChanges
 }
 
 func (a *desktop) diffBlock(key, path, source string, changeCount int) {
@@ -259,16 +268,16 @@ func (a *desktop) diffBlock(key, path, source string, changeCount int) {
 	expanded := ui.NewSignal(false)
 	ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true)).Children(func() {
 		ui.DynamicOn(expanded.Get, func(open bool) {
-			hiddenChanges := a.editDiffView(key, patch, sampleNote, open)
-			id, label := "-less", "Show less"
-			if !open {
-				if !hiddenChanges {
-					return
-				}
-				id, label = "-more", "Show more"
-				if changeCount > 0 {
-					label = "Show " + countLabel(changeCount, "change")
-				}
+			preview := projectEditDiff(patch, open)
+			preview.render(key, sampleNote, open)
+			if !open && !preview.hiddenChanges {
+				return
+			}
+			id, label := "-more", "Show more"
+			if open {
+				id, label = "-less", "Show less"
+			} else if changeCount > 0 {
+				label = "Show " + countLabel(changeCount, "change")
 			}
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center)).Children(func() {
 				transcriptAction(key+id, label).OnClick(func() {

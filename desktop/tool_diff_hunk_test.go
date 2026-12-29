@@ -122,8 +122,9 @@ func TestEditSummaryKeepsOneContextLineAndRealNumbers(t *testing.T) {
 	if !ok {
 		t.Fatal("invalid test patch")
 	}
-	lines, hiddenChanges := editDiffLines(patch, false)
-	if hiddenChanges {
+	summary := projectEditDiff(patch, false)
+	lines := summary.lines
+	if summary.hiddenChanges {
 		t.Fatal("only unchanged context was hidden")
 	}
 	n := len(lines)
@@ -135,7 +136,28 @@ func TestEditSummaryKeepsOneContextLineAndRealNumbers(t *testing.T) {
 			t.Fatalf("row %d: %+v, want %+v", i, lines[i], want)
 		}
 	}
-	if full, _ := editDiffLines(patch, true); len(full) != 8 || full[0].line != " first" || !slices.Equal(full[2:7], lines) || full[7].line != " last" || full[7].number != 253 {
+	if full := projectEditDiff(patch, true).lines; len(full) != 8 || full[0].line != " first" || !slices.Equal(full[2:7], lines) || full[7].line != " last" || full[7].number != 253 {
 		t.Fatal("summary altered full patch")
+	}
+}
+
+func TestEditDiffPreviewAtRowLimit(t *testing.T) {
+	patch := editor.FilePatch{Hunks: []editor.PatchHunk{{
+		OldStart: 998, NewStart: 998,
+		Lines: []string{" before", "-a", "-b", "-c", "-d", "+new", " after"},
+	}}}
+	compact := projectEditDiff(patch, false)
+	if len(compact.lines) != 6 || compact.hiddenChanges || compact.maxNumber != 1002 || compact.lines[5].number != 999 {
+		t.Fatalf("only context omitted, widest number belongs to a deletion: %+v", compact)
+	}
+	patch.Hunks = append(patch.Hunks, editor.PatchHunk{OldStart: 10003, NewStart: 10000, Lines: []string{" next", "-old", `\ No newline at end of file`, "+new"}})
+	more := projectEditDiff(patch, false)
+	if !more.hiddenChanges || more.maxNumber != compact.maxNumber || !slices.Equal(more.lines, compact.lines) {
+		t.Fatalf("later change must enable expansion without affecting visible rows: %+v", more)
+	}
+	full := projectEditDiff(patch, true)
+	want := []editSummaryLine{{" after", 1000}, {" next", 10000}, {"-old", 10004}, {"+new", 10001}}
+	if full.hiddenChanges || full.maxNumber != 10004 || len(full.lines) != 10 || !slices.Equal(full.lines[6:], want) {
+		t.Fatalf("expanded preview: %+v", full)
 	}
 }

@@ -303,7 +303,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 				content += "\n\n" + m.Content // Latest structured plan is durable task state.
 			}
 			cleanupInBatch = cleanupInBatch || isSuccessfulMicrocompactReceipt(m.Content)
-			entry := fastCompactEntry{Role: "tool_call", Content: content, Name: call.Function.Name, ToolCallID: call.ID, Purpose: meta.Purpose, Status: status, CleanupResult: countsForMicrocompactNotice(m.Content), MicrocompactOrdinal: microcompactIssuedOrdinal(m.Content)}
+			entry := fastCompactEntry{Role: "tool_call", Content: content, Name: call.Function.Name, ToolCallID: call.ID, Purpose: meta.Purpose, Status: status, CleanupResult: ordinaryToolResult(m.Content), MicrocompactOrdinal: microcompactIssuedOrdinal(m.Content)}
 			if i+1 == cutoff || history[i+1].Role != openai.ChatMessageRoleTool {
 				entry.CleanupReset = cleanupInBatch
 				cleanupInBatch = false

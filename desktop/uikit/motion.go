@@ -10,6 +10,7 @@ import (
 // All retained transitions honor the window's motion preferences.
 const (
 	HoverDuration      = 140 * time.Millisecond
+	railPreviewDelay   = 300 * time.Millisecond
 	OverlayDuration    = 180 * time.Millisecond
 	DisclosureDuration = 200 * time.Millisecond
 	ThinkingCycle      = 1300 * time.Millisecond

@@ -91,6 +91,8 @@ func sharedToolUseRules() string {
 		"- Check individual outcomes. After a timeout or disconnect, verify side effects before retrying. Retry only failed or unattempted items when safe.\n"
 }
 
+var microcompactRule = fmt.Sprintf("- When available, use `micro_compact` only after %d new ordinary tool results with short IDs since the start or last successful cleanup. Count results, not messages or steps. Prefer waiting for a reminder. If below quota, continue the task without retrying or making filler calls.\n", microcompactNoticeThreshold)
+
 const skillUseRule = "- When available, use `skill` for listed skills requested by the user or clearly needed for the task. Do not bypass activation by reading SKILL.md directly.\n"
 
 func sharedCommandRules() string {
@@ -148,7 +150,7 @@ var mainPTCSystemPrompt = buildMainSystemPromptForMode(true)
 func buildMainSystemPromptForMode(ptc bool) string {
 	// ask 和 suggest 是两种用户交互。前者暂停等决定，后者随最终答复给出可点击的下一步。
 	// 启用时保留两者的调用时机和独占批次要求，避免精简措辞时把交互降成普通文本。
-	toolRules := sharedToolUseRules() +
+	toolRules := sharedToolUseRules() + microcompactRule +
 		"- When available, use `plan` for complex work and keep it current through completion.\n" +
 		"- Use `wait` between foreground checks when available, then verify the condition. Reserve `scheduled_task` for explicitly requested unattended work. Clarify if unclear.\n" +
 		"- Do not wait or poll for subagents. Ally delivers their questions and results.\n"

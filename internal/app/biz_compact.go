@@ -501,6 +501,11 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 	}); err != nil {
 		return nil, err
 	}
+	// A summary replaces all tool history. A reused call ID must not
+	// anchor the next reminder to a result from the previous history.
+	a.mu.Lock()
+	a.historyCacheStateLocked(sessionID).microcompactNoticeAfter = ""
+	a.mu.Unlock()
 
 	tokensAfter := a.getContextBreakdown(sessionID, "").Total
 	if tokensAfter <= 0 {

@@ -57,13 +57,9 @@ func summarizeToolGroup(t *conversation, members []int) toolGroupSummary {
 }
 
 func (a *desktop) groupHeaderIcon(name, state string, open bool) {
-	if open || state == "error" || state == "running" || state == "pending" {
-		toolIcon(name, a.toolCallIconInk(name, state))
-		return
-	}
 	ink := a.secondaryInk()
-	if state == "cancelled" {
-		ink = style.Palette.TextMuted
+	if open {
+		ink = a.toolCallIconInk(name, state)
 	}
 	toolIcon(name, ink)
 }

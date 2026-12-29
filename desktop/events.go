@@ -735,7 +735,13 @@ func lastContentIndex(messages []map[string]any) int {
 
 func (a *desktop) applyToolTrimmed(t *conversation, p map[string]any) {
 	items, _ := p["trims"].([]any)
-	changed := false
+	// Capture owners before any member leaves its old group. Publish only
+	// the final grouping, even when the event lists calls out of order.
+	type trim struct {
+		index, previousOwner int
+		reason               string
+	}
+	changes := make([]trim, 0, len(items))
 	for _, item := range items {
 		entry, ok := item.(map[string]any)
 		if !ok {
@@ -750,18 +756,23 @@ func (a *desktop) applyToolTrimmed(t *conversation, p map[string]any) {
 		if index < 0 {
 			continue
 		}
-		m := t.Messages[index]
-		m["trimmedReason"] = reason
+		changes = append(changes, trim{index, t.mountedToolOwner(index), reason})
+	}
+	if len(changes) == 0 {
+		return
+	}
+	for _, change := range changes {
+		m := t.Messages[change.index]
+		m["trimmedReason"] = change.reason
 		m["body"] = ""
-		t.markHistoryAt(index)
-		t.refreshTranscriptTool(index, -1)
-		changed = true
 	}
-	if changed {
-		// The cleared results are no longer in the next request: move the meter
-		// with them instead of waiting for the run to end.
-		a.refreshSessionFooter(t)
+	t.markHistory()
+	for _, change := range changes {
+		t.refreshTranscriptTool(change.index, change.previousOwner)
 	}
+	// The cleared results are no longer in the next request: move the meter
+	// with them instead of waiting for the run to end.
+	a.refreshSessionFooter(t)
 }
 
 func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any) {

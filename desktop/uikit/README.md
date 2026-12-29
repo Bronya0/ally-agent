@@ -19,7 +19,9 @@ theme. Each call to `BuiltinTheme` returns an independent `*ui.Theme`.
 mount it when the gutter covers `SectionRailInset`; it never reserves space.
 Supply stable keys, the current section index, bounded plain-text previews
 and a jump callback. Markers keep a fixed width and thickness; hover and
-current state change opacity only. The rail slides as it grows around its center. Supply `MaxHeight` to keep
+current state change opacity only. Hover highlights immediately; a preview
+opens after 300 ms on the same mark. Moving off cancels it, and clicks
+jump immediately. The rail slides as it grows around its center. Supply `MaxHeight` to keep
 marks clear of nearby controls without shifting that center. At its
 height limit it scrolls just enough to reveal the current mark. Both use
 180ms native motion; opening history places the rail immediately. Manual

@@ -3,10 +3,64 @@ package app
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
 )
+
+// A feature can count from its own checkpoint, optionally stopping at the
+// last successful cleanup batch. No counter needs to survive a history rewrite.
+type toolResultWindow struct {
+	After          string // exclusive tool call ID, empty for the whole history
+	ResetOnCleanup bool
+}
+
+func (w toolResultWindow) count(messages []openai.ChatCompletionMessage) (count int, newest string) {
+	add := func(id string) bool {
+		if w.After != "" && id == w.After {
+			return false
+		}
+		if count == 0 {
+			newest = id
+		}
+		count++
+		return true
+	}
+	batchCount := 0
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := &messages[i]
+		if m.Role != openai.ChatMessageRoleTool {
+			batchCount = 0
+			// Archived batches already mark the last result as the boundary.
+			entries, _ := decodeFastCompactHistory(*m)
+			for _, e := range slices.Backward(entries) {
+				if w.ResetOnCleanup && e.CleanupReset {
+					return count, newest
+				}
+				if e.CleanupResult && !add(e.ToolCallID) {
+					return count, newest
+				}
+			}
+			continue
+		}
+		// A clear happens after all siblings, regardless of receipt order.
+		if w.ResetOnCleanup && isSuccessfulMicrocompactReceipt(m.Content) {
+			if count == batchCount {
+				return 0, ""
+			}
+			return count - batchCount, newest
+		}
+		if !ordinaryToolResult(m.Content) {
+			continue
+		}
+		if !add(m.ToolCallID) {
+			break
+		}
+		batchCount++
+	}
+	return count, newest
+}
 
 const maxToolHistoryHeaderBytes = 8192
 const maxToolHistoryPurposeBytes = 512

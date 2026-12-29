@@ -41,9 +41,11 @@ type transcriptRows struct {
 	welcome    bool
 	// nested marks the sub-agent rows a parent's tool card already draws.
 	nested map[int]string
-	// SSH heads carry the group range. Followers and calls awaiting arguments have a zero group.
-	sshCommands map[int]sshCommandGroup
-	sshTail     int // active group head plus one, or zero between groups
+	// SSH and cleared runs share the same boundaries. Only heads carry a
+	// positive count; followers and SSH calls awaiting arguments carry zero.
+	sshCommands   map[int]sshCommandGroup
+	trimmedCounts map[int]int
+	groupTail     int // active group head plus one, or zero between groups
 }
 
 // newTranscriptRows collects the rows that belong to another row. A sub-agent
@@ -106,10 +108,10 @@ func (r *transcriptRows) attachTail(start int) {
 			parent = r.agents[agent]
 		}
 		if parent == "" {
-			r.attachSSHCommand(i, m)
+			r.attachToolGroup(i, m)
 			continue
 		}
-		r.sshTail = 0
+		r.groupTail = 0
 		if r.nested == nil {
 			r.nested = map[int]string{}
 		}
@@ -154,6 +156,9 @@ func (r *transcriptRows) foldsInto(i int) bool {
 	}
 	if r.nested[i] != "" {
 		return true
+	}
+	if count, ok := r.trimmedCounts[i]; ok {
+		return count == 0
 	}
 	m := r.t.Messages[i]
 	if !isToolRecord(m) {
@@ -210,19 +215,33 @@ func emptyAssistantRow(m map[string]any) bool {
 	return !welcome && strings.TrimSpace(str(m, "content")) == "" && messageAttachmentCount(m) == 0
 }
 
-func (r *transcriptRows) attachSSHCommand(i int, m map[string]any) {
-	switch str(m, "role") {
-	case "assistant":
-		if !emptyAssistantRow(m) {
-			r.sshTail = 0
-		}
-		return
-	case "user", "notice", "subagent":
-		r.sshTail = 0
+func (r *transcriptRows) attachToolGroup(i int, m map[string]any) {
+	role := str(m, "role")
+	if role == "assistant" && emptyAssistantRow(m) {
 		return
 	}
-	if !isToolRecord(m) || readGrepGroupName(m) != "remote_run_command" || isMCPDisplayTool(m) {
-		r.sshTail = 0
+	head := r.groupTail - 1
+	r.groupTail = 0
+	if role == "assistant" || role == "user" || role == "notice" || !isToolRecord(m) || hiddenSubagentRecord(m) {
+		return
+	}
+	// Compare the full conclusion, not the shortened text on the card. A
+	// single conclusion may cover several different kinds of tool calls.
+	if reason := str(m, "trimmedReason"); reason != "" {
+		if r.trimmedCounts == nil {
+			r.trimmedCounts = make(map[int]int)
+		}
+		if head >= 0 && str(r.t.Messages[head], "trimmedReason") == reason {
+			r.trimmedCounts[head]++
+			r.trimmedCounts[i] = 0
+			r.groupTail = head + 1
+		} else {
+			r.trimmedCounts[i] = 1
+			r.groupTail = i + 1
+		}
+		return
+	}
+	if readGrepGroupName(m) != "remote_run_command" || isMCPDisplayTool(m) {
 		return
 	}
 	if r.sshCommands == nil {
@@ -232,22 +251,22 @@ func (r *transcriptRows) attachSSHCommand(i int, m map[string]any) {
 		// Defer the row until its node is known. A temporary standalone
 		// tree would disappear when the completed call joins its neighbor.
 		r.sshCommands[i] = sshCommandGroup{}
-		r.sshTail = 0
 		return
 	}
 	alias := sshCommandAlias(m)
-	if head := r.sshTail - 1; head >= 0 && alias != "" {
+	if head >= 0 && alias != "" {
 		group := r.sshCommands[head]
 		if group.alias == alias {
 			group.end = i + 1
 			group.count++
 			r.sshCommands[head] = group
 			r.sshCommands[i] = sshCommandGroup{}
+			r.groupTail = head + 1
 			return
 		}
 	}
 	r.sshCommands[i] = sshCommandGroup{alias: alias, count: 1, end: i + 1}
-	r.sshTail = i + 1
+	r.groupTail = i + 1
 }
 
 // Child execution rows and retired waits are not operation receipts.
@@ -281,6 +300,8 @@ func (r *transcriptRows) kindAt(i int) rowKind {
 			return rowSkipped
 		}
 		switch {
+		case r.trimmedCounts[i] > 0:
+			return rowPlain
 		case isFoldableReadTool(m):
 			return rowReadGroup
 		case isFoldableCommand(m), isFoldablePTC(m):
