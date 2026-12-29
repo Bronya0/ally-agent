@@ -313,13 +313,4 @@ func TestToolGroupRetainsEarlierFailure(t *testing.T) {
 	if got := summarizeToolGroup(conv, newTranscriptRows(conv).groupMembers(0)); got.status != "running" || !got.hasError {
 		t.Fatalf("live step hid earlier failure: %+v", got)
 	}
-	layout := &toolGroupHeaderLayout{n: 1}
-	layout.failed[1] = true
-	if layout.visibleFailure() {
-		t.Fatal("failure outside visible previews counted as visible")
-	}
-	layout.n = 2
-	if !layout.visibleFailure() {
-		t.Fatal("visible failed preview not recognized")
-	}
 }

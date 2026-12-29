@@ -2,7 +2,6 @@
 package desktop
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -10,6 +9,7 @@ import (
 	"ally-dev/locales"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/tidwall/gjson"
 )
 
 type sshCommandGroup struct {
@@ -23,23 +23,16 @@ func sshCommandAwaitingArgs(m map[string]any) bool {
 		return false
 	}
 	state := toolState(m)
-	return state == "running" || state == "pending"
+	return (state == "running" || state == "pending") && (sshCommandAlias(m) == "" || toolPurpose(m, nil) == "")
 }
 
 func sshCommandAlias(m map[string]any) string {
-	// Partial arguments can contain only a prefix of the node name.
-	if sshCommandAwaitingArgs(m) {
-		return ""
-	}
-	var args struct {
-		Alias  string `json:"alias"`
-		Target string `json:"target"` // historical spelling
-	}
-	if raw := str(m, "args"); raw != "" && json.Unmarshal([]byte(raw), &args) == nil {
-		if args.Alias != "" {
-			return args.Alias
+	raw := str(m, "args")
+	for _, field := range []string{"alias", "target"} {
+		v := gjson.Get(raw, field)
+		if v.Type == gjson.String && gjson.Valid(v.Raw) && v.Str != "" {
+			return v.Str
 		}
-		return args.Target
 	}
 	return ""
 }
@@ -67,10 +60,6 @@ func sshCommandTitle(state string) string {
 
 func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRows) {
 	group := rows.sshCommands[index]
-	if group.count == 1 {
-		a.sshCommandBranch(t, index, "", group.alias)
-		return
-	}
 	key := "ssh-tree-" + toolCardKey(t, index, t.Messages[index])
 	ink := a.secondaryInk()
 	tree := ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight))
@@ -111,7 +100,7 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 			ui.Column().Key(key+"-branches").Style(uikit.ActivityTreeStyle(), s.Padding(0, 0, 0, toolTreeInset)).Children(func() {
 				for i := index; i < group.end; i++ {
 					if _, ok := rows.sshCommands[i]; ok {
-						a.sshCommandBranch(t, i, uikit.BranchPrefix(i == group.end-1), "")
+						a.sshCommandBranch(t, i, uikit.BranchPrefix(i == group.end-1))
 					}
 				}
 			})
@@ -119,7 +108,7 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 	})
 }
 
-func (a *desktop) sshCommandBranch(t *conversation, index int, prefix, alias string) {
+func (a *desktop) sshCommandBranch(t *conversation, index int, prefix string) {
 	m := t.Messages[index]
 	key := "ssh-command-" + toolCardKey(t, index, m)
 	ink := a.secondaryInk()
@@ -149,38 +138,18 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, prefix, alias str
 	state, result := toolState(m), toolResult(m)
 	callInk := branchIconInk(ink, state == "error" || state == "success" && sshCommandIssue(result) != "")
 	row.Children(func() {
-		if prefix != "" {
-			uikit.BranchMarker(prefix, monoFamily, ink).Style(s.AlignSelf(s.Start), s.Padding(2, 0))
-		}
+		uikit.BranchMarker(prefix, monoFamily, ink).Style(s.AlignSelf(s.Start), s.Padding(2, 0))
 		ui.Column().Key(key+"-body").Style(s.Grow(1), s.MinWidth(0), s.Gap(uikit.ActivityTreeGap)).Children(func() {
 			button := ui.ButtonBase().Key(key+"-details").Label(locales.Text("命令结果 ")+toolCardKey(t, index, m)).Description(toolStatusLabel(state)).
 				Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(1, 0), s.Gap(gapInline), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
 			button.Children(func() {
-				if prefix == "" {
-					disclosureIcon("ssh", func() s.Color {
-						if state == "error" || state == "success" && sshCommandIssue(result) != "" {
-							return s.Palette.Danger
-						}
-						return a.toolTitleInk()
-					})
-					uikit.ActivityTitle(sshCommandTitle(state), a.toolTitleInk())
-				} else {
-					toolIcon("remote_run_command", callInk)
-				}
+				toolIcon("remote_run_command", callInk)
 				attrs := s.Of(s.Basis(0), s.Grow(1), uikit.ActivityDetailStyle())
 				if purpose == "" {
 					attrs = s.Of(attrs, s.Font(monoFamily), s.SingleLine(true))
-				} else if prefix == "" {
-					attrs = s.Of(attrs, s.FontSize(fsTool), s.SingleLine(true))
-				}
-				if prefix == "" {
-					attrs = s.Of(attrs, s.LineHeight(1.4))
 				}
 				uikit.ActivityLiveText(summary, ink, t.uiState().toolShine(index, state), attrs).Key(key + "-summary").TooltipTruncated()
 				a.sshCommandOutcome(m, result, state)
-				if alias != "" {
-					ui.Text(alias).Style(s.FontSize(fsTool-2), s.TextColor(ink), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.MaxWidth(s.Percent(24)), s.Shrink(1)).TooltipTruncated()
-				}
 			})
 
 			button.OnClick(func() {

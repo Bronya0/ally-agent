@@ -124,9 +124,15 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 	if title == "" && prefix != "" {
 		title = entry.verb
 	}
-	a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, t.uiState().toolShine(entry.index, entry.state), func() {
-		renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
-	}, entry.number, open).OnClick(func() {
+	var button ui.Element
+	if prefix == "" && entry.purpose != "" {
+		button = a.singlePurposeHeader(t, entry, key, locales.Text("工具目的 ")+key, open)
+	} else {
+		button = a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, t.uiState().toolShine(entry.index, entry.state), func() {
+			renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
+		}, entry.number, open)
+	}
+	button.OnClick(func() {
 		t.uiState().ToolOpen[key] = !open
 		a.holdTranscriptPlace()
 		t.refreshTranscriptStructure(entry.index)

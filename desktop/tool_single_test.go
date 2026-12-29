@@ -30,8 +30,8 @@ func TestSingleToolJoinsGroupKeepsDetail(t *testing.T) {
 				a.chatMessages(conv, 800)
 			}, 800, 600)
 			defer tt.Close()
-			if _, exists := tt.Find(tc.group); exists {
-				t.Fatal("single call has a group header")
+			if _, exists := tt.Find(tc.group); exists != (tc.name == "remote_run_command") {
+				t.Fatal("only SSH should start with its tree header")
 			}
 			if err := tt.Click(tc.label); err != nil {
 				t.Fatal(err)

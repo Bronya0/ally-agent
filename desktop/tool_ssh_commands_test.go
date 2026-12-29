@@ -140,3 +140,29 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 		t.Fatal("collapsed SSH tree lost its accessible failure state")
 	}
 }
+
+func TestSSHCommandStreamingBranches(t *testing.T) {
+	a, conv := &desktop{}, &conversation{ID: "ssh-stream"}
+	emit := func(id, args string) {
+		a.applyToolEvent(conv, "tool:update", map[string]any{"toolCallId": id, "name": "remote_run_command", "args": args, "argsStreaming": true})
+	}
+	emit("one", `{"purpose":"first","alias":"de`)
+	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatMessages(conv, 800) }, 800, 400)
+	t.Cleanup(tt.Close)
+	if tt.HasText("first") {
+		t.Fatal("partial node created a branch")
+	}
+	emit("one", `{"purpose":"first","alias":"dev","command":"ec`)
+	tt.Frame()
+	first, ok := tt.Find("first")
+	if !ok || first.W <= 0 || first.H <= 0 {
+		t.Fatalf("missing first branch: %v", tt.Texts())
+	}
+	emit("two", `{"alias":"dev","purpose":"second","command":`)
+	tt.Frame()
+	next, _ := tt.Find("first")
+	second, _ := tt.Find("second")
+	if next != first || second.W <= 0 || second.Y <= first.Y || conv.cachedTranscriptRows().sshCommands[0].count != 2 {
+		t.Fatalf("unstable streaming branches: %v -> %v, %v", first, next, second)
+	}
+}

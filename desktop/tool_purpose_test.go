@@ -108,17 +108,21 @@ func TestGroupHeaderShowsMorePurposesWhenThereIsRoom(t *testing.T) {
 		t.Helper()
 		texts := tt.Texts()
 		previous := -1
-		for _, purpose := range slices.Backward(purposes) {
+		for _, purpose := range purposes {
 			at := slices.Index(texts, purpose)
-			if at <= previous {
-				t.Fatalf("wide header did not show all five previews in newest-first order: %v", texts)
+			rect, ok := tt.Find(purpose)
+			if !ok || rect.W <= 0 || rect.H <= 0 || at <= previous {
+				t.Fatalf("wide header did not show all five previews in call order: %v", texts)
 			}
 			previous = at
 		}
 	}
 	checkWide()
 	tt.Resize(240, 400)
-	if !tt.HasExactText(purposes[len(purposes)-1]) || tt.HasExactText(purposes[0]) {
+	first, _ := tt.Find(purposes[0])
+	last, _ := tt.Find(purposes[len(purposes)-1])
+	header, _ := tt.Find("读取分组 group-width-readgroup-0")
+	if last.W <= 0 || last.X >= header.X+header.W || first.W > 0 && first.X < header.X+header.W {
 		t.Fatalf("narrow header should keep the latest preview and hide only overflow: %v", tt.Texts())
 	}
 	tt.Resize(800, 400)
@@ -178,10 +182,18 @@ func TestCommandHeaderWhileBothCallsStream(t *testing.T) {
 	if !tt.HasExactText(`检查"配置"`) || tt.HasText("验证") {
 		t.Fatalf("first complete purpose missing while command streams: %v", tt.Texts())
 	}
+	before, ok := tt.Find(`检查"配置"`)
+	if !ok || before.W <= 0 || before.H <= 0 {
+		t.Fatalf("first preview missing: %v", before)
+	}
 	emit("tool:update", "second", `{"purpose":"验证结果"`)
 	tt.Frame()
 	if !tt.HasExactText(`检查"配置"`) || !tt.HasExactText("验证结果") {
 		t.Fatalf("complete purposes should not wait for the batch: %v", tt.Texts())
+	}
+	after, ok := tt.Find(`检查"配置"`)
+	if !ok || after.W <= 0 || after.H <= 0 || after.X != before.X {
+		t.Fatalf("first preview jumped: %v -> %v", before, after)
 	}
 }
 
@@ -208,7 +220,8 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	}
 	emit("tool:update", "first", "read", `{"purpose":"检查配置入口","files":`)
 	tt.Frame()
-	if !tt.HasExactText("检查配置入口") {
+	anchor, ok := tt.Find("检查配置入口")
+	if !ok || anchor.W <= 0 || anchor.H <= 0 {
 		t.Fatal("complete purpose should appear before the file list arrives")
 	}
 	emit("tool:update", "first", "read", `{"purpose":"检查配置入口","files":[]}`, false)
@@ -220,7 +233,7 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	tt.Frame()
 	emit("tool:update", "second", "read", `{"purpose":"检查后续`)
 	tt.Frame()
-	if !tt.HasText("检查配置入口") || tt.HasText("检查后续") {
+	if r, ok := tt.Find("检查配置入口"); !ok || r != anchor || tt.HasText("检查后续") {
 		t.Fatal("partial arguments replaced the previous description")
 	}
 	emit("tool:start", "command", "command", `{"purpose":"`)
@@ -239,8 +252,8 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	latest := slices.Index(texts, groupPurposeFallbacks[3])
 	middle := slices.Index(texts, "检查后续配置")
 	earliest := slices.Index(texts, "检查配置入口")
-	if latest < 0 || middle <= latest || earliest <= middle {
-		t.Fatalf("previews did not stay in newest-first order after an older call became ready: %v", texts)
+	if r, ok := tt.Find("检查配置入口"); !ok || r != anchor || earliest < 0 || middle <= earliest || latest <= middle {
+		t.Fatalf("previews did not stay in call order after an older call became ready: %v", texts)
 	}
 }
 
@@ -263,15 +276,20 @@ func TestGroupHeaderDoesNotGoBlankWhenLatestPurposeIsTooWide(t *testing.T) {
 		t.Fatal("missing initial folded preview")
 	}
 	long := strings.Repeat("wide description ", 30)
+	initial, _ := tt.Find(earlier)
 	emit("next", long, true)
 	tt.Frame()
+	next, _ := tt.Find(earlier)
+	if initial.W <= 0 || next.W <= 0 || next.H <= 0 || next.X != initial.X {
+		t.Fatalf("single preview jumped on first grouped frame: %v -> %v", initial, next)
+	}
 	if !tt.HasText(earlier) || !tt.HasExactText(strings.TrimSpace(long)) {
 		t.Fatal("both complete descriptions should be visible while streaming")
 	}
 	emit("next", long, false)
 	tt.Frame()
 	tt.Resize(240, 400)
-	tt.Frame() // The size callback refits the previews for the next paint.
+	tt.Frame()
 	if !tt.HasExactText(strings.TrimSpace(long)) || !tt.HasExactText(earlier) || tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 2)) {
 		t.Fatalf("the wide description crowded out a preview or showed the group count: %v", tt.Texts())
 	}
@@ -313,4 +331,44 @@ func TestGroupHeaderDoesNotGoBlankWhenLatestPurposeIsTooWide(t *testing.T) {
 	tt.Resize(800, 400)
 	tt.Frame()
 	checkBounds()
+}
+
+func TestSinglePurposeHeaderKeepsMetadataVisible(t *testing.T) {
+	a := &desktop{}
+	message := groupCommand("single", "command", "success")
+	message["args"] = fmt.Sprintf(`{"purpose":%q,"command":"echo ok"}`, strings.Repeat("Check source ", 60))
+	message["result"] = map[string]any{"exitCode": 0, "durationMs": 2000}
+	conv := &conversation{ID: "long-purpose", Messages: []map[string]any{message}}
+	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatMessages(conv, 600) }, 600, 350)
+	defer tt.Close()
+	header, ok := tt.Find("命令结果 single")
+	if !ok || header.W <= 0 || header.H <= 0 {
+		t.Fatal("missing command header")
+	}
+	for _, text := range []string{"(exit 0)", "2s"} {
+		box, ok := tt.Find(text)
+		if !ok || box.W <= 0 || box.H <= 0 || box.X+box.W > header.X+header.W {
+			t.Errorf("%q outside header: box=%+v header=%+v", text, box, header)
+		}
+	}
+}
+
+func TestToolStreamingHeaderFields(t *testing.T) {
+	a, conv := &desktop{}, &conversation{ID: "fields"}
+	emit := func(name, args string) {
+		a.applyToolEvent(conv, "tool:update", map[string]any{"toolCallId": name, "name": name, "args": args, "argsStreaming": true})
+	}
+	emit("edit", `{"path":"desktop/too`)
+	emit("screenshot", `{"action":"lis`)
+	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatMessages(conv, 800) }, 800, 400)
+	t.Cleanup(tt.Close)
+	if tt.HasText("desktop/too") || !tt.HasExactText("Screenshot") {
+		t.Fatalf("premature field: %v", tt.Texts())
+	}
+	emit("edit", `{"path":"desktop/tool_cards.go","purpose":"修`)
+	emit("screenshot", `{"action":"list",`)
+	tt.Frame()
+	if !tt.HasText("desktop/tool_cards.go") || !tt.HasExactText("Screenshot List") {
+		t.Fatalf("missing complete field: %v", tt.Texts())
+	}
 }

@@ -15,8 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-
-	toolshared "ally-dev/internal/tools/shared"
 )
 
 func TestCreateWithoutOverwriteCreatesNewFile(t *testing.T) {
@@ -60,8 +58,8 @@ func TestLocalCommandRejectsRemoteAlias(t *testing.T) {
 	}
 }
 
-func TestMicrocompactBatchHonorsSchemaLimit(t *testing.T) {
-	trims := make([]map[string]string, toolshared.MicrocompactMaxTrims+1)
+func TestMicrocompactBatchAllowsLargeRequests(t *testing.T) {
+	trims := make([]map[string]string, 81)
 	for i := range trims {
 		trims[i] = map[string]string{"id": "r" + strconv.Itoa(i), "reason": "conclusion"}
 	}
@@ -73,12 +71,11 @@ func TestMicrocompactBatchHonorsSchemaLimit(t *testing.T) {
 		}
 		return app.executeTool(context.Background(), ConfigState{}, "", "micro_compact", args)
 	}
-	if result := call(); result.ErrorCode != "E_BAD_ARGS" {
-		t.Fatalf("a batch above the schema limit should fail validation, got %+v", result)
+	if result := call(); !result.OK {
+		t.Fatalf("a large request should pass validation: %+v", result)
 	}
-	trims = trims[:len(trims)-1]
 	trims[len(trims)-1] = trims[0]
 	if result := call(); !result.OK {
-		t.Fatalf("a duplicate within the limit should be skipped, got %+v", result)
+		t.Fatalf("a duplicate should be skipped: %+v", result)
 	}
 }

@@ -212,6 +212,14 @@ func TestMicrocompactSchemaRejectsEmptyBatchButLeavesEntriesRecoverable(t *testi
 	if violations := schemautil.ValidateArgs(model, []byte(`{"trims":[{"ids":["r1","c2"],"reason":"passed"}]}`)); len(violations) > 0 {
 		t.Fatal(violations)
 	}
+	largeGroup := `{"ids":[` + strings.Repeat(`"r1",`, 80) + `"r2"],"reason":"checked"}`
+	for _, batch := range []string{largeGroup, strings.Repeat(`{"ids":["r1"],"reason":"checked"},`, 80) + largeGroup} {
+		for _, definition := range []map[string]any{schema, model} {
+			if violations := schemautil.ValidateArgs(definition, []byte(`{"trims":[`+batch+`]}`)); len(violations) != 0 {
+				t.Fatalf("large microcompact batch rejected: %v", violations)
+			}
+		}
+	}
 	for _, entry := range []string{`{"ids":["c1"]}`, `{"reason":"passed"}`, `{"id":"c1","reason":"legacy"}`, `{"ids":[],"reason":"empty"}`} {
 		if len(schemautil.ValidateArgs(model, []byte(`{"trims":[`+entry+`]}`))) == 0 {
 			t.Fatalf("model schema accepted incomplete entry %s", entry)

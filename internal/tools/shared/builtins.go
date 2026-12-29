@@ -25,10 +25,8 @@ const (
 	// MaxWaitSeconds bounds the wait tool's pause. Exported because the runtime
 	// clamp in app.go reads this same constant: the schema must never promise a
 	// wider range than the tool accepts.
-	MaxWaitSeconds           = 3600
-	MaxScheduledTaskListRows = 50
-	// MicrocompactMaxTrims bounds the input array in one call.
-	MicrocompactMaxTrims        = 40
+	MaxWaitSeconds              = 3600
+	MaxScheduledTaskListRows    = 50
 	MicrocompactNoticeThreshold = 40
 	MicrocompactMaxReason       = 300
 	// MaxReadRangeLines bounds the read tool's per-file line range.
@@ -186,7 +184,7 @@ func chatToolsUncached(forModel bool) []openai.Tool {
 	trim := map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "maxItems": MicrocompactMaxTrims, "description": fmt.Sprintf("Group short result IDs sharing one conclusion. At most %d IDs total across all groups.", MicrocompactMaxTrims)},
+			"ids":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "minItems": 1, "description": "Group short result IDs sharing one conclusion."},
 			"reason": map[string]any{"type": "string", "description": fmt.Sprintf("One-line conclusion to keep, including relevant paths, key values, failures or verified outcomes. Not a reason for deleting. Cut after %d characters.", MicrocompactMaxReason)},
 		},
 	}
@@ -514,7 +512,7 @@ func chatToolsUncached(forModel bool) []openai.Tool {
 		functionTool("micro_compact", "Replace spent results with conclusions. One call per response, alongside independent calls if useful. Duplicate or unknown IDs are skipped. Clearing an entire turn also removes its arguments and reasoning. Keep evidence you still need.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"trims": map[string]any{"type": "array", "minItems": 1, "maxItems": MicrocompactMaxTrims, "items": trim},
+				"trims": map[string]any{"type": "array", "minItems": 1, "items": trim},
 			},
 			"required": []string{"trims"},
 		}),

@@ -1130,7 +1130,11 @@ func (a *desktop) composerInfoBarBadges(t *conversation, width func() float32) {
 	}, func(a, b gitState) bool {
 		return a.loaded == b.loaded && reflect.DeepEqual(a.status, b.status)
 	})
-	ui.Dynamic(func() { git.Get(); a.gitButton(t, width) })
+	// Keep the lane width independent of asynchronous branch and count updates.
+	gitWidth := func() float32 { return min(240, max(144, width()*0.22)) }
+	ui.Row().Style(style.Width(gitWidth), style.NoShrink(true), style.Justify(style.End), style.Overflow(style.Clip)).Children(func() {
+		ui.Dynamic(func() { git.Get(); a.gitButton(t, gitWidth) })
+	})
 }
 
 func (a *desktop) modelSelector(t *conversation, showChevron ...bool) ui.Element {
@@ -1839,18 +1843,21 @@ func (a *desktop) gitButton(t *conversation, width func() float32) {
 		b.Children(func() {
 			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center), style.MinWidth(0), style.Shrink(1)).Children(func() {
 				// Leave space for the model and change counts on crowded toolbars.
-				branchWidth := func() float32 { return min(104, max(64, width()*0.1)) }
+				branchWidth := func() float32 { return min(104, width()-14) }
 				ui.Text(label).Style(style.FontSize(fsTiny), style.TextColor(style.Palette.Accent), style.MaxWidth(branchWidth), style.MinWidth(0), style.Shrink(1), style.SingleLine(true)).TooltipTruncated()
-				for _, part := range []struct {
-					value  int
-					symbol string
-					color  style.Color
-				}{{git.Ahead, "↑", a.secondaryInk()}, {git.Behind, "↓", a.secondaryInk()}, {git.Added, "+", style.Palette.Success}, {git.Modified, "~", style.Palette.Warning}, {git.Deleted, "-", style.Palette.Danger}} {
-					if part.value > 0 {
-
-						ui.Textf("%s%d", part.symbol, part.value).Style(style.FontSize(fsTiny), style.TextColor(part.color), style.NoWrap(true), style.NoShrink(true))
+				ui.RichText(func() {
+					separator := ""
+					for _, part := range []struct {
+						value  int
+						symbol string
+						color  style.Color
+					}{{git.Ahead, "↑", a.secondaryInk()}, {git.Behind, "↓", a.secondaryInk()}, {git.Added, "+", style.Palette.Success}, {git.Modified, "~", style.Palette.Warning}, {git.Deleted, "-", style.Palette.Danger}} {
+						if part.value > 0 {
+							ui.Textf("%s%s%d", separator, part.symbol, part.value).Style(style.TextColor(part.color))
+							separator = " "
+						}
 					}
-				}
+				}).Style(style.FontSize(fsTiny), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).TooltipTruncated()
 			})
 		})
 	}

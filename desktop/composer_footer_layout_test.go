@@ -29,7 +29,7 @@ func TestCrowdedComposerFooterStaysInsideInput(t *testing.T) {
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
 		a.composer(chat)
-	}, 760, 500)
+	}, 810, 500)
 	t.Cleanup(tt.Close)
 
 	meterLabel := locales.Text("上下文占用（点击查看明细）")
@@ -74,6 +74,19 @@ func TestCrowdedComposerFooterStaysInsideInput(t *testing.T) {
 		t.Helper()
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
+		}
+	}
+	gitSnapshot := state.Git
+	state.GitLoaded, state.Git = false, backend.GitStatus{}
+	chat.publishFooter()
+	tt.Frame()
+	anchor := find(locales.Text("思考强度"))
+	for _, update := range []backend.GitStatus{{IsRepo: true, Branch: gitSnapshot.Branch}, gitSnapshot} {
+		state.GitLoaded, state.Git = true, update
+		chat.publishFooter()
+		tt.Frame()
+		if next := find(locales.Text("思考强度")); !nearWidth(next.X, anchor.X) {
+			t.Fatalf("Git refresh displaced the reasoning control: %v -> %v", anchor, next)
 		}
 	}
 	click(inputLabel)

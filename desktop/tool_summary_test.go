@@ -153,3 +153,28 @@ func TestTransferSummary(t *testing.T) {
 		t.Fatalf("count: %q", got)
 	}
 }
+
+func TestStreamingCardWaitsForHeaderFields(t *testing.T) {
+	for _, tc := range []struct{ name, args, premature, want string }{
+		{"service", `{"action":"start","name":"api-par`, "api-", "Service"},
+		{"remote_edit", `{"alias":"node-par`, "node-", "Editing"},
+		{"fetch", `{"url":"https://example.org","method":"PO`, "https://", "Fetch"},
+		{"fetch", `{"url":"https://example.org",`, "GET", "Fetch"},
+		{"fetch", `{"method":"POST","url":"https://example.org",`, "GET", "POST https://example.org"},
+		{"subagent", `{"action":"sen`, "Spawn", "Subagent"},
+	} {
+		msg := map[string]any{"name": tc.name, "toolCallId": "stream", "status": "pending", "args": tc.args, "argsStreaming": true}
+		tt := compactToolView(&desktop{}, msg)
+		if tt.HasText(tc.premature) || !tt.HasText(tc.want) {
+			t.Errorf("%s showed premature header: %v", tc.name, tt.Texts())
+		}
+		tt.Close()
+	}
+	args := parseToolArgs(`{"path":"main.go","content":"package main\nfunc`)
+	if str(args, "path") != "main.go" || str(args, "content") != "package main\nfunc" {
+		t.Fatal("file preview lost its streaming content")
+	}
+	if got := toolExecTarget(parseToolArgs(`{"name":"github.create_issue","arguments":{`)); got != "github/create_issue" {
+		t.Errorf("complete MCP identity delayed until arguments finish: %q", got)
+	}
+}

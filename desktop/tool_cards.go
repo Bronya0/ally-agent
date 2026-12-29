@@ -148,15 +148,8 @@ func toolIcon(name string, ink style.Color) {
 	disclosureIcon(toolIconName(name), ink)
 }
 
-// toolExecTarget renders a running ToolExec card's identity: the remote server
-// and tool, joined the way MCP cards have always shown them. The envelope's
-// arguments stream field by field, so the target is read only from a complete
-// snapshot: parseToolArgs fills in recovered string prefixes for a partial one,
-// and a target built from half a name would change as the call arrives.
+// The name can be complete while the nested arguments are still arriving.
 func toolExecTarget(args map[string]any) string {
-	if _, partial := args["_raw"]; partial {
-		return ""
-	}
 	server, tool, ok := backend.SplitMcpToolID(str(args, "name"))
 	if !ok {
 		return ""
@@ -667,6 +660,26 @@ func (a *desktop) toolGroupCommandEntry(t *conversation, entry toolGroupEntry, p
 	}
 }
 
+func commandResultSuffix(result map[string]any, attrs style.Attr, ink style.Color) {
+	var resultParts []string
+	if code, exists := result["exitCode"]; exists {
+		resultParts = append(resultParts, fmt.Sprintf("exit %v", code))
+	}
+	if boolOf(result, "timedOut") {
+		resultParts = append(resultParts, locales.Text("超时"))
+	}
+	if boolOf(result, "promotedToService") {
+		resultParts = append(resultParts, locales.Text("已转后台服务"))
+	}
+	if len(resultParts) > 0 {
+		suffix := "(" + strings.Join(resultParts, "  ") + ")"
+
+		text := short(suffix, 72)
+		label := ui.Text(text).Style(attrs, style.TextColor(ink), style.SingleLine(true), style.NoShrink(true))
+		uikit.OverflowTooltip(label, text, suffix)
+	}
+}
+
 func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, prefix string) {
 	m := entry.message
 	key := toolCardKey(t, entry.index, m)
@@ -690,74 +703,58 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 	if prefix != "" {
 		label += " " + toolStatusLabel(state) + " " + short(command, 120)
 	}
-	button := uikit.ActivityBranchHeader(key+"-group-row", label, inset, 8, gapInline)
-	button.Children(func() {
+	var button ui.Element
+	if prefix == "" && entry.purpose != "" {
+		button = a.singlePurposeHeader(t, entry, key, label, open)
+	} else {
+		button = uikit.ActivityBranchHeader(key+"-group-row", label, inset, 8, gapInline)
+		button.Children(func() {
 
-		attrs := uikit.ActivityDetailStyle()
-		if prefix != "" {
-			uikit.BranchMarker(prefix, monoFamily, ink)
-		} else {
-			attrs = style.Of(style.FontSize(fsTool), style.MinWidth(0))
-		}
-		commandRow := ui.Row().Key(key+"-group-command-text").Style(style.Grow(1), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center))
-		commandRow.Children(func() {
-			if prefix == "" {
-				toolIcon(entry.name, a.toolCallIconInk(entry.name, state))
-				uikit.ActivityTitle("Command", a.toolTitleInk())
+			attrs := uikit.ActivityDetailStyle()
+			if prefix != "" {
+				uikit.BranchMarker(prefix, monoFamily, ink)
 			} else {
-				toolIcon(entry.name, iconInk)
-				if prefix != " " {
-					ui.Text(fmt.Sprintf("%d.", entry.number)).Style(attrs, style.TextColor(ink), style.NoShrink(true))
-				}
+				attrs = style.Of(style.FontSize(fsTool), style.MinWidth(0))
 			}
+			commandRow := ui.Row().Key(key+"-group-command-text").Style(style.Grow(1), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center))
+			commandRow.Children(func() {
+				if prefix == "" {
+					toolIcon(entry.name, a.toolCallIconInk(entry.name, state))
+					uikit.ActivityTitle("Command", a.toolTitleInk())
+				} else {
+					toolIcon(entry.name, iconInk)
+					if prefix != " " {
+						ui.Text(fmt.Sprintf("%d.", entry.number)).Style(attrs, style.TextColor(ink), style.NoShrink(true))
+					}
+				}
 
-			display := command
-			textStyle := attrs
-			if prefix == "" && entry.purpose != "" {
-				display = entry.purpose
-			} else {
-				textStyle = style.Of(attrs, style.Font(monoFamily))
+				display := command
+				textStyle := style.Of(attrs, style.Font(monoFamily))
 				if prefix == "" && entry.title == "" {
 					display = ""
 				}
+				text := short(display, 120)
+				var shine uikit.ActivityShine
+				if prefix != " " {
+					shine = t.uiState().toolShine(entry.index, state)
+				}
+				label := uikit.ActivityLiveText(text, ink, shine, style.Of(textStyle, style.SingleLine(true), style.Grow(1), style.Shrink(1)))
+				uikit.OverflowTooltip(label, text, display)
+				if boolOf(m, "fastCompacted") {
+					toolGroupCompactedChip(m)
+				}
+				commandResultSuffix(result, attrs, ink)
+				renderToolElapsed(entry.name, m, result, state, false, ink)
+			})
+			a.toolStatusIndicator(state)
+			caret := "chevron"
+			if open {
+				caret = "chevrondown"
 			}
-			text := short(display, 120)
-			var shine uikit.ActivityShine
-			if prefix != " " {
-				shine = t.uiState().toolShine(entry.index, state)
-			}
-			label := uikit.ActivityLiveText(text, ink, shine, style.Of(textStyle, style.SingleLine(true), style.Grow(1), style.Shrink(1)))
-			uikit.OverflowTooltip(label, text, display)
-			if boolOf(m, "fastCompacted") {
-				toolGroupCompactedChip(m)
-			}
-			var resultParts []string
-			if code, exists := result["exitCode"]; exists {
-				resultParts = append(resultParts, fmt.Sprintf("exit %v", code))
-			}
-			if boolOf(result, "timedOut") {
-				resultParts = append(resultParts, locales.Text("超时"))
-			}
-			if boolOf(result, "promotedToService") {
-				resultParts = append(resultParts, locales.Text("已转后台服务"))
-			}
-			if len(resultParts) > 0 {
-				suffix := "(" + strings.Join(resultParts, "  ") + ")"
 
-				text := short(suffix, 72)
-				label := ui.Text(text).Style(attrs, style.TextColor(ink), style.SingleLine(true), style.NoShrink(true))
-				uikit.OverflowTooltip(label, text, suffix)
-			}
-			renderToolElapsed(entry.name, m, result, state, false, ink)
+			iconGlyph(caret, sizeCaretRow).Style(style.NoShrink(true), style.TextColor(a.secondaryInk()))
 		})
-		a.toolStatusIndicator(state)
-		caret := "chevron"
-		if open {
-			caret = "chevrondown"
-		}
-
-		iconGlyph(caret, sizeCaretRow).Style(style.NoShrink(true), style.TextColor(a.secondaryInk()))
-	})
+	}
 	button.OnClick(func() {
 		defer t.refreshTranscriptStructure(entry.index)
 		t.uiState().ToolOpen[key] = !open
@@ -834,8 +831,13 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	}
 	open = expandable && open
 	args := toolCardArgs(name, m, open && (name != "render_html" || state == "success"))
+	streaming := boolOf(m, "argsStreaming")
 	var summary string
 	switch name {
+	case "fetch", "http_request", "web_fetch":
+		if !streaming || str(args, "method") != "" {
+			summary = toolArgSummary(name, args)
+		}
 	case mcpSearchToolKind:
 		summary = new(memoOf[string, string]).get(str(m, "args"), func(string) string {
 			return toolArgSummary(name, args)
@@ -855,8 +857,11 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	purpose := toolPurpose(m, args)
 	action := str(args, "action")
 	if name == "service" || name == "scheduled_task" || name == "screenshot" {
-		if name == "screenshot" && action == "" {
-			action = "capture"
+		if name == "screenshot" {
+			action = strings.ToLower(strings.TrimSpace(action))
+			if action == "" && !streaming && gjson.Valid(str(m, "args")) {
+				action = "capture"
+			}
 		}
 		switch action {
 		case "start", "stop", "restart", "read", "list", "create", "delete", "capture":
@@ -904,6 +909,10 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			result := toolResult(m)
 			if action == "" {
 				action = str(result, "action")
+			}
+			if action == "" && streaming {
+				summary = ""
+				break
 			}
 			operation, summary = subagentToolReceipt(t, args, result, action)
 		case "ssh_cluster":
@@ -1434,7 +1443,7 @@ func toolCardArgs(name string, m map[string]any, open bool) map[string]any {
 	}
 	args := make(map[string]any, len(fields)+1)
 	for _, key := range fields {
-		if v := gjson.Get(raw, key); v.Type == gjson.String {
+		if v := gjson.Get(raw, key); v.Type == gjson.String && (!boolOf(m, "argsStreaming") || gjson.Valid(v.Raw)) {
 			args[key] = v.Str
 		}
 	}
@@ -1452,8 +1461,8 @@ func parseToolArgs(raw string) map[string]any {
 		return out
 	}
 	if json.Unmarshal([]byte(raw), &out) != nil {
-		// Streaming arguments may end inside a JSON string. Decode complete
-		// fields and the available content prefix without inventing a suffix.
+		// Only file contents are previewed mid-string. Header fields must
+		// be complete, even when the surrounding object is still streaming.
 		dec := json.NewDecoder(strings.NewReader(raw))
 		if _, err := dec.Token(); err == nil {
 			for dec.More() {
@@ -1467,7 +1476,7 @@ func parseToolArgs(raw string) map[string]any {
 				}
 				var value any
 				if err := dec.Decode(&value); err != nil {
-					if err == io.ErrUnexpectedEOF || err == io.EOF {
+					if key == "content" && (err == io.ErrUnexpectedEOF || err == io.EOF) {
 						rest := strings.TrimSpace(raw[dec.InputOffset():])
 						rest = strings.TrimSpace(strings.TrimPrefix(rest, ":"))
 						if strings.HasPrefix(rest, "\"") {

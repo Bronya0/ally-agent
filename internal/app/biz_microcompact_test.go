@@ -226,7 +226,7 @@ func TestMicrocompactRequiresFullInterval(t *testing.T) {
 }
 
 func TestMicrocompactRetryAfterFailureClearsBatch(t *testing.T) {
-	ids := make([]string, microcompactMaxTrims)
+	ids := make([]string, microcompactNoticeThreshold)
 	for i := range ids {
 		ids[i] = microcompactMintID("read", i+1)
 	}
@@ -237,7 +237,7 @@ func TestMicrocompactRetryAfterFailureClearsBatch(t *testing.T) {
 		{Role: openai.ChatMessageRoleTool, ToolCallID: "failed", Content: `{"error":"E_TRUNCATED_ARGS"}`},
 	}, messages[len(messages)-2:]...)...)
 	got, applied := (&App{}).applyMicrocompact(messages, calls)
-	if len(applied.trimmed) != microcompactMaxTrims || !strings.Contains(lastToolContent(got), "cleared=40") {
+	if len(applied.trimmed) != len(ids) || !strings.Contains(lastToolContent(got), "cleared=40") {
 		t.Fatalf("retry did not clear all results: trimmed=%d receipt=%q", len(applied.trimmed), lastToolContent(got))
 	}
 }
@@ -790,12 +790,11 @@ func TestMicrocompactNoticeGroupsATurnThatReallyFolds(t *testing.T) {
 	}
 }
 
-// A batch larger than microcompactMaxTrims is refused before it runs, so a turn
-// that big must never be advertised as foldable in one call.
-func TestMicrocompactNoticeKeepsAnOversizedTurnUnfoldable(t *testing.T) {
-	calls := make([]openai.ToolCall, 0, microcompactMaxTrims+1)
-	results := make([]openai.ChatCompletionMessage, 0, microcompactMaxTrims+1)
-	for i := 0; i <= microcompactMaxTrims; i++ {
+// A bounded reminder must not promise a whole-turn fold from a partial list.
+func TestMicrocompactLargeTurnClearsBeyondNoticeLimit(t *testing.T) {
+	calls := make([]openai.ToolCall, 0, microcompactNoticeLimit+1)
+	results := make([]openai.ChatCompletionMessage, 0, microcompactNoticeLimit+1)
+	for i := 0; i <= microcompactNoticeLimit; i++ {
 		id := fmt.Sprintf("h_%d", i)
 		calls = append(calls, openai.ToolCall{ID: id, Function: openai.FunctionCall{Name: "read", Arguments: "{}"}})
 		results = append(results, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: id,
@@ -805,17 +804,27 @@ func TestMicrocompactNoticeKeepsAnOversizedTurnUnfoldable(t *testing.T) {
 		{Role: openai.ChatMessageRoleAssistant, ReasoningContent: strings.Repeat("think ", 200), ToolCalls: calls},
 	}, results...)
 	candidates, clearable := microcompactCandidates(messages, microcompactNoticeLimit)
-	if clearable != microcompactMaxTrims+1 {
-		t.Fatalf("clearable = %d, want %d", clearable, microcompactMaxTrims+1)
+	if clearable != len(results) || len(candidates) != microcompactNoticeLimit {
+		t.Fatalf("clearable=%d candidates=%d", clearable, len(candidates))
 	}
 	for _, c := range candidates {
 		if c.turn != 1 || c.foldable {
-			t.Fatalf("a turn too large for one call was listed as foldable: %+v", c)
+			t.Fatalf("a partial reminder promised a whole-turn fold: %+v", c)
 		}
 	}
 	if notice := formatMicrocompactNotice(candidates, clearable); strings.Count(notice, "turn=1 fold=0") != len(candidates) {
-		t.Fatalf("the hint did not mark the turn as not foldable: %q", notice)
+		t.Fatalf("the hint did not mark the excerpt as not foldable: %q", notice)
 	}
+	ids := make([]string, len(results))
+	for i := range results {
+		ids[i] = microcompactShortID(results[i].Content)
+	}
+	call := microcompactCall(ids...)
+	got, applied := (&App{}).applyMicrocompact(appendMicrocompactTurn(messages, call), []openai.ToolCall{call})
+	if len(applied.trimmed) != len(ids) || applied.collapse != 1 || hasToolResult(got, calls[0].ID) {
+		t.Fatalf("large turn did not fully clear: %+v", applied)
+	}
+	assertToolPairing(t, got)
 }
 
 // A small result has to stay distinguishable from its neighbours: rounding a
@@ -1430,14 +1439,18 @@ func TestMicrocompactUnpairedResultPreventsCollapse(t *testing.T) {
 	}
 }
 
-func TestMicrocompactGroupedLimitAndLegacy(t *testing.T) {
+func TestMicrocompactGroupedIDsAndLegacy(t *testing.T) {
 	raw := []byte(`{"trims":[{"ids":["r1","r2"],"reason":"one"},{"id":"c3","reason":"old"}]}`)
 	trims, _, err := decodeMicrocompact(microcompactName, raw)
 	if err != nil || len(trims) != 3 || trims[2].ID != "c3" {
 		t.Fatalf("mixed history: %v %v", trims, err)
 	}
-	batch := strings.Repeat(`"r1",`, microcompactMaxTrims-1) + `"r2"`
-	for _, input := range []string{`{"trims":[{"ids":[` + batch + `],"reason":"a"},{"ids":["r3"],"reason":"b"}]}`, `{"trims":[{"ids":{},"reason":"bad"}]}`, `{"trims":[`} {
+	batch := strings.Repeat(`"r1",`, 80) + `"r2"`
+	large := `{"trims":[{"ids":[` + batch + `],"reason":"a"},{"ids":["r3"],"reason":"b"}]}`
+	if got, _, err := decodeMicrocompact(microcompactName, []byte(large)); err != nil || len(got) != 82 {
+		t.Fatalf("large grouped request rejected: len=%d err=%v", len(got), err)
+	}
+	for _, input := range []string{`{"trims":[{"ids":{},"reason":"bad"}]}`, `{"trims":[`} {
 		if got, _, err := decodeMicrocompact(microcompactName, []byte(input)); err == nil || len(got) != 0 {
 			t.Fatalf("accepted invalid input: %v", got)
 		}

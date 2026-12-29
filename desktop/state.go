@@ -301,7 +301,6 @@ type chatUI struct {
 	shineCleanup        time.Time
 	toolExtra           map[string]int
 	groupScroll         map[string]*ui.ScrollState
-	toolGroupWidth      int // Last positive width; a hint for a newly mounted header only.
 	CommandDetails      map[string]*commandDetail
 	GroupOpen           map[string]bool
 	CmdOpen             surfaceState

@@ -48,16 +48,14 @@ const (
 	microcompactMarkerSuffix = "]"
 	// microcompactTurnMarker opens the conclusion block a collapsed turn leaves behind.
 	microcompactTurnMarker = "[trimmed tool calls]"
-	// Reminders and execution use the same interval, not the per-call ID limit.
+	// Reminders and execution use the same interval.
 	microcompactNoticeThreshold = toolshared.MicrocompactNoticeThreshold
-	// microcompactMaxTrims bounds the input array in one call.
-	microcompactMaxTrims = toolshared.MicrocompactMaxTrims
 	// microcompactMaxReason bounds one conclusion. A longer reason is cut rather
 	// than dropped: refusing the entry would waste the clear the model just paid a
 	// call for, and the head of a summary is the part worth keeping.
 	microcompactMaxReason = toolshared.MicrocompactMaxReason
 	// microcompactNoticeLimit bounds the IDs listed in a reminder.
-	microcompactNoticeLimit = microcompactMaxTrims
+	microcompactNoticeLimit = 40
 	// microcompactPurposeLimit bounds the purpose the hint repeats. The schemas
 	// already ask for under 30 characters; this only stops a call that ignored
 	// that from stretching the line.
@@ -465,7 +463,9 @@ func microcompactCandidates(messages []openai.ChatCompletionMessage, limit int) 
 			continue
 		}
 		clearable += len(group.rows)
-		group.foldable = microcompactResultsMatch(m, behind, end-i-1) && microcompactTurnFolds(m, already, group.rows)
+		// Only promise folding (and its savings) when the whole turn fits
+		// in this reminder. Execution itself has no per-call ID limit.
+		group.foldable = len(group.rows) <= limit && microcompactResultsMatch(m, behind, end-i-1) && microcompactTurnFolds(m, already, group.rows)
 		if group.foldable {
 			overhead := estimateTokensFromText(m.ReasoningContent)
 			for _, call := range m.ToolCalls {
@@ -524,9 +524,6 @@ func microcompactResultsMatch(m openai.ChatCompletionMessage, behind map[string]
 // microcompactTurnFolds reports whether naming every listed row of this turn in
 // one call would spend every result, including any cleared by an earlier call.
 func microcompactTurnFolds(m openai.ChatCompletionMessage, already map[string]bool, rows []microcompactCandidate) bool {
-	if len(rows) > microcompactMaxTrims {
-		return false
-	}
 	named := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		named[row.callID] = true
@@ -581,8 +578,8 @@ func formatMicrocompactNotice(candidates []microcompactCandidate, clearable int)
 	b.WriteString("建议调用 micro_compact：压缩过时过程，释放上下文。\n\n要求：\n")
 	b.WriteString("1. 判断哪些结果已不再需要原文，优先压缩能明显释放上下文的结果。每条结论应保留后续工作可能用到的关键发现、处理结果、失败记录或注意事项，便于理解和继续使用。\n")
 	b.WriteString("2. 保留仍有重要价值的原始结果，例如后续还需查阅的 read、grep、command 结果。不要为了压缩而丢失必要信息。\n")
-	b.WriteString("3. turn 数字相同的结果属于同一轮。结论相同的 ID 放入同一个 ids 数组，结论不同则分组。一次提交该轮列出的全部 ID，可以折叠整轮，同时移除该轮工具调用参数和思维链；只提交部分 ID 时，仅压缩对应结果。标记 fold=0 的轮次无法整轮折叠，只能压缩结果。\n")
-	fmt.Fprintf(&b, "4. 每次调用最多提交 %d 个 ID，不限于以下列表，也可提交上下文中其他已知且仍可压缩的结果 ID。可以只选择部分结果，也可以暂不压缩。\n", microcompactMaxTrims)
+	b.WriteString("3. turn 数字相同的结果属于同一轮。结论相同的 ID 放入同一个 ids 数组，结论不同则分组。未标记 fold=0 时，提交该轮列出的全部 ID 可以折叠整轮，同时移除该轮工具调用参数和思维链。fold=0 表示仅提交列出的 ID 不保证整轮折叠，可能是列表未列全，也可能有其他不可折叠条件；列表未列全时可补齐上下文中已知的其余 ID。只清理部分结果时保留该轮调用。\n")
+	b.WriteString("4. 不限于以下列表，也可提交上下文中其他已知且仍可压缩的结果 ID。可以只选择部分结果，也可以暂不压缩。\n")
 	b.WriteString("\n调用示例：\nmicro_compact({\n  \"purpose\": \"压缩已处理结果\",\n  \"trims\": [\n    {\"ids\": [\"<结果ID1>\", \"<结果ID2>\"], \"reason\": \"<需要保留的结论>\"}\n  ]\n})\n\n")
 	fmt.Fprintf(&b, "可压缩的工具结果（从近到远，最多 %d 条；列出 %d 条，共 %d 条）：\n", microcompactNoticeLimit, len(candidates), clearable)
 	for _, c := range candidates {
@@ -660,9 +657,6 @@ func decodeMicrocompact(name string, raw []byte) ([]microcompactTrim, []string, 
 		ids := group.IDs
 		if ids == nil {
 			ids = []string{group.ID}
-		}
-		if len(trims)+len(ids) > microcompactMaxTrims {
-			return nil, warnings, codedToolError("E_MICROCOMPACT_TOO_MANY", fmt.Errorf("at most %d IDs across all groups", microcompactMaxTrims))
 		}
 		for _, id := range ids {
 			trims = append(trims, microcompactTrim{ID: id, Reason: group.Reason})
