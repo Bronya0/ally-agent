@@ -704,42 +704,29 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 		label += " " + toolStatusLabel(state) + " " + short(command, 120)
 	}
 	var button ui.Element
-	if prefix == "" && entry.purpose != "" {
+	if prefix == "" {
 		button = a.singlePurposeHeader(t, entry, key, label, open)
 	} else {
 		button = uikit.ActivityBranchHeader(key+"-group-row", label, inset, 8, gapInline)
 		button.Children(func() {
 
 			attrs := uikit.ActivityDetailStyle()
-			if prefix != "" {
-				uikit.BranchMarker(prefix, monoFamily, ink)
-			} else {
-				attrs = style.Of(style.FontSize(fsTool), style.MinWidth(0))
-			}
+			uikit.BranchMarker(prefix, monoFamily, ink)
 			commandRow := ui.Row().Key(key+"-group-command-text").Style(style.Grow(1), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center))
 			commandRow.Children(func() {
-				if prefix == "" {
-					toolIcon(entry.name, a.toolCallIconInk(entry.name, state))
-					uikit.ActivityTitle("Command", a.toolTitleInk())
-				} else {
-					toolIcon(entry.name, iconInk)
-					if prefix != " " {
-						ui.Text(fmt.Sprintf("%d.", entry.number)).Style(attrs, style.TextColor(ink), style.NoShrink(true))
-					}
+				toolIcon(entry.name, iconInk)
+				if prefix != " " {
+					ui.Text(fmt.Sprintf("%d.", entry.number)).Style(attrs, style.TextColor(ink), style.NoShrink(true))
 				}
 
-				display := command
 				textStyle := style.Of(attrs, style.Font(monoFamily))
-				if prefix == "" && entry.title == "" {
-					display = ""
-				}
-				text := short(display, 120)
+				text := short(command, 120)
 				var shine uikit.ActivityShine
 				if prefix != " " {
 					shine = t.uiState().toolShine(entry.index, state)
 				}
 				label := uikit.ActivityLiveText(text, ink, shine, style.Of(textStyle, style.SingleLine(true), style.Grow(1), style.Shrink(1)))
-				uikit.OverflowTooltip(label, text, display)
+				uikit.OverflowTooltip(label, text, command)
 				if boolOf(m, "fastCompacted") {
 					toolGroupCompactedChip(m)
 				}
@@ -771,7 +758,7 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 
 			ui.Text(" ").Style(style.Padding(0, 8, 0, inset), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
 			ui.Column().Key(key+"-group-output").Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(0, 8, 0, 0)).Children(func() {
-				if prefix == "" && entry.purpose != "" && entry.title != "" {
+				if prefix == "" && entry.title != "" {
 					toolCodeWindowHeight(key+"-source", entry.title, true, "command.sh", 100, true, ink)
 				}
 				a.commandDetailView(t, entry.index, key, entry.args, m)

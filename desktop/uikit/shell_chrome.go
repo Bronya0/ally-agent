@@ -50,7 +50,7 @@ func NavigationRail(expanded bool, compactWidth float32, background, border s.Co
 	if expanded {
 		rail.Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(10, NavInset, GapInline), s.Gap(NavModeGap))
 	} else {
-		rail.Style(s.Width(compactWidth), s.BorderColor(border), s.Padding(10, 2, GapInline), s.Gap(NavModeGap), s.Align(s.Center), s.BorderWidth(0, 1, 0, 0))
+		rail.Unselectable().DragWindow().Style(s.Width(compactWidth), s.BorderColor(border), s.Padding(10, 2, GapInline), s.Gap(NavModeGap), s.Align(s.Center), s.BorderWidth(0, 1, 0, 0))
 	}
 	return rail.Children(build)
 }

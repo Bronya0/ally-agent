@@ -72,30 +72,13 @@ func toolReadDetail(key, text string, ink s.Color) {
 }
 
 func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, shine uikit.ActivityShine, timing func(), number int, open bool) ui.Element {
-	inset, trailing, gap := toolTreeInset, float32(0), float32(gapTight)
-	if prefix == "" {
-		inset = 0
-		if name == "command" {
-			trailing, gap = 8, gapInline
-		}
-	}
-	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, inset, trailing, gap).Description(toolStatusLabel(state))
+	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, toolTreeInset, 0, gapTight).Description(toolStatusLabel(state))
 	button.Children(func() {
 		ink := a.secondaryInk()
 		attrs := uikit.ActivityDetailStyle()
-		if prefix == "" {
-			attrs = s.Of(s.FontSize(fsTool), s.MinWidth(0))
-			toolIcon(name, a.toolCallIconInk(name, state))
-			verb := toolTable[name].label
-			if verb == "" {
-				verb = "Read"
-			}
-			uikit.ActivityTitle(verb, a.toolTitleInk())
-		} else {
-			uikit.BranchMarker(prefix, monoFamily, ink)
-			toolIcon(name, branchIconInk(ink, state == "error"))
-			ui.Text(fmt.Sprintf("%d.", number)).Style(attrs, s.TextColor(ink), s.NoShrink(true))
-		}
+		uikit.BranchMarker(prefix, monoFamily, ink)
+		toolIcon(name, branchIconInk(ink, state == "error"))
+		ui.Text(fmt.Sprintf("%d.", number)).Style(attrs, s.TextColor(ink), s.NoShrink(true))
 		uikit.ActivityLiveText(purpose, ink, shine, s.Of(attrs, s.SingleLine(true), s.Grow(1), s.Shrink(1))).Key(key + "-text").TooltipTruncated()
 		if timing != nil {
 			timing()
@@ -125,7 +108,7 @@ func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, pref
 		title = entry.verb
 	}
 	var button ui.Element
-	if prefix == "" && entry.purpose != "" {
+	if prefix == "" {
 		button = a.singlePurposeHeader(t, entry, key, locales.Text("工具目的 ")+key, open)
 	} else {
 		button = a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, t.uiState().toolShine(entry.index, entry.state), func() {

@@ -82,13 +82,6 @@ func (a *desktop) singlePurposeHeader(t *conversation, entry toolGroupEntry, key
 }
 
 func (a *desktop) toolGroupHeader(t *conversation, key, label string, members []int, summary toolGroupSummary, entries []toolGroupEntry, open bool) ui.Element {
-	if summary.latestReady < 0 {
-		index := members[0]
-		first := t.Messages[index]
-		name, state := readGrepGroupName(first), toolState(first)
-		return a.toolPurposeDisclosure(key, "", name, "", state, t.uiState().toolShine(index, state), nil, 1, open).
-			Group().Label(label).Description(toolStatusLabel(summary.status))
-	}
 	row := uikit.ActivityHeader(key+"-header", label, true).Group().Description(toolStatusLabel(summary.status))
 	return row.Children(func() {
 		a.toolGroupHeaderContent(t, members, summary, entries, open)
@@ -122,6 +115,10 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 				positions[start] = pos
 			}
 		}
+		if start == len(positions) {
+			start--
+			positions[start] = 0
+		}
 		for _, pos := range positions[start:] {
 			m := t.Messages[members[pos]]
 			state := toolState(m)
@@ -130,11 +127,21 @@ func (a *desktop) toolGroupHeaderContent(t *conversation, members []int, summary
 			if pos < len(entries) {
 				state, purpose = entries[pos].state, entries[pos].purpose
 			}
-			if purpose == "" {
-				purpose = toolPurpose(m, nil)
-			}
-			if purpose == "" {
-				purpose = locales.Text(groupPurposeFallbacks[toolGroupCategory(readGrepGroupName(m))])
+			if !toolGroupPreviewReady(m, state) {
+				purpose = "…"
+			} else {
+				if purpose == "" {
+					purpose = toolPurpose(m, nil)
+				}
+				if purpose == "" && len(members) == 1 && len(entries) == 1 {
+					purpose = entries[0].title
+					if entries[0].summary != "" {
+						purpose += " (" + entries[0].summary + ")"
+					}
+				}
+				if purpose == "" {
+					purpose = locales.Text(groupPurposeFallbacks[toolGroupCategory(readGrepGroupName(m))])
+				}
 			}
 			if strings.ContainsAny(purpose, "\r\n\u2028\u2029") {
 				purpose = strings.Join(strings.Fields(purpose), " ")

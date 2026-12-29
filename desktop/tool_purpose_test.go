@@ -158,15 +158,15 @@ func TestCommandHeaderWhileBothCallsStream(t *testing.T) {
 		a.chatMessages(conv, 800)
 	}, 800, 400)
 	t.Cleanup(tt.Close)
-	if !tt.HasExactText("Command") || tt.HasText("检查") {
-		t.Fatalf("incomplete single command: %v", tt.Texts())
+	if _, ok := tt.Find("命令结果 first"); !ok || tt.HasText("检查") {
+		t.Fatalf("pending single command missing or leaked partial text: %v", tt.Texts())
 	}
 	emit("tool:start", "second", `{"purpose":"验证`)
 	tt.Frame()
-	if !tt.HasExactText("Command") || tt.HasText("检查") || tt.HasText("验证") {
-		t.Fatalf("pending group lost its action or leaked partial text: %v", tt.Texts())
-	}
 	const group = "命令分组 parallel-commandgroup-0"
+	if _, ok := tt.Find(group); !ok || tt.HasText("检查") || tt.HasText("验证") {
+		t.Fatalf("pending group missing or leaked partial text: %v", tt.Texts())
+	}
 	if err := tt.Click(group); err != nil {
 		t.Fatal(err)
 	}

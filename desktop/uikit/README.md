@@ -163,6 +163,9 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 with the `Primary` tone for an add action in the header and `Quaternary`
 for adjacent commands. Reserve solid `ButtonPrimary` for confirmation.
 Inactive `NavItem` labels use a softer foreground in dark mode.
+Compact `NavigationRail` uses native window dragging on blank space; navigation
+buttons and the footer keep their own click actions, and overflowing modes retain
+native scrolling. Expanded rails do not act as window drag regions.
 `FilterBarOptions.Tabs`
 shares the filter row with search. Use `SummaryRow` with compact `ColorTag` metadata for
 aligned list details, and `EmptyPanel` for an empty list with optional actions.
