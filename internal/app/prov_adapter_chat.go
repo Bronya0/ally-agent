@@ -85,6 +85,113 @@ func chatReplayMessages(messages []legacyopenai.ChatCompletionMessage) []legacyo
 	return out
 }
 
+type chatHTTPClient struct{ *http.Client }
+
+func (c chatHTTPClient) Do(req *http.Request) (*http.Response, error) {
+	// net/http may keep its sent request until the response closes, too.
+	// Own the request and release its reader on EOF/Close; a replay factory
+	// stays usable until Do has finished redirects and transport retries.
+	sentRequest := req.Clone(req.Context())
+	body := &modelRequestBody{reader: sentRequest.Body, replay: sentRequest.GetBody}
+	if sentRequest.Body != nil {
+		sentRequest.Body = body
+	}
+	if sentRequest.GetBody != nil {
+		sentRequest.GetBody = body.GetBody
+	}
+	resp, err := c.Client.Do(sentRequest)
+	body.releaseReplay()
+	for current := resp; current != nil && current.Request != nil; current = current.Request.Response {
+		// The SDK keeps resp for the whole stream. HTTP redirects/retries have
+		// finished at this boundary; its request metadata must not also keep
+		// the encoded history through Body and GetBody while tokens arrive.
+		// Copy only the response's view: the transport owns the sent request.
+		sent := *current.Request
+		if rewritten, ok := sent.Body.(*modelRequestBody); ok {
+			rewritten.releaseReplay()
+		}
+		sent.Body, sent.GetBody = nil, nil
+		current.Request = &sent
+	}
+	return resp, err
+}
+
+type modelRequestBody struct {
+	mu     sync.Mutex
+	reader io.ReadCloser
+	replay func() (io.ReadCloser, error)
+}
+
+func (b *modelRequestBody) releaseReplay() {
+	b.mu.Lock()
+	b.replay = nil
+	b.mu.Unlock()
+}
+
+func (b *modelRequestBody) source() io.ReadCloser {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.reader
+}
+
+func (b *modelRequestBody) Read(p []byte) (int, error) {
+	source := b.source()
+	if source == nil {
+		return 0, io.EOF
+	}
+	n, err := source.Read(p)
+	if err != nil {
+		_ = b.Close()
+	}
+	return n, err
+}
+
+func (b *modelRequestBody) WriteTo(w io.Writer) (int64, error) {
+	source := b.source()
+	if source == nil {
+		return 0, nil
+	}
+	defer b.Close()
+	if wt, ok := source.(io.WriterTo); ok {
+		return wt.WriteTo(w)
+	}
+	return io.Copy(w, source)
+}
+
+func (b *modelRequestBody) Close() error {
+	b.mu.Lock()
+	source := b.reader
+	b.reader = nil
+	b.mu.Unlock()
+	if source != nil {
+		return source.Close()
+	}
+	return nil
+}
+
+func (b *modelRequestBody) GetBody() (io.ReadCloser, error) {
+	b.mu.Lock()
+	open := b.replay
+	b.mu.Unlock()
+	if open == nil {
+		return nil, errors.New("chat request replay released after HTTP response")
+	}
+	source, err := open()
+	if err != nil {
+		return nil, err
+	}
+	return &modelRequestBody{reader: source}, nil
+}
+
+func setReplayableModelBody(req *http.Request, payload []byte) {
+	body := &modelRequestBody{
+		reader: io.NopCloser(bytes.NewReader(payload)),
+		replay: func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(payload)), nil },
+	}
+	req.Body, req.GetBody = body, body.GetBody
+	req.ContentLength = int64(len(payload))
+}
+
 func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, onEvent func(modelStreamEvent)) (*modelStreamResult, error) {
 	ctx = withModelRetryBudget(ctx, cfg)
 	clientCfg := legacyopenai.DefaultConfig(cfg.APIKey)
@@ -166,7 +273,7 @@ func (a *App) streamOpenAIChat(ctx context.Context, cfg ConfigState, model strin
 		stopThinking:   stopThinking,
 		skipRewrite:    skipRewrite,
 	}}
-	clientCfg.HTTPClient = base
+	clientCfg.HTTPClient = chatHTTPClient{base}
 	client := legacyopenai.NewClientWithConfig(clientCfg)
 	// Note: Do NOT set streamReq.ToolChoice = "none" when len(tools) == 0.
 	// The official OpenAI Chat Completions API specification (and compatible

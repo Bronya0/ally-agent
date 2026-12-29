@@ -126,6 +126,48 @@ func TestAttachmentJPEGOrientationSurvivesCompressionAndRestore(t *testing.T) {
 	}
 }
 
+func TestAttachmentPNGScalingPreservesTransparencyAndContent(t *testing.T) {
+	img := image.NewNRGBA(image.Rect(0, 0, 160, 80))
+	for y := range 80 {
+		for x := range 160 {
+			c := color.NRGBA{R: 240, A: 128}
+			if x >= 80 {
+				c = color.NRGBA{B: 240, A: 128}
+			}
+			img.SetNRGBA(x, y, c)
+		}
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, img); err != nil {
+		t.Fatal(err)
+	}
+	for _, limit := range []int{200, 20} {
+		got, err := decodeAttachmentPixels(encoded.Bytes(), limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := min(160, limit)
+		if got.Bounds().Size() != image.Pt(w, w/2) {
+			t.Fatalf("limit %d: unexpected image size %v", limit, got.Bounds())
+		}
+		// Check image content and alpha semantics, allowing different filters.
+		for i, x := range []int{w / 4, 3 * w / 4} {
+			r, _, b, a := got.At(x, w/4).RGBA()
+			if a == 0 || a == 0xffff || (i == 0 && r <= b) || (i == 1 && b <= r) {
+				t.Fatalf("limit %d: lost image content or transparency at %d", limit, x)
+			}
+		}
+	}
+	prepared := prepareImageData(preparedAttachment{}, encoded.Bytes())
+	wantURL := "data:image/png;base64," + base64.StdEncoding.EncodeToString(encoded.Bytes())
+	if prepared.input.Error != "" || prepared.input.DataURL != wantURL || prepared.preview == nil {
+		t.Fatal("small PNG did not preserve its original upload bytes and preview")
+	}
+	if _, err := decodeAttachmentPixels([]byte("invalid image"), 20); err == nil {
+		t.Fatal("invalid attachment image was accepted")
+	}
+}
+
 func TestImagePreviewDecodeWaiterCancels(t *testing.T) {
 	slot := make(chan struct{}, 1)
 	slot <- struct{}{}

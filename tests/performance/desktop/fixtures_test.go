@@ -4,8 +4,12 @@
 package desktop
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"runtime"
 	"slices"
 	"strings"
@@ -133,3 +137,18 @@ func performanceToolIsCreate(name string) bool {
 }
 
 func performanceSizes(tb testing.TB) []int { return slices.Clone(performanceOptions(tb).Sizes) }
+
+func performanceAttachmentPNG(tb testing.TB) []byte {
+	tb.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 2048, 1024))
+	for y := range 1024 {
+		for x := range 2048 {
+			img.SetNRGBA(x, y, color.NRGBA{R: uint8(x / 8), G: uint8(y / 4), B: 80, A: 255})
+		}
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, img); err != nil {
+		tb.Fatal(err)
+	}
+	return encoded.Bytes()
+}

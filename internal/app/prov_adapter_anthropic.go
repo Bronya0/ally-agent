@@ -45,6 +45,14 @@ func (a *App) streamAnthropicMessages(ctx context.Context, cfg ConfigState, mode
 	for key, value := range sessionAffinityHeaders(cfg) {
 		clientOptions = append(clientOptions, anthropicoption.WithHeader(key, value))
 	}
+	// Do not send the SDK's automatic runtime, platform or helper metadata.
+	for _, key := range []string{
+		"X-Stainless-Lang", "X-Stainless-Package-Version", "X-Stainless-OS", "X-Stainless-Arch",
+		"X-Stainless-Runtime", "X-Stainless-Runtime-Version", "X-Stainless-Retry-Count",
+		"X-Stainless-Timeout", "X-Stainless-Helper",
+	} {
+		clientOptions = append(clientOptions, anthropicoption.WithHeaderDel(key))
+	}
 	client := anthropic.NewClient(clientOptions...)
 
 	replay := a.reasoningStash.get(reasoningReplayKey(cfg, model))

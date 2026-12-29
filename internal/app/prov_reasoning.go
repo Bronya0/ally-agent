@@ -875,11 +875,7 @@ func (t *chatRequestRewriteTransport) RoundTrip(req *http.Request) (*http.Respon
 		// GetBody must yield the rewritten bytes every time — otherwise net/http
 		// fails retries with "ContentLength=X with Body length 0".
 		req = req.Clone(req.Context())
-		req.Body = io.NopCloser(bytes.NewReader(rewritten))
-		req.GetBody = func() (io.ReadCloser, error) {
-			return io.NopCloser(bytes.NewReader(rewritten)), nil
-		}
-		req.ContentLength = int64(len(rewritten))
+		setReplayableModelBody(req, rewritten)
 	}
 	resp, err := base.RoundTrip(req)
 	if err != nil || resp == nil || resp.Body == nil || t.streamDone == nil {

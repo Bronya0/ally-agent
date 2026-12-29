@@ -6,10 +6,45 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	legacyopenai "github.com/sashabaranov/go-openai"
 )
+
+func TestAnthropicRequestOmitsSDKTelemetryHeaders(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	received := make(chan http.Header, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received <- r.Header.Clone()
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"error":{"type":"invalid_request_error","message":"header probe complete"}}`)
+	}))
+	defer server.Close()
+	cfg := ConfigState{
+		APIFormat: apiFormatAnthropicMessages, BaseURL: server.URL, APIKey: "test-key",
+		Model: "claude-test", MaxTokens: 64, ProxyMode: proxyModeOff, noAdapterRetry: true,
+	}
+	_, err := a.streamModelResponseWithKey(context.Background(), cfg, cfg.Model,
+		[]legacyopenai.ChatCompletionMessage{{Role: "user", Content: "probe"}}, nil, nil)
+	if err == nil {
+		t.Fatal("expected the probe endpoint's terminal error")
+	}
+	select {
+	case headers := <-received:
+		for name := range headers {
+			if strings.HasPrefix(strings.ToLower(name), "x-stainless-") {
+				t.Errorf("SDK metadata sent in %s", name)
+			}
+		}
+		if headers.Get("Authorization") != "Bearer test-key" || headers.Get("Anthropic-Version") == "" {
+			t.Fatal("required authentication or protocol version header missing")
+		}
+	default:
+		t.Fatalf("no request reached the probe: %v", err)
+	}
+}
 
 var userAgentCases = []struct {
 	name    string

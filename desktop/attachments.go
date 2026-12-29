@@ -276,7 +276,10 @@ func resizeImage(src image.Image, limit int) image.Image {
 		h = limit
 	}
 	dst := image.NewRGBA(image.Rect(0, 0, w, h))
-	draw.CatmullRom.Scale(dst, dst.Bounds(), src, b, draw.Over, nil)
+	// Catmull-Rom allocates width * sourceHeight * 32 bytes of scratch,
+	// even for a small thumbnail. ApproxBiLinear writes the bounded output
+	// directly and preserves alpha, which RenderDraw composites away.
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, b, draw.Src, nil)
 	return dst
 }
 

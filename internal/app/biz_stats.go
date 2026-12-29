@@ -16,6 +16,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -159,6 +160,7 @@ func (s *statsRecorder) appendRecord(r statsRecord) {
 	if len(s.days[key]) >= statsMaxRecordsPerDay {
 		// Keep the newest samples because the active dashboard ranges are
 		// more useful than the oldest records from a saturated day.
+		s.days[key][0] = statsRecord{}
 		s.days[key] = append(s.days[key][1:], r)
 	} else {
 		if totalStatsRecords(s.days) >= statsMaxTotalRecords {
@@ -194,6 +196,7 @@ func dropOldestStatsRecord(days map[string][]statsRecord) string {
 		delete(days, oldest)
 		return oldest
 	}
+	days[oldest][0] = statsRecord{}
 	days[oldest] = days[oldest][1:]
 	return oldest
 }
@@ -482,7 +485,8 @@ func (s *statsRecorder) load() {
 		available := minInt(statsMaxRecordsPerDay-len(existing), statsMaxTotalRecords-totalStatsRecords(s.days))
 		if available > 0 {
 			if len(records) > available {
-				records = records[len(records)-available:]
+				// A short tail slice would keep the entire decoded day alive.
+				records = slices.Clone(records[len(records)-available:])
 			}
 			s.days[dateStr] = append(records, existing...)
 		}
@@ -549,7 +553,12 @@ func readStatsDayFile(path, dateStr string) ([]statsRecord, error) {
 		ordered = append(ordered, records[:next]...)
 		records = ordered
 	}
-	return records, nil
+	if len(records) == 0 {
+		return nil, nil
+	}
+	// File bytes and rejected/legacy fields do not describe the live record
+	// count. Keep only the accepted records, not the decoder's spare capacity.
+	return slices.Clone(records), nil
 }
 
 func validLoadedStatsRecord(record statsRecord, dateStr string) bool {

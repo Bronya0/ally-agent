@@ -21,6 +21,22 @@ var performanceSnapshotSink backend.SessionSnapshot
 var performanceIntSink int
 var performanceStringSink string
 
+func BenchmarkPerformancePrepareAttachmentImage(b *testing.B) {
+	data := performanceAttachmentPNG(b)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		prepared := prepareImageData(preparedAttachment{}, data)
+		if prepared.input.Error != "" || prepared.preview == nil {
+			b.Fatalf("prepare attachment: %s", prepared.input.Error)
+		}
+		if got := prepared.preview.Bounds().Size(); got.X != attachmentChipEdge || got.Y != attachmentChipEdge/2 {
+			b.Fatalf("unexpected thumbnail size: %v", got)
+		}
+		performanceStringSink = prepared.input.DataURL
+	}
+}
+
 // Refresh a real mounted tool fragment, rather than only timing argument
 // parsing. A long collapsed group must not compose all its hidden previews.
 func BenchmarkPerformanceToolGroupRefresh(b *testing.B) {

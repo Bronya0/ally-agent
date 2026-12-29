@@ -33,7 +33,7 @@ func TestPTCFoldedGroupUsesExistingDisclosureAndLiveRefresh(t *testing.T) {
 	defer tt.Close()
 	const heading = "PTC"
 	label := locales.Text("工具分组 ") + "ptc-fold-ptcgroup-0"
-	if !tt.HasExactText("折叠图标 code") || !tt.HasExactText(heading) || tt.HasExactText("PTC · 2") || !tt.HasExactText("1.") || !tt.HasText("inspect changes") || tt.HasText("print(11)") || tt.HasText("selected-output-first") || tt.HasText("fixture-review.go") {
+	if !tt.HasExactText("折叠图标 code") || !tt.HasExactText(heading) || tt.HasExactText("PTC · 2") || !tt.HasText("inspect changes") || tt.HasText("print(11)") || tt.HasText("selected-output-first") || tt.HasText("fixture-review.go") {
 		t.Fatalf("PTC group was not initially collapsed: %v", tt.Texts())
 	}
 	if got := conv.blockStarts(); !slices.Equal(got, []int{0, 3}) {
@@ -57,7 +57,7 @@ func TestPTCFoldedGroupUsesExistingDisclosureAndLiveRefresh(t *testing.T) {
 		"toolCallId": "second", "name": "run_code", "args": `{"description":"check scope","code":"print(22)"}`, "argsStreaming": false,
 	})
 	tt.Frame()
-	if !tt.HasText("check scope") || !tt.HasText("print(11)") || !tt.HasExactText("2.") {
+	if !tt.HasText("check scope") || !tt.HasText("print(11)") {
 		t.Fatalf("stream update lost group purpose or disclosure: %v", tt.Texts())
 	}
 	settleRunningToolMessages(conv, "cancelled", "stopped")

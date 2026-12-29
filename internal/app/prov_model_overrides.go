@@ -150,9 +150,7 @@ func (t *modelBodyOverrideTransport) RoundTrip(req *http.Request) (*http.Respons
 		return nil, err
 	}
 	wire := req.Clone(req.Context())
-	wire.Body = io.NopCloser(bytes.NewReader(payload))
-	wire.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(payload)), nil }
-	wire.ContentLength = int64(len(payload))
+	setReplayableModelBody(wire, payload)
 	wire.Header.Del("Content-Length")
 	return t.base.RoundTrip(wire)
 }

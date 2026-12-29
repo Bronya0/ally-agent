@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -488,8 +489,9 @@ func TestStatsRecorderRejectsRecordsAfterStop(t *testing.T) {
 }
 
 func TestDropOldestStatsRecord(t *testing.T) {
+	old := []statsRecord{{Model: "old-1"}, {Model: "old-2"}}
 	days := map[string][]statsRecord{
-		"2026-01-01": {{Model: "old-1"}, {Model: "old-2"}},
+		"2026-01-01": old,
 		"2026-01-02": {{Model: "new"}},
 	}
 	if dropped := dropOldestStatsRecord(days); dropped != "2026-01-01" {
@@ -497,6 +499,80 @@ func TestDropOldestStatsRecord(t *testing.T) {
 	}
 	if len(days["2026-01-01"]) != 1 || days["2026-01-01"][0].Model != "old-2" {
 		t.Fatalf("remaining oldest day = %#v", days["2026-01-01"])
+	}
+	if old[0] != (statsRecord{}) {
+		t.Fatal("evicted record remains reachable in the day backing array")
+	}
+}
+
+func TestStatsRecorderDayLimitReleasesEvictedRecord(t *testing.T) {
+	now := time.Now().UnixMilli()
+	date := statsDateKey(now)
+	recorder := newStatsRecorder("")
+	backing := make([]statsRecord, statsMaxRecordsPerDay, statsMaxRecordsPerDay+1)
+	backing[0] = statsRecord{Model: "evicted", Workspace: "old-workspace", SessionID: "old-session", RunID: "old-run"}
+	backing[1] = statsRecord{Model: "oldest-kept"}
+	recorder.days[date] = backing
+	latest := statsRecord{Model: "latest", Ts: now, InputTokens: 42, Requests: 1}
+	recorder.appendRecord(latest)
+	got := recorder.days[date]
+	if len(got) != statsMaxRecordsPerDay || got[0].Model != "oldest-kept" || got[len(got)-1] != latest || !recorder.dirtyDays[date] {
+		t.Fatal("day limit lost newest records, order, or persistence state")
+	}
+	if backing[0] != (statsRecord{}) {
+		t.Fatal("day limit retained evicted record strings")
+	}
+}
+
+func TestReadStatsDayFileDoesNotRetainFileSizedCapacity(t *testing.T) {
+	now := time.Now().UnixMilli()
+	date := statsDateKey(now)
+	path := filepath.Join(t.TempDir(), date+".json")
+	// Legacy metadata can make a file large without adding valid records.
+	data, err := json.Marshal([]map[string]any{{
+		"model": "kept", "ts": now, "requests": 1, "legacy": strings.Repeat("x", 256<<10),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readStatsDayFile(path, date)
+	if err != nil || len(got) != 1 || got[0].Model != "kept" {
+		t.Fatalf("loaded records = %v, err = %v", got, err)
+	}
+	if cap(got) != 1 {
+		t.Fatalf("single record retains capacity %d", cap(got))
+	}
+}
+
+func TestStatsRecorderLoadDetachesTruncatedDay(t *testing.T) {
+	now := time.Now()
+	date := statsDateKey(now.UnixMilli())
+	recorder := newStatsRecorder(t.TempDir())
+	records := make([]statsRecord, 100)
+	for i := range records {
+		records[i] = statsRecord{Ts: now.UnixMilli(), InputTokens: i, Requests: 1}
+	}
+	data, err := json.Marshal(records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(recorder.storageDir, date+".json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	yesterday := statsDateKey(now.AddDate(0, 0, -1).UnixMilli())
+	older := statsDateKey(now.AddDate(0, 0, -2).UnixMilli())
+	recorder.days[yesterday] = make([]statsRecord, statsMaxRecordsPerDay)
+	recorder.days[older] = make([]statsRecord, statsMaxTotalRecords-statsMaxRecordsPerDay-1)
+	recorder.load()
+	got := recorder.days[date]
+	if len(got) != 1 || got[0].InputTokens != len(records)-1 || totalStatsRecords(recorder.days) != statsMaxTotalRecords {
+		t.Fatalf("load did not keep newest record within total cap: %v", got)
+	}
+	if cap(got) != 1 {
+		t.Fatalf("one retained record still references a day array of capacity %d", cap(got))
 	}
 }
 

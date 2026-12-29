@@ -8,6 +8,16 @@
 
 日常改动只执行必要的对应检查，不默认运行全套。MyGo UI 检查为 `go tool mygo vet .`，不要与全套测试并行运行。较重的性能和资源管理器检查分别位于 `tests/performance/run.py` 和 `tests/explorer/run.py`，按需单独执行。
 
+## SDK 升级与遥测边界
+
+2026-12-30 的依赖升级曾将 Anthropic SDK 从 `v1.68.0` 更新至 `v1.84.0`。审查发现该 SDK 从 `v1.81.0` 开始内置 OpenTelemetry 链路追踪；按用户“不使用遥测”的要求，最终采用此前的 `v1.80.0`，并在 `go.mod` 标注版本限制。其余本轮依赖升级保留，后续升级继续遵守无遥测要求。
+
+旧 SDK 也会自动发送 `X-Stainless-*` 请求头，包含 SDK 版本、操作系统、架构和运行时信息。Anthropic 适配器通过 `WithHeaderDel` 删除这些自动头，保留认证与协议版本头。行为回归为 `internal/app/prov_headers_test.go` 中的 `TestAnthropicRequestOmitsSDKTelemetryHeaders`：本地 HTTP 服务检查实际收到的请求，原实现会因发送七项 SDK 元数据而失败。
+
+升级时检查 `go list -deps -test ./...` 的实际编译依赖，并在构建后用 `go version -m dist/ally-native.exe` 核对产物。本次 Windows 验证均不含 OpenTelemetry、OpenCensus 或 go-logr，`go mod tidy` 后 `go.mod` / `go.sum` 中相应项也已清除。可选 Google Cloud 依赖仍可能在完整模块图声明这些包，模块图出现不等于应用实际引用；不能以运行时关闭开关代替依赖与产物检查。
+
+本次最终版本通过 `python scripts/test.py`（含 gallery）、`python tests/performance/run.py`（9 个压力场景、43 项基准）及 `python scripts/build.py dev`。本地 token 用量统计继续在本机保存；上述检查不等于真实供应商或外部 MCP/SSH 联调。
+
 ## MyGo 升级回归
 
 `go.mod` 固定使用的版本。升级单独走依赖变更；先按该版本模块里的 `docs/ui/migration.md`、`styling.md`、`overlays.md` 核对 API 和默认行为，不用在线文档的更新版本猜签名。Windows、macOS 的 `Native UI contracts` 工作流在依赖文件、UI 或 UI 资源变化时执行（PR 和 `mygo` 分支推送）。本地等价检查（按当前 shell 设置 `CGO_ENABLED=0`）：

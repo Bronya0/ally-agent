@@ -18,6 +18,34 @@ import (
 	"github.com/egoist/mygo/style"
 )
 
+func TestPerformanceAttachmentDecodeMemory(t *testing.T) {
+	data := performanceAttachmentPNG(t)
+	// Warm the decode path before measuring one thumbnail.
+	if _, err := decodeAttachmentPixels(data, 256); err != nil {
+		t.Fatal(err)
+	}
+	before := performanceHeap()
+	decoded, err := decodeAttachmentPixels(data, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var after runtime.MemStats
+	runtime.ReadMemStats(&after)
+	allocated := after.TotalAlloc - before.TotalAlloc
+	if b := decoded.Bounds(); b.Dx() != 256 || b.Dy() != 128 {
+		t.Fatalf("unexpected thumbnail size: %v", b)
+	}
+	// PNG decoding needs 8 MiB of source pixels. Leave 4 MiB for decoding
+	// and output, but reject another 8 MiB of resampling scratch.
+	if allocated > 12<<20 {
+		t.Fatalf("thumbnail decode allocated %d bytes; exceeds 12 MiB budget", allocated)
+	}
+	performanceMetric(t, "attachment_thumbnail_decode", map[string]any{
+		"allocated_bytes": allocated, "output_pixel_bytes": 256 * 128 * 4,
+	})
+	runtime.KeepAlive(decoded)
+}
+
 func performanceCheckOwnership(t *testing.T, conv *conversation) {
 	t.Helper()
 	full, got := newTranscriptRows(conv), conv.cachedTranscriptRows()

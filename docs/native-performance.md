@@ -136,6 +136,7 @@
 
 - 未活跃且可重新加载的会话释放 Markdown 和附件图片派生缓存，`rememberSession` 只额外保留最近一个可丢弃历史对象，运行中任务、草稿和待处理附件不丢弃；入口见 [desktop.go](../desktop/desktop.go)。
 - 附件放大预览限制最长边 2400 像素，后台解码后直接持有缩放位图，不做 PNG 编码再解码；预览关闭后丢弃位图，聊天缩略图仍使用可重建的编码缓存；主线程发布解码结果或释放缓存后，只更新状态有变化的已挂载附件。
+- 附件上传与缩略图的通用缩放使用 `draw.ApproxBiLinear`，只分配目标位图，避免 Catmull-Rom 按“目标宽 × 原图高 × 32 字节”分配浮点临时缓冲。保留 PNG 透明度与 JPEG 方向处理；`ui.RenderDraw` 会合成不透明背景，不能用于提取带透明度的附件像素。入口见 [attachments.go](../desktop/attachments.go)。
 - 虚拟行卸载时用 `ui.OnCleanup` 释放行级 Markdown 配置、搜索代码投影和按需加载的命令详情；折叠进工具组的命令按实际绘制归属行释放，避免缓存或迟到回调保留旧结果。入口见 [page_chat.go](../desktop/page_chat.go) 与 [command_detail.go](../desktop/command_detail.go)。
 - 关闭 tab、删除附件、模型、任务或队列元素时使用 `slices.Delete` 或显式清空尾槽，避免缩短切片后底层数组仍保留已删除大对象。
 - 对话删除确认、任务日志弹窗等的按钮、Escape 和背景关闭路径均清理目标对象或大正文，不能只在“关闭”按钮里释放；入口见 [page_chat.go](../desktop/page_chat.go) 与 [page_tasks.go](../desktop/page_tasks.go)。
@@ -147,9 +148,11 @@
 - 模型列表按展示与搜索字段缓存筛选索引及供应商顺序，只绘制当前供应商，不每帧复制完整配置或给未显示供应商分组；入口见 [page_models.go](../desktop/page_models.go)。
 - 技能列表按同一份扫描结果缓存排序索引、来源分组、数量和标签，启停等当前状态仍读权威数据，不每帧排序并复制完整定义；入口见 [page_skills.go](../desktop/page_skills.go)。
 - 统计环形图按数据变化缓存标签、占比与扇区数据，Path 缓存键包含圆心、半径和扇区，悬停或布局变化时更新几何；入口见 [page_stats.go](../desktop/page_stats.go)。
+- Token 统计淘汰记录时清空底层数组中的旧槽位；日文件加载只保留有效记录所需的数组，达到总量上限时复制保留的尾部，避免少量记录继续引用整天的数组及旧字符串。入口见 [biz_stats.go](../internal/app/biz_stats.go)。
 - 上下文构成的工具明细复用模型历史的增量统计与保存历史缓存，按实际工具名汇总次数、调用和结果 token；MCP 的 ToolExec 按目标工具归组。快照只含名称与数字，压缩或改写历史后重建，不从已裁剪的 UI 卡片估算；入口见 [biz_context_tools.go](../internal/app/biz_context_tools.go)。
 - 工具 Schema 分项复用固定工具与会话前缀缓存；展开明细用原生虚拟列表只建可见行，渲染期不扫描历史、不解码参数或结果，调用 token 仍归入 AI 回复，不重复加入总量；入口见 [context_breakdown.go](../desktop/context_breakdown.go)。
 - 实际请求统计存在且与所选模式一致时，footer 直接读取该前缀，避免先加载 AGENTS.md 与工具目录再丢弃；同一次 run 的工具统计只在工具集重建时重新估计。
+- Chat 的 SDK 客户端通过私有请求副本管理请求体：EOF/Close 时释放底层 reader，HTTP 返回响应后释放重放工厂及响应侧 Body/GetBody 引用。兼容性重写、自定义参数覆盖共用可重放请求体；重定向结束前仍能重放，原调用请求不改动。该边界减少响应期间的存活内存，不减少 SDK 每轮 JSON 编码的累计分配；入口见 [prov_adapter_chat.go](../internal/app/prov_adapter_chat.go)。
 - Go 内存软限额为 320 MiB，作用于 Go 管理内存且不是硬上限，不包含 WebView、原生纹理等内存；入口见 [memory_tidy.go](../desktop/memory_tidy.go)。
 - 隐藏、最小化、关闭/新建 tab、新建会话时直接释放闲置 Go 堆：无延时、无排队回调，同一个 1 分钟内最多释放一次，先释放该动作丢弃的预览与位图再还内存。
 - `FreeOSMemory` 只用于低频用户动作的受控整理，不放进渲染或每条消息更新路径，不靠清空活跃内容或销毁保留预览降低工作集。
