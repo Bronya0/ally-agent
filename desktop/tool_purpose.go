@@ -46,9 +46,15 @@ func toolPurpose(m, args map[string]any) string {
 	}
 	// Folded groups and large cards can read a single header field without
 	// decoding scripts, file arrays or micro_compact reasons.
-	purpose := str(args, field)
-	if args == nil {
-		if v := gjson.Get(str(m, "args"), gjson.Escape(field)); v.Type == gjson.String {
+	streaming := boolOf(m, "argsStreaming")
+	var purpose string
+	if args != nil && !streaming {
+		purpose = str(args, field)
+	} else {
+		// Expanded details can decode a partial string. For the header, check
+		// just the raw field, not the still-incomplete surrounding object.
+		v := gjson.Get(str(m, "args"), gjson.Escape(field))
+		if v.Type == gjson.String && (!streaming || gjson.Valid(v.Raw)) {
 			purpose = v.Str
 		}
 	}
@@ -66,11 +72,14 @@ func toolReadDetail(key, text string, ink s.Color) {
 }
 
 func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, shine uikit.ActivityShine, timing func(), number int, open bool) ui.Element {
-	inset := toolTreeInset
+	inset, trailing, gap := toolTreeInset, float32(0), float32(gapTight)
 	if prefix == "" {
 		inset = 0
+		if name == "command" {
+			trailing, gap = 8, gapInline
+		}
 	}
-	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, inset, 0, gapTight).Description(toolStatusLabel(state))
+	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, inset, trailing, gap).Description(toolStatusLabel(state))
 	button.Children(func() {
 		ink := a.secondaryInk()
 		attrs := uikit.ActivityDetailStyle()

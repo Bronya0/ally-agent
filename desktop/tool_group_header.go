@@ -15,11 +15,11 @@ import (
 const toolGroupPreviewLimit = 8
 
 func toolGroupPreviewReady(m map[string]any, state string) bool {
-	return !boolOf(m, "argsStreaming") || (state != "running" && state != "pending")
+	return !boolOf(m, "argsStreaming") || (state != "running" && state != "pending") || toolPurpose(m, nil) != ""
 }
 
 // toolGroupSummary describes one folded group by positions in its member
-// list: latestReady is the newest member whose preview arguments arrived.
+// list: latestReady is the newest member with a complete purpose or final arguments.
 type toolGroupSummary struct {
 	count, latestReady int
 	ptcCount           int
@@ -62,6 +62,26 @@ func (a *desktop) groupHeaderIcon(name, state string, open bool) {
 		ink = a.toolCallIconInk(name, state)
 	}
 	toolIcon(name, ink)
+}
+
+func (a *desktop) toolGroupHeader(t *conversation, key, label string, members []int, summary toolGroupSummary, entries []toolGroupEntry, open bool) ui.Element {
+	// Keep the standalone action until another preview actually has content.
+	// The button still toggles the whole group, including pending calls.
+	if summary.latestReady <= 0 {
+		index := members[0]
+		first := t.Messages[index]
+		name, state := readGrepGroupName(first), toolState(first)
+		purpose := toolPurpose(first, nil)
+		if purpose == "" && summary.latestReady == 0 {
+			purpose = locales.Text(groupPurposeFallbacks[toolGroupCategory(name)])
+		}
+		return a.toolPurposeDisclosure(key, "", name, purpose, state, t.uiState().toolShine(index, state), nil, 1, open).
+			Group().Label(label).Description(toolStatusLabel(summary.status))
+	}
+	row := ui.ButtonBase().Group().Key(key+"-header").Label(label).Description(toolStatusLabel(summary.status)).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Justify(style.Start), style.Cursor(style.CursorPointer))
+	return row.Children(func() {
+		a.toolGroupHeaderContent(t, members, summary, entries, open)
+	})
 }
 
 // A folded header fits its previews when it is built, from the width the row

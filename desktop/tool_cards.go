@@ -439,8 +439,8 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	members := t.cachedTranscriptRows().groupMembers(index)
 	if len(members) == 1 {
 		entry := a.toolGroupEntries(t, members)[0]
-		if !toolGroupPreviewReady(entry.message, entry.state) {
-			entry.purpose, entry.title, entry.summary = "", "", ""
+		if boolOf(entry.message, "argsStreaming") && (entry.state == "running" || entry.state == "pending") {
+			entry.title, entry.summary = "", ""
 		}
 		if entry.name == "command" {
 			a.toolGroupCommandDetail(t, entry, "")
@@ -499,10 +499,7 @@ func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
 	container := ui.Column().Key("tool-"+key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
 
 	container.Children(func() {
-		row := ui.ButtonBase().Group().Key(key+"-header").Label(rowLabel).Description(toolStatusLabel(summary.status)).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(24), style.Justify(style.Start), style.Cursor(style.CursorPointer))
-		row.Children(func() {
-			a.toolGroupHeaderContent(t, members, summary, entries, open)
-		})
+		row := a.toolGroupHeader(t, key, rowLabel, members, summary, entries, open)
 		row.OnClick(func() {
 			defer t.refreshTranscriptStructure(index)
 			st.ToolOpen[key] = !open

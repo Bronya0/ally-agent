@@ -142,6 +142,49 @@ func TestPurposeStreamingUsesChangedArguments(t *testing.T) {
 	}
 }
 
+func TestCommandHeaderWhileBothCallsStream(t *testing.T) {
+	a := &desktop{}
+	conv := &conversation{ID: "parallel"}
+	emit := func(event, id, args string) {
+		a.applyToolEvent(conv, event, map[string]any{"toolCallId": id, "name": "command", "args": args, "streaming": true, "argsStreaming": true})
+	}
+	emit("tool:start", "first", `{"purpose":"检查\"`)
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		a.chatMessages(conv, 800)
+	}, 800, 400)
+	t.Cleanup(tt.Close)
+	if !tt.HasExactText("Command") || tt.HasText("检查") {
+		t.Fatalf("incomplete single command: %v", tt.Texts())
+	}
+	emit("tool:start", "second", `{"purpose":"验证`)
+	tt.Frame()
+	if !tt.HasExactText("Command") || tt.HasText("检查") || tt.HasText("验证") {
+		t.Fatalf("pending group lost its action or leaked partial text: %v", tt.Texts())
+	}
+	const group = "命令分组 parallel-commandgroup-0"
+	if err := tt.Click(group); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if tt.HasText("检查") || tt.HasText("验证") || !tt.HasExactText("1.") || !tt.HasExactText("2.") {
+		t.Fatalf("pending group did not open cleanly: %v", tt.Texts())
+	}
+	if err := tt.Click(group); err != nil {
+		t.Fatal(err)
+	}
+	emit("tool:update", "first", `{"purpose":"检查\"配置\"","command":"ec`)
+	tt.Frame()
+	if !tt.HasExactText(`检查"配置"`) || tt.HasText("验证") {
+		t.Fatalf("first complete purpose missing while command streams: %v", tt.Texts())
+	}
+	emit("tool:update", "second", `{"purpose":"验证结果"`)
+	tt.Frame()
+	if !tt.HasExactText(`检查"配置"`) || !tt.HasExactText("验证结果") {
+		t.Fatalf("complete purposes should not wait for the batch: %v", tt.Texts())
+	}
+}
+
 func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{ID: "stable"}
@@ -152,20 +195,21 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 		}
 		a.applyToolEvent(conv, event, map[string]any{"toolCallId": id, "name": name, "args": args, "argsStreaming": value})
 	}
-	emit("tool:start", "first", "read", `{"purpose":"`)
+	emit("tool:start", "first", "read", `{"purpose":"检查配`)
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
 		c.DisableAnimations()
 		ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(24)).Children(func() { a.chatMessages(conv, 0) })
 	}, 800, 400)
-	if tt.HasText(groupPurposeFallbacks[0]) || tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 1)) {
+	t.Cleanup(tt.Close)
+	if tt.HasText("检查配") || tt.HasText(groupPurposeFallbacks[0]) || tt.HasExactText(fmt.Sprintf(locales.Text("%d 个工具"), 1)) {
 		t.Fatalf("a pending group should not show a count or temporary description: %v", tt.Texts())
 	}
 	emit("tool:update", "first", "read", `{"purpose":"检查配置入口","files":`)
 	tt.Frame()
-	if tt.HasText("检查配置入口") {
-		t.Fatal("streaming purpose leaked into the folded header")
+	if !tt.HasExactText("检查配置入口") {
+		t.Fatal("complete purpose should appear before the file list arrives")
 	}
 	emit("tool:update", "first", "read", `{"purpose":"检查配置入口","files":[]}`, false)
 	tt.Frame()
@@ -174,9 +218,9 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	}
 	emit("tool:result", "first", "read", `{"purpose":"检查配置入口","files":[]}`)
 	tt.Frame()
-	emit("tool:update", "second", "read", `{"purpose":"检查后续配置","files":`)
+	emit("tool:update", "second", "read", `{"purpose":"检查后续`)
 	tt.Frame()
-	if !tt.HasText("检查配置入口") || tt.HasText("检查后续配置") {
+	if !tt.HasText("检查配置入口") || tt.HasText("检查后续") {
 		t.Fatal("partial arguments replaced the previous description")
 	}
 	emit("tool:start", "command", "command", `{"purpose":"`)
@@ -189,7 +233,7 @@ func TestGroupHeaderKeepsDescriptionWhileNextCallStreams(t *testing.T) {
 	if !tt.HasText(groupPurposeFallbacks[3]) {
 		t.Fatal("completed legacy call lost its fallback")
 	}
-	emit("tool:update", "second", "read", `{"purpose":"检查后续配置","files":[]}`, false)
+	emit("tool:update", "second", "read", `{"purpose":"检查后续配置","files":`)
 	tt.Frame()
 	texts := tt.Texts()
 	latest := slices.Index(texts, groupPurposeFallbacks[3])
@@ -221,8 +265,8 @@ func TestGroupHeaderDoesNotGoBlankWhenLatestPurposeIsTooWide(t *testing.T) {
 	long := strings.Repeat("wide description ", 30)
 	emit("next", long, true)
 	tt.Frame()
-	if !tt.HasText(earlier) {
-		t.Fatal("streaming call displaced the initial preview")
+	if !tt.HasText(earlier) || !tt.HasExactText(strings.TrimSpace(long)) {
+		t.Fatal("both complete descriptions should be visible while streaming")
 	}
 	emit("next", long, false)
 	tt.Frame()
