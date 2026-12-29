@@ -384,13 +384,13 @@ func (msgs Messages) UiShowPromptRail() string {
 	return Catalog.Format(msgs.locale, "ui_show_prompt_rail", nil)
 }
 
-// UiShowPromptRailNote says "Hover to preview a prompt and click to jump to it. Hides when there’s not enough space to the left of the chat."
+// UiShowPromptRailNote says "Hover to preview a prompt and click to jump to it. Hides when there’s not enough space to the right of the chat."
 // in the language the app shows.
 func UiShowPromptRailNote() string {
 	return Catalog.Say("ui_show_prompt_rail_note", nil)
 }
 
-// UiShowPromptRailNote says "Hover to preview a prompt and click to jump to it. Hides when there’s not enough space to the left of the chat."
+// UiShowPromptRailNote says "Hover to preview a prompt and click to jump to it. Hides when there’s not enough space to the right of the chat."
 // in the language of msgs.
 func (msgs Messages) UiShowPromptRailNote() string {
 	return Catalog.Format(msgs.locale, "ui_show_prompt_rail_note", nil)

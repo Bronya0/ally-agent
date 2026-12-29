@@ -86,20 +86,22 @@ func (a *desktop) chatMessages(t *conversation, _ float32, paneWidths ...func() 
 				st.PendingPrompt = false
 			}
 		}
-		ui.Show(func() bool { return !home.Get() && !list.AtEnd() }, func() {
-			ui.Column().Style(style.Position(style.Absolute), style.Right(18), style.Bottom(12), style.Gap(gapTight),
-				uikit.FadeInOut()).Children(func() {
-				iconAction("chat-jump-up", locales.Text("跳到上一条提问"), "arrowup", 28, func() { t.jumpToPreviousPrompt(jump) })
-				iconAction("chat-jump-down", locales.Text("回到最新"), "arrowdown", 28, feed.FollowLatest)
+		jumpSlot := ui.Column().Style(style.Position(style.Absolute), style.Right(18), style.Bottom(0))
+		jumpSlot.Children(func() {
+			ui.Show(func() bool { return !home.Get() && !list.AtEnd() }, func() {
+				ui.Column().Style(style.Padding(0, 0, 12), style.Gap(gapTight), uikit.FadeInOut()).Children(func() {
+					iconAction("chat-jump-up", locales.Text("跳到上一条提问"), "arrowup", 28, func() { t.jumpToPreviousPrompt(jump) })
+					iconAction("chat-jump-down", locales.Text("回到最新"), "arrowdown", 28, feed.FollowLatest)
+				})
 			})
 		})
-		plan := ui.Column().Key(t.ID+"-plan-slot").Style(style.Width(style.Fill), style.MaxWidth(controlOuterCap), style.AlignSelf(style.Center), style.NoShrink(true),
+		ui.Column().Key(t.ID+"-plan-slot").Style(style.Width(style.Fill), style.MaxWidth(controlOuterCap), style.AlignSelf(style.Center), style.NoShrink(true),
 			style.Padding(0, composerSideInset)).Children(func() {
 			a.activityPanel(t)
 		})
 		if a.prefs.ShowPromptRail {
 			ui.Show(func() bool { return !home.Get() }, func() {
-				t.promptRail(viewport, plan, list, contentCap, jump)
+				t.promptRail(viewport, jumpSlot, list, contentCap, jump)
 			})
 		}
 	})

@@ -15,11 +15,12 @@ Built-in palettes are available through `BuiltinThemes()` and
 surface, text, placeholder and accent colors for hosts that compose their own
 theme. Each call to `BuiltinTheme` returns an independent `*ui.Theme`.
 
-`SectionRail` overlays a virtualized index in an existing left gutter. Only
+`SectionRail` overlays a virtualized index in an existing right gutter. Only
 mount it when the gutter covers `SectionRailInset`; it never reserves space.
 Supply stable keys, the current section index, bounded plain-text previews
 and a jump callback. Markers keep a fixed width and thickness; hover and
-current state change opacity only. The rail slides as it grows around its center. At its
+current state change opacity only. The rail slides as it grows around its center. Supply `MaxHeight` to keep
+marks clear of nearby controls without shifting that center. At its
 height limit it scrolls just enough to reveal the current mark. Both use
 180ms native motion; opening history places the rail immediately. Manual
 rail scrolling remains independent of the document.

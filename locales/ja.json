@@ -28,7 +28,7 @@
   "ui_agent_summary": "送信した要約",
   "ui_agent_dispatch": "タスクの割り当て",
   "ui_show_prompt_rail": "質問ナビゲーションを表示",
-  "ui_show_prompt_rail_note": "マウスを合わせると質問をプレビューし、クリックすると移動します。チャット左側の余白が足りないときは自動で非表示になります。",
+  "ui_show_prompt_rail_note": "マウスを合わせると質問をプレビューし、クリックすると移動します。チャット右側の余白が足りないときは自動で非表示になります。",
   "ui_show_thinking": "思考過程を表示",
   "ui_show_thinking_note": "モデルが返した直近の思考内容を入力欄の上に表示します。テキストがない場合はトークン数を表示します。",
   "ui_show_welcome_avatar": "ウェルカム画面のアバターを表示",

@@ -14,16 +14,13 @@ import (
 
 // FormatDurationMS renders a duration as whole seconds for anything a person
 // reads: tool cards, sub-agent progress summaries, proxy and SSH checks, and
-// scheduled-task summaries. Sub-second work reads "<1s" instead of a
-// millisecond count, and a rounded minute rolls over rather than showing
-// "60s". The desktop's fmtDur delegates here, so one number never reads "3.4s"
-// in one place and "3400ms" in another.
+// scheduled-task summaries. Positive durations display at least one second.
 func FormatDurationMS(ms int64) string {
 	switch {
 	case ms <= 0:
 		return ""
 	case ms < 1000:
-		return "<1s"
+		return "1s"
 	}
 	secs := ms / 1000
 	if ms%1000 >= 500 {

@@ -28,7 +28,7 @@ func TestMCPShowsToolIdentityStatusAndDuration(t *testing.T) {
 		if !tt.HasExactText("折叠图标 plugins") {
 			t.Fatal("MCP lost its operation glyph")
 		}
-		if !tt.HasText("<1s") {
+		if !tt.HasExactText("1s") {
 			t.Fatal("MCP lost timing")
 		}
 		if !tt.HasText("example/lookup") {
@@ -122,7 +122,7 @@ func TestToolMetadataStaysOnHeader(t *testing.T) {
 	for _, name := range []string{"fetch", "http_request", "web_fetch"} {
 		msg := map[string]any{"name": name, "toolCallId": "web", "status": "success", "args": `{"url":"https://example.com"}`, "result": map[string]any{"durationMs": 37, "status": 200}}
 		tt := compactToolView(&desktop{}, msg)
-		timing, ok := tt.Find("<1s")
+		timing, ok := tt.Find("1s")
 		header, _ := tt.Find("工具详情 web")
 		if !ok || timing.X > 400 || timing.Y < header.Y || timing.Y+timing.H > header.Y+header.H {
 			t.Fatalf("%s timing hidden or pushed away: %v", name, timing)

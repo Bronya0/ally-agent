@@ -28,7 +28,7 @@
   "ui_agent_summary": "보낸 요약",
   "ui_agent_dispatch": "작업 배정",
   "ui_show_prompt_rail": "질문 탐색 표시",
-  "ui_show_prompt_rail_note": "마우스를 올려 질문을 미리 보고 클릭하여 이동합니다. 채팅 왼쪽 공간이 부족하면 자동으로 숨겨집니다.",
+  "ui_show_prompt_rail_note": "마우스를 올려 질문을 미리 보고 클릭하여 이동합니다. 채팅 오른쪽 공간이 부족하면 자동으로 숨겨집니다.",
   "ui_show_thinking": "사고 과정 표시",
   "ui_show_thinking_note": "모델이 반환한 최근 사고 내용을 입력란 위에 표시합니다. 텍스트가 없으면 토큰 수를 표시합니다.",
   "ui_show_welcome_avatar": "환영 화면 아바타 표시",

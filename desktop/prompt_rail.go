@@ -10,9 +10,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func (t *conversation) promptRail(viewport, plan ui.Element, list *ui.ListElement[chatRow, chatRow], contentCap func() float32, jump func(int)) {
+func (t *conversation) promptRail(viewport, jumpSlot ui.Element, list *ui.ListElement[chatRow, chatRow], contentCap func() float32, jump func(int)) {
 	feed := t.chatTimeline()
-	pane, area, footer := viewport.Size(), list.Size(), plan.Size()
+	pane, area, buttons := viewport.Size(), list.Size(), jumpSlot.Size()
+	window, bar := ui.Current().Size(), ui.Current().TitleBar()
+	// The viewport starts directly below the title bar, not below the search row.
+	center := func() float32 { return window.Get().Height/2 - max(headerBarHeight, bar.Get().Height) }
+	maxHeight := func() float32 {
+		return 2 * (pane.Get().Height - buttons.Get().Height - gapTight - center())
+	}
 	ui.Show(func() bool {
 		size := area.Get()
 		return size.Height >= 120 && (size.Width-contentCap())/2 >= uikit.SectionRailInset
@@ -31,7 +37,7 @@ func (t *conversation) promptRail(viewport, plan ui.Element, list *ui.ListElemen
 				uikit.SectionRail(uikit.SectionRailOptions[int]{
 					Key: t.ID + "-prompts", Label: locales.Text("提问"), Items: items,
 					Height: func() float32 { return area.Get().Height },
-					Center: func() float32 { return pane.Get().Height - footer.Get().Height - area.Get().Height/2 },
+					Center: center, MaxHeight: maxHeight,
 					Current: func() int {
 						first, ok := feed.FirstVisible()
 						if !ok || list.AtEnd() {

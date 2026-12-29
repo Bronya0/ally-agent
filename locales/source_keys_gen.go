@@ -1815,7 +1815,7 @@ var sourceKeys = map[string]string{
 	"安全":     "ui_settings_security",
 	"版本":     "ui_settings_version",
 	"显示提问导航": "ui_show_prompt_rail",
-	"悬停预览提问，点击跳转。聊天区左侧空间不足时自动隐藏。": "ui_show_prompt_rail_note",
+	"悬停预览提问，点击跳转。聊天区右侧空间不足时自动隐藏。": "ui_show_prompt_rail_note",
 	"显示思维链": "ui_show_thinking",
 	"在输入框上方显示模型返回的最近一段思考内容。没有文本时显示 token 数。": "ui_show_thinking_note",
 	"显示欢迎页形象":   "ui_show_welcome_avatar",

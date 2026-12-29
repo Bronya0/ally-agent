@@ -28,7 +28,7 @@
   "ui_agent_summary": "Summary sent",
   "ui_agent_dispatch": "Assignment",
   "ui_show_prompt_rail": "Show prompt navigation",
-  "ui_show_prompt_rail_note": "Hover to preview a prompt and click to jump to it. Hides when there’s not enough space to the left of the chat.",
+  "ui_show_prompt_rail_note": "Hover to preview a prompt and click to jump to it. Hides when there’s not enough space to the right of the chat.",
   "ui_show_thinking": "Show reasoning",
   "ui_show_thinking_note": "Show the latest reasoning text returned by the model above the input box. Show the token count when no text is available.",
   "ui_show_welcome_avatar": "Show welcome avatar",

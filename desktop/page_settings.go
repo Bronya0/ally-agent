@@ -277,7 +277,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 			})
 		})
 		a.settingsCard("settings-chat-display", locales.Text("对话行为"), "", func() {
-			a.settingsSwitch("show-prompt-rail", locales.Text("显示提问导航"), locales.Text("悬停预览提问，点击跳转。聊天区左侧空间不足时自动隐藏。"), &a.prefs.ShowPromptRail).OnChange(func() { a.savePrefs() })
+			a.settingsSwitch("show-prompt-rail", locales.Text("显示提问导航"), locales.Text("悬停预览提问，点击跳转。聊天区右侧空间不足时自动隐藏。"), &a.prefs.ShowPromptRail).OnChange(func() { a.savePrefs() })
 			a.settingsSwitch("show-thinking", locales.Text("显示思维链"), locales.Text("在输入框上方显示模型返回的最近一段思考内容。没有文本时显示 token 数。"), &a.prefs.ShowThinking).OnChange(func() {
 				a.syncThinkingPreview()
 				a.savePrefs()

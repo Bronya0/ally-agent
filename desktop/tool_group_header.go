@@ -65,7 +65,7 @@ func (a *desktop) groupHeaderIcon(name, state string, open bool) {
 	if state == "cancelled" {
 		ink = style.Palette.TextMuted
 	}
-	disclosureIcon(toolIconName(name), ink).Style(style.GroupHover(style.TextColor(a.toolTitleInk())))
+	toolIcon(name, ink)
 }
 
 // A folded header fits its previews when it is built, from the width the row

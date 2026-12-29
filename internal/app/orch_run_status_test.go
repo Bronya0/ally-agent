@@ -242,7 +242,7 @@ func TestCompletedTurnNoticeUsesReadableUnits(t *testing.T) {
 	for _, tc := range []struct {
 		ms   int64
 		want string
-	}{{0, "0s"}, {250, "<1s"}, {1500, "2s"}, {3_599_500, "1h00m00s"}} {
+	}{{0, "0s"}, {1, "1s"}, {999, "1s"}, {1000, "1s"}, {1499, "1s"}, {1500, "2s"}, {3_599_500, "1h00m00s"}} {
 		if got := runStatusDuration(tc.ms); got != tc.want {
 			t.Errorf("%dms = %q, want %q", tc.ms, got, tc.want)
 		}

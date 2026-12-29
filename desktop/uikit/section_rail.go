@@ -9,14 +9,15 @@ import (
 const (
 	sectionStep      = 14
 	sectionWidth     = 36
-	sectionLeft      = 8
-	SectionRailInset = sectionLeft + sectionWidth + 8
+	sectionRight     = 8
+	SectionRailInset = sectionRight + sectionWidth + 8
 )
 
 type SectionRailOptions[T comparable] struct {
 	Key, Label     string
 	Items          func() []T
 	Height, Center func() float32
+	MaxHeight      func() float32 // Optional clearance for other controls in the gutter.
 	Current        func() int
 	Text           func(T) string
 	Jump           func(T)
@@ -26,7 +27,11 @@ type SectionRailOptions[T comparable] struct {
 // Only the visible marks and one plain-text preview are mounted.
 func SectionRail[T comparable](o SectionRailOptions[T]) {
 	height := ui.NewMemo(func() float32 {
-		count := min(len(o.Items()), 28, int(o.Height()*0.6/sectionStep))
+		limit := o.Height() * 0.6
+		if o.MaxHeight != nil {
+			limit = min(limit, max(0, o.MaxHeight()))
+		}
+		count := min(len(o.Items()), 28, int(limit/sectionStep))
 		return float32(count * sectionStep)
 	})
 	top := func() float32 { return o.Center() - height.Get()/2 }
@@ -65,7 +70,7 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 			})
 		})
 	}).Label(o.Label).RowHeight(sectionStep).RowStyle(s.Of(s.Padding(0), s.Background(s.Transparent))).Style(
-		s.Position(s.Absolute), s.Left(sectionLeft), s.Top(top), s.Width(sectionWidth), s.Height(height.Get),
+		s.Position(s.Absolute), s.Right(sectionRight), s.Top(top), s.Width(sectionWidth), s.Height(height.Get),
 		ui.Animate(&ui.Transition{Animation: glide, Position: true}))
 	markers.Key(o.Key).Scrollbars(false).TrackScroll(scroll).KeepFocus()
 	// Follow only document changes, not the user's independent rail scrolling.
@@ -89,7 +94,7 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 	ui.Show(func() bool { return hover.Get() >= 0 && hover.Get() < len(o.Items()) }, func() {
 		panel := ui.Column().Role(ui.RoleTooltip).IgnoreInput(true)
 		size := panel.Size()
-		panel.Style(s.Position(s.Absolute), s.Left(sectionLeft+sectionWidth+4), s.Top(func() float32 {
+		panel.Style(s.Position(s.Absolute), s.Right(sectionRight+sectionWidth+4), s.Top(func() float32 {
 			y := top() + float32(hover.Get()*sectionStep) + sectionStep/2 - scroll.Y()
 			return y - size.Get().Height/2
 		}), s.MaxWidth(320), s.Padding(GapField, PadCard), s.Radius(RadiusCard), s.Background(s.Palette.Surface),
