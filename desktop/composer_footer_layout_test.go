@@ -10,6 +10,32 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestHomeComposerStatusBadgesStayTogetherAtRight(t *testing.T) {
+	chat := &conversation{ID: "home-footer", Workspace: t.TempDir(), ContextTokens: 23500}
+	st := chat.uiState()
+	st.FooterLoaded, st.GitLoaded = true, true
+	st.Git = backend.GitStatus{IsMultiRepo: true, Added: 2, Repos: make([]backend.GitRepoItem, 8)}
+	a := &desktop{prefs: defaultPrefs(), sshAllowed: map[string][]string{chat.Workspace: {"node"}}}
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		ui.Current().DisableAnimations()
+		a.composer(chat)
+	}, 736, 400)
+	t.Cleanup(tt.Close)
+	ssh, sshOK := tt.Find(locales.Text("SSH 授权"))
+	git, gitOK := tt.AccessByRole(ui.RoleMenuButton, locales.Text("查看 Git 改动")+" · 8 repos")
+	meter, meterOK := tt.Find(locales.Text("上下文占用（点击查看明细）"))
+	if !sshOK || !gitOK || !meterOK {
+		t.Fatalf("footer controls missing: %v", tt.Texts())
+	}
+	if gap := git.Bounds.X - (ssh.X + ssh.W); gap < 0 || gap > gapField {
+		t.Fatalf("SSH and Git should form one right-aligned status group, gap=%v", gap)
+	}
+	if gap := meter.X - (git.Bounds.X + git.Bounds.W); gap < 0 || gap > gapField {
+		t.Fatalf("status group should end beside the context meter, gap=%v", gap)
+	}
+}
+
 func TestCrowdedComposerFooterStaysInsideInput(t *testing.T) {
 	model := backend.ModelConfig{ProviderName: "OpenRouter", Model: "anthropic/claude-sonnet-long-model-name", ContextWindow: 512_000}
 	chat := &conversation{ID: "composer-width", Workspace: t.TempDir(), Model: modelOption(model), ModelRef: modelIdentityPtr(model),

@@ -685,8 +685,7 @@ func (a *desktop) pendingAttachmentRow(t *conversation) {
 		for _, att := range t.PendingAttachments {
 			uikit.AttachmentChip(uikit.AttachmentChipOptions{
 				Key: att.ID, Label: locales.Text("待发送附件 ") + att.Name,
-				Name: att.Name, DisplayName: short(att.Name, 18),
-				Error: att.Error, DisplayError: short(att.Error, 18),
+				Name: att.Name, Error: att.Error,
 				Bitmap:    t.PendingAttachmentImages[att.ID],
 				RemoveKey: "attach-remove-" + att.ID, RemoveLabel: locales.Text("移除 ") + att.Name,
 				RemoveIcon: iconImage("close"), OnRemove: func() {
@@ -822,7 +821,7 @@ func (a *desktop) messageAttachmentTile(t *conversation, att map[string]any, lon
 	if st.attachmentRevision == nil {
 		st.attachmentRevision = ui.NewSignal(uint64(0))
 	}
-	ui.Column().Key("attachment-"+id).Style(style.Gap(5), style.NoShrink(true)).Children(func() {
+	ui.Column().Key("attachment-"+id).Style(style.Gap(5), style.NoShrink(true), style.MinWidth(0), style.MaxWidth(style.Percent(100))).Children(func() {
 		ui.DynamicOn(func() attachmentTileState {
 			st.attachmentRevision.Get()
 			return attachmentTileState{
@@ -853,18 +852,18 @@ func (a *desktop) messageAttachmentTile(t *conversation, att map[string]any, lon
 					})
 				})
 			}
-			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center)).Children(func() {
+			ui.Row().Style(style.Gap(gapTight), style.Align(style.Center), style.MinWidth(0), style.MaxWidth(maxW)).Children(func() {
 				if !attachmentIsToolImage(att) {
-					uikit.Tooltip(ui.Text(short(name, 18)).Style(style.FontSize(fsAux), style.TextColor(a.secondaryInk())), name)
+					ui.Text(name).Style(style.FontSize(fsAux), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).TooltipTruncated()
 				}
 				if !state.hasImage {
 					if size := int64(num(att, "size")); size > 0 {
-						fieldNote(fmtBytes(size), a.secondaryInk())
+						ui.Text(fmtBytes(size)).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.LineHeight(1.45), style.NoShrink(true))
 					}
 				}
 
 				if err := state.err; err != "" {
-					uikit.Tooltip(ui.Text(short(err, 18)).Style(style.FontSize(fsAux), style.TextColor(style.Palette.Danger)), err)
+					ui.Text(err).Style(style.FontSize(fsAux), style.TextColor(style.Palette.Danger), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).TooltipTruncated()
 				}
 				if ref := state.ref; ref != "" {
 					mutedIconAction("attachment-save-"+id, locales.Text("保存图片"), "download", 18, func() {

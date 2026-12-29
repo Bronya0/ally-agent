@@ -82,41 +82,23 @@ func ActivityLiveText(text string, ink s.Color, shine ActivityShine, attrs s.Att
 		}
 		layout := p.ShapeText(text, attrs, r.W)
 		base := p.Theme().Resolve(ink)
-		if p.ReduceMotion() {
+		frame := shine.frame(p.Now(), p.ReduceMotion())
+		frame.schedule(p)
+		if frame.strength == 0 {
 			p.Text(layout, r.X, r.Y, base)
 			return
 		}
-		now := p.Now()
-		if !shine.Active(now) {
-			p.Text(layout, r.X, r.Y, base)
-			return
-		}
-		elapsed := now.Sub(shine.Start) - ActivityShineDelay
-		if elapsed < 0 {
-			p.Text(layout, r.X, r.Y, base)
-			p.RepaintAfter(-elapsed)
-			return
-		}
-		position := elapsed % ActivityShineCycle
-		if position >= ActivityShineSweep {
-			p.Text(layout, r.X, r.Y, base)
-			p.RepaintAfter(ActivityShineCycle - position)
-			return
-		}
-		p.AnimationFrameRate(24)
-		strength := min(1, float32(elapsed)/float32(ActivityShineFade))
-		phase := float32(position) / float32(ActivityShineSweep)
 		highlight := s.RGB(255, 255, 255)
 		const halfWidth float32 = 24 // 48 DIP-wide highlight, independent of text length.
 		width := max(1, min(layout.Width, r.W))
-		center := phase*(width+2*halfWidth) - halfWidth
+		center := frame.phase*(width+2*halfWidth) - halfWidth
 		p.Clip(r, 0, func() {
 			p.TextColored(layout, r.X, r.Y, base, func(i int) (s.Color, bool) {
 				x, _, _ := layout.Caret(i)
 				next, _, _ := layout.Caret(i + 1)
 				distance := ((x+next)/2 - center) / halfWidth
 				level := max(0, 1-distance*distance)
-				return base.Mix(highlight, level*0.85*strength), true
+				return base.Mix(highlight, level*0.85*frame.strength), true
 			})
 		})
 	})

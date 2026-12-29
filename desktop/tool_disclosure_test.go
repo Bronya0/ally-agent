@@ -45,7 +45,7 @@ func TestToolDetailOnlyMountedWhileOpen(t *testing.T) {
 					continue
 				}
 				wantOpen := step == 1
-				if tc.name == "delete" || tc.name == "remote_delete_path" {
+				if tc.name == "delete" || tc.name == "remote_delete_path" || tc.name == "ssh_cluster" {
 					wantOpen = !wantOpen
 				}
 				if tt.HasText(tc.detail) != wantOpen {

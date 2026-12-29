@@ -12,7 +12,7 @@ func TestSingleToolJoinsGroupKeepsDetail(t *testing.T) {
 		name, args, label, detail, group string
 	}{
 		{"command", `{"purpose":"first purpose","command":"echo first"}`, "命令结果 first", "echo first", "命令分组 single-commandgroup-0"},
-		{"remote_run_command", `{"alias":"dev","purpose":"first purpose","command":"echo first"}`, "命令结果 first", "echo first", "SSH Running · dev"},
+		{"remote_run_command", `{"alias":"dev","purpose":"first purpose","command":"echo first"}`, "命令结果 first", "echo first", "SSH Ran · dev"},
 		{"read", `{"purpose":"first purpose","files":[{"path":"first.go"}]}`, "工具目的 first", "first.go", "读取分组 single-readgroup-0"},
 		{"run_code", `{"description":"first purpose","code":"print(1)"}`, "工具目的 first", "print(1)", "工具分组 single-ptcgroup-0"},
 	} {
@@ -30,8 +30,8 @@ func TestSingleToolJoinsGroupKeepsDetail(t *testing.T) {
 				a.chatMessages(conv, 800)
 			}, 800, 600)
 			defer tt.Close()
-			if _, exists := tt.Find(tc.group); exists != (tc.name == "remote_run_command") {
-				t.Fatal("only SSH should start with its tree header")
+			if _, exists := tt.Find(tc.group); exists {
+				t.Fatal("a single call should use its direct disclosure, not a group header")
 			}
 			if err := tt.Click(tc.label); err != nil {
 				t.Fatal(err)

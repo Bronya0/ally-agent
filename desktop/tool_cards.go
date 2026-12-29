@@ -720,13 +720,11 @@ func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, 
 				}
 
 				textStyle := style.Of(attrs, style.Font(monoFamily))
-				text := short(command, 120)
 				var shine uikit.ActivityShine
 				if prefix != " " {
 					shine = t.uiState().toolShine(entry.index, state)
 				}
-				label := uikit.ActivityLiveText(text, ink, shine, style.Of(textStyle, style.SingleLine(true), style.Grow(1), style.Shrink(1)))
-				uikit.OverflowTooltip(label, text, command)
+				uikit.ActivityLiveText(command, ink, shine, style.Of(textStyle, style.SingleLine(true), style.MinWidth(0), style.Grow(1), style.Shrink(1))).TooltipTruncated()
 				if boolOf(m, "fastCompacted") {
 					toolGroupCompactedChip(m)
 				}
@@ -784,8 +782,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			toolIcon(name, a.secondaryInk())
 			ui.Text(label).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.NoShrink(true))
 
-			text := short(reason, 120)
-			uikit.OverflowTooltip(ui.Text(text).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)), text, reason)
+			ui.Text(reason).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).TooltipTruncated()
 		})
 		return
 	}
@@ -814,7 +811,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	}
 	open, toggled := t.uiState().ToolOpen[key]
 	if !toggled {
-		open = name == "render_html" || isDelete
+		open = name == "render_html" || name == "ssh_cluster" || isDelete
 	}
 	open = expandable && open
 	args := toolCardArgs(name, m, open && (name != "render_html" || state == "success"))

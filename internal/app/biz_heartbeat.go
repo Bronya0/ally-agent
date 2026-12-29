@@ -43,10 +43,12 @@ type heartbeatFile struct {
 }
 
 type heartbeatMonitor struct {
-	mu     sync.Mutex
-	state  heartbeatFile
-	wake   chan struct{}
-	cancel context.CancelFunc
+	mu      sync.Mutex
+	state   heartbeatFile
+	wake    chan struct{}
+	cancel  context.CancelFunc
+	force   bool
+	running bool
 }
 
 func sampleTime(v int64) int64 {
@@ -190,11 +192,42 @@ func (a *App) SaveHeartbeat(minutes int, keys []string) error {
 		return err
 	}
 	h.state = next
+	h.force = false
 	if h.cancel != nil {
 		h.cancel()
 	}
 	h.wakeLocked()
 	return nil
+}
+
+// TriggerHeartbeat queues one immediate round on the existing worker.
+// It never saves dialog drafts or starts a competing probe loop.
+func (a *App) TriggerHeartbeat() error {
+	h := &a.heartbeat
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	a.mu.Lock()
+	unavailable := a.configFallback || a.configLoadErr != nil
+	a.mu.Unlock()
+	if unavailable {
+		return errors.New("restore or save model settings before probing heartbeat")
+	}
+	if h.running || h.force {
+		return errors.New("heartbeat probe already running")
+	}
+	if len(h.state.Rows) == 0 {
+		return errors.New("no saved heartbeat models")
+	}
+	h.force = true
+	h.wakeLocked()
+	return nil
+}
+
+func (a *App) HeartbeatRunning() bool {
+	h := &a.heartbeat
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.running || h.force
 }
 
 func (h *heartbeatMonitor) wakeLocked() {
@@ -256,6 +289,9 @@ func (a *App) heartbeatRound(parent context.Context) time.Duration {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	h.cancel = cancel
+	force := h.force
+	h.force = false
+	h.running = true
 	interval := time.Duration(h.state.Minutes) * time.Minute
 	now := time.Now().Unix()
 	dirty := false
@@ -264,6 +300,7 @@ func (a *App) heartbeatRound(parent context.Context) time.Duration {
 	}
 	h.mu.Unlock()
 
+	a.emit("heartbeat:update", nil)
 	// One configuration snapshot per round, one request at a time.
 	base := a.effectiveConfig(ConfigState{})
 	models := make(map[string]int, len(base.Models))
@@ -272,10 +309,10 @@ func (a *App) heartbeatRound(parent context.Context) time.Duration {
 	}
 	h.mu.Lock()
 	defer func() {
+		h.running = false
+		h.cancel = nil
 		h.mu.Unlock()
-		if dirty && ctx.Err() == nil {
-			a.emit("heartbeat:update", nil)
-		}
+		a.emit("heartbeat:update", nil)
 	}()
 	if ctx.Err() != nil {
 		return 0
@@ -286,7 +323,7 @@ func (a *App) heartbeatRound(parent context.Context) time.Duration {
 	next := time.Now().Add(interval)
 	for i := range h.state.Rows {
 		s := &h.state.Rows[i]
-		if n := len(s.Samples); n > 0 {
+		if n := len(s.Samples); !force && n > 0 {
 			if due := time.Unix(sampleTime(s.Samples[n-1]), 0).Add(interval); time.Now().Before(due) {
 				if due.Before(next) {
 					next = due

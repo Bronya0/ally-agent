@@ -940,7 +940,9 @@ func (a *desktop) chatSearchMarkWeight(t *conversation, message int, block *pars
 	}
 	colors := a.readingColors()
 	codeFont, codeSize := nativeFontFamily(), size
-	if messageOptions := t.MD[message]; messageOptions != nil && messageOptions.Theme != nil {
+	messageOptions := t.MD[message]
+	preserveLineBreaks := messageOptions != nil && messageOptions.PreserveLineBreaks
+	if messageOptions != nil && messageOptions.Theme != nil {
 		if messageOptions.Theme.CodeFont != "" {
 			codeFont = messageOptions.Theme.CodeFont
 		}
@@ -970,24 +972,28 @@ func (a *desktop) chatSearchMarkWeight(t *conversation, message int, block *pars
 					continue
 				}
 				if left > at {
-					parts = append(parts, chatSearchStyledSpan(text[at:left], mapped, colors, codeFont, codeSize, ui.Span{}))
+					parts = append(parts, chatSearchStyledSpan(text[at:left], mapped, colors, codeFont, codeSize, ui.Span{}, preserveLineBreaks))
 				}
 				mark := ui.Span{Style: mygostyle.TextBackground(p.accent.Alpha(0.38))}
 				if hasCurrent && i < len(sources) && current.Start == sources[i] {
 					mark.Style = mygostyle.Of(mygostyle.TextBackground(p.accent), mygostyle.TextColor(mygostyle.Palette.Background))
 					pointed = true
 				}
-				parts = append(parts, chatSearchStyledSpan(text[left:right], mapped, colors, codeFont, codeSize, mark))
+				parts = append(parts, chatSearchStyledSpan(text[left:right], mapped, colors, codeFont, codeSize, mark, preserveLineBreaks))
 				at = right
 			}
 			if at < end {
-				parts = append(parts, chatSearchStyledSpan(text[at:end], mapped, colors, codeFont, codeSize, ui.Span{}))
+				parts = append(parts, chatSearchStyledSpan(text[at:end], mapped, colors, codeFont, codeSize, ui.Span{}, preserveLineBreaks))
 			}
 			if len(parts) == 0 {
 				continue
 			}
 			if mapped.link {
-				a.chatSearchLink(t, message, text[start:end], mapped.linkDest, mapped.linkPending, len(parts) > 1 || len(parts) == 1 && len(spans) == 1 && spans[0][0] <= start && spans[0][1] >= end)
+				label := text[start:end]
+				if mapped.softBreak && preserveLineBreaks {
+					label = "\n"
+				}
+				a.chatSearchLink(t, message, label, mapped.linkDest, mapped.linkPending, len(parts) > 1 || len(parts) == 1 && len(spans) == 1 && spans[0][0] <= start && spans[0][1] >= end)
 			} else {
 				ui.Spans(parts)
 			}
@@ -1025,7 +1031,10 @@ func (a *desktop) chatSearchLink(t *conversation, message int, text, dest string
 	ui.Text(text).Style(attrs...)
 }
 
-func chatSearchStyledSpan(text string, mapped chatSearchMarkdownRun, colors markdownColors, codeFont string, codeSize float32, mark ui.Span) ui.Span {
+func chatSearchStyledSpan(text string, mapped chatSearchMarkdownRun, colors markdownColors, codeFont string, codeSize float32, mark ui.Span, preserveLineBreaks bool) ui.Span {
+	if mapped.softBreak && preserveLineBreaks {
+		text = "\n"
+	}
 	var attrs []mygostyle.Attr
 	if mapped.bold {
 		attrs = append(attrs, mygostyle.FontWeight(600), mygostyle.TextColor(colors.strong))

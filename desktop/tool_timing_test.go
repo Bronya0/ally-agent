@@ -76,7 +76,7 @@ func TestCommandLiveTimeOnlyInExpandedGroup(t *testing.T) {
 			defer tt.Close()
 			header := "命令分组 live-time-commandgroup-0"
 			if name == "remote_run_command" {
-				header = "SSH Running · dev"
+				header = "SSH Ran · dev"
 				if err := tt.Click(header); err != nil {
 					t.Fatal(err)
 				}

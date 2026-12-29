@@ -61,6 +61,16 @@ func MenuButtonSignal(open *ui.Signal[bool], o MenuOptions, trigger func(ui.Elem
 	})
 }
 
+// MenuSearch keeps typed text out of the menu's letter-key navigation.
+// Keep it outside dynamic rows so filtering preserves focus and composition.
+func MenuSearch(key, prompt string, query *ui.Signal[string]) {
+	slot := ui.Box().Style(s.Width(s.Fill), s.Height(ControlHeight), s.NoShrink(true))
+	ui.AttachTo(slot, ui.Placement{Side: ui.SideBottom, Offset: -ControlHeight, MatchWidth: true}, func(panel ui.Element) {
+		field := ui.TextInput(query).Placeholder(prompt)
+		InputChrome(field.Element).Key(key).Label(prompt).Style(s.Height(ControlHeight), s.Width(s.Fill))
+	})
+}
+
 const MenuPanelPadding float32 = 5
 
 func MenuPanel(panel ui.Element, o MenuOptions) {

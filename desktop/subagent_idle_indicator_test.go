@@ -224,7 +224,7 @@ func TestSubagentDeliveryNoticeStatusSurvivesReload(t *testing.T) {
 	}, 640, 140)
 	defer tt.Close()
 	tt.Frame()
-	for _, entry := range []struct{ name, label string }{{"Subagent · review · Limit", "Limit"}, {"Subagent · build · Wait", "Wait"}} {
+	for _, entry := range []struct{ name, label string }{{"Subagent · Limit (review)", "Limit"}, {"Subagent · Wait (build)", "Wait"}} {
 		if node, ok := tt.AccessNamed(entry.name); !ok || node.Description != entry.label {
 			t.Fatalf("restored notice missing accessible state %q: %+v", entry.label, node)
 		}
@@ -232,7 +232,7 @@ func TestSubagentDeliveryNoticeStatusSurvivesReload(t *testing.T) {
 			t.Fatalf("notice contains a redundant standalone indicator %q", entry.label)
 		}
 	}
-	if node, ok := tt.AccessNamed("Subagent · legacy · Done"); !ok || node.Description != "" {
+	if node, ok := tt.AccessNamed("Subagent (legacy · Done)"); !ok || node.Description != "" {
 		t.Fatal("legacy notice unexpectedly gained a guessed state")
 	}
 }

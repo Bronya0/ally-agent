@@ -24,6 +24,7 @@ type heartbeatChoice struct {
 type heartbeatDialogState struct {
 	open     surfaceState
 	saving   viewValue[bool]
+	probing  viewValue[bool]
 	interval string
 	choices  []heartbeatChoice
 	health   viewData[map[string]backend.HeartbeatHealth]
@@ -35,6 +36,7 @@ func (a *desktop) openHeartbeat() {
 		return
 	}
 	minutes, health := a.core.HeartbeatSnapshot()
+	h.probing.Set(a.core.HeartbeatRunning())
 	h.interval = strconv.Itoa(minutes)
 	h.health.set(health)
 	h.choices = make([]heartbeatChoice, 0, len(health))
@@ -99,7 +101,16 @@ func (a *desktop) refreshHeartbeat() {
 	if a.heartbeat.open.Peek() {
 		_, health := a.core.HeartbeatSnapshot()
 		a.heartbeat.health.set(health)
+		a.heartbeat.probing.Set(a.core.HeartbeatRunning())
 	}
+}
+
+func (a *desktop) triggerHeartbeat() {
+	if err := a.core.TriggerHeartbeat(); err != nil {
+		a.notifyError(err.Error())
+		return
+	}
+	a.refreshHeartbeat()
 }
 
 func (a *desktop) saveHeartbeat() {
@@ -141,6 +152,10 @@ func (a *desktop) heartbeatDialog() {
 					uikit.SelectField(&h.interval, options).Key("heartbeat-interval")
 				})
 				ui.Spacer()
+				uikit.Action(locales.Text("全部探测"), uikit.ActionOptions{
+					LoadingWhen:  h.probing.Get,
+					DisabledWhen: func() bool { return h.saving.Get() || len(h.health.get()) == 0 },
+				}).Tooltip(locales.Text("立即探测已保存的模型，新增或移除模型请先保存")).OnClick(a.triggerHeartbeat)
 				flat(locales.Text("添加模型")).Disabled(func() bool { return h.saving.Get() || size.Get() >= len(a.config.Models) }).OnClick(func() {
 					picker.Set(true)
 				})

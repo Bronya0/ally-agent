@@ -188,12 +188,7 @@ func (a *desktop) imagePreviewDialog() {
 			ui.DynamicOn(p.content.Get, func(content previewContent) {
 				switch {
 				case content.bitmap != nil:
-					w, h := content.bitmap.Size()
-					ui.Image(content.bitmap).Fit(ui.Contain).Style(s.Dynamic(func() s.Attr {
-						panelW, panelH := panelSize()
-						dw, dh := fitBox(float32(w), float32(h), panelW-2*padding, panelH-2*padding-imagePreviewHeader-gapField)
-						return s.Of(s.Width(dw), s.Height(dh))
-					}))
+					ui.Image(content.bitmap).Fit(ui.ScaleDown).Style(s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
 				case content.err != "":
 					fieldNote(content.err, s.Palette.Danger)
 				default:

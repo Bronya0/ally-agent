@@ -21,6 +21,44 @@ var performanceSnapshotSink backend.SessionSnapshot
 var performanceIntSink int
 var performanceStringSink string
 
+// Refresh a real mounted tool fragment, rather than only timing argument
+// parsing. A long collapsed group must not compose all its hidden previews.
+func BenchmarkPerformanceToolGroupRefresh(b *testing.B) {
+	for _, n := range performanceOptions(b).ToolGroupSizes {
+		b.Run(fmt.Sprint(n), func(b *testing.B) {
+			a := &desktop{}
+			conv := &conversation{ID: "tool-group-refresh"}
+			for i := 0; i < n; i++ {
+				conv.Messages = append(conv.Messages, map[string]any{
+					"role": "tool_call", "name": "read", "toolCallId": fmt.Sprint(i),
+					"status": "success", "purpose": fmt.Sprintf("Inspect configuration entry %d", i),
+				})
+			}
+			conv.Messages[n-1]["status"] = "running"
+			delete(conv.Messages[n-1], "purpose")
+			tt := ui.NewTester(func() {
+				ui.Current().SetTheme(a.theme())
+				ui.Current().DisableAnimations()
+				a.chatMessages(conv, 800)
+			}, 800, 400)
+			defer tt.Close()
+			b.ReportAllocs()
+			b.ResetTimer()
+			for i := 0; i < b.N; i++ {
+				purpose := fmt.Sprintf("Latest configuration revision %d", i)
+				a.applyToolEvent(conv, "tool:update", map[string]any{
+					"toolCallId": fmt.Sprint(n - 1), "name": "read", "args": fmt.Sprintf(`{"purpose":%q}`, purpose),
+				})
+				tt.Frame()
+			}
+			b.StopTimer()
+			if !tt.HasText(fmt.Sprintf("Latest configuration revision %d", b.N-1)) {
+				b.Fatal("tool event did not reach the mounted preview")
+			}
+		})
+	}
+}
+
 func BenchmarkPerformanceHistoryCached(b *testing.B) {
 	for _, n := range performanceSizes(b) {
 		b.Run(fmt.Sprint(n), func(b *testing.B) {

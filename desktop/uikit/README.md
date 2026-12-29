@@ -154,9 +154,25 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `AdaptiveInputCard`, `AdaptiveInputHeader`, `AdaptiveInputBody`, `AdaptiveTextAreaChrome`, `BoundedContent`, `ChipLane` | Framed/inline editor chrome, optional transparent header with reactive themed decorative motif; bounded auxiliary content; keep input mounted during mode switches | Bound native text area, heights, header content/motif, drop callback, shared file hover signal and draft state |
 | `MessageBubble`, `TranscriptRow`, `HoverFooter` | Selectable message surface, stable action area and hover/focus reveal | Message content, labels, optional actions |
 | `PickerPopover`, `PickerHeader`, `PickerList` | Bounded native popover and virtualized selectable rows | Anchor and signal, item keys, callbacks and matching |
-| `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityLiveTitle`, `ActivityLiveSummary`, `ActivityLiveText`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow`, `DiffSummaryRow` | Compact and expanded chat diffs use DiffLineHeight and DiffRow colors, with subdued context, slightly muted additions and deletions, and neutral line numbers. Deletions use original line numbers, other rows use saved line numbers; zero gutter width hides the gutter for sampled previews. Use `ActivityTreeStyle()` for detail lists, `ActivityDetailStyle()` for compact branch text and `BranchPrefix` with `BranchMarker` for connectors. They share `ActivityTreeGap` and `FontSmall`; titles and inline metadata keep their own sizing. | Event data, formatting, expanded states and labels |
+| `ActivityHeader`, `ActivityBranchHeader`, `ActivityTitle`, `ActivitySummary`, `ActivityLiveTitle`, `ActivityLiveSummary`, `ActivityLiveText`, `ActivityLiveRichText`, `ActivityStatus`, `PulsingStatusDot`, `PathDetailRow`, `CompactDetailRow`, `DiffRow`, `DiffSummaryRow` | Compact and expanded chat diffs use DiffLineHeight and DiffRow colors, with subdued context, slightly muted additions and deletions, and neutral line numbers. Deletions use original line numbers, other rows use saved line numbers; zero gutter width hides the gutter for sampled previews. Use `ActivityTreeStyle()` for detail lists, `ActivityDetailStyle()` for compact branch text and `BranchPrefix` with `BranchMarker` for connectors. They share `ActivityTreeGap` and `FontSmall`; titles and inline metadata keep their own sizing. | Event data, formatting, expanded states and labels |
 | `TitleBar`, `NavigationRail`, `SidebarSectionHeader`, `DocumentTabsBar`, `PreviewHeader`, `ToolPane` | Native window and pane layout, insets, navigation slots and section actions | Window/route/workspace state, logo, native actions and page contents |
 | `TitleText`, `TitleRole`, `SupportingText`, `CodeText`, `CommandValue`, `FieldGroup`, `RequiredFieldGroup` | Semantic text hierarchy, literal code and compound input shells | Text, platform font, actions, control state and validation |
+
+`ActivityLiveRichText` preserves a native single-line paragraph and its inline icons.
+Use its supplied text function for animated runs; native run bounds clip the sweep
+without measuring text or independently truncating each run. It shares sweep timing,
+completion tails and live reduced-motion handling with `ActivityLiveText`. Runs
+must be supplied in left-to-right display order. The native paragraph layer owns
+its cached content and releases it on unmount. Frame requests originate in the
+paragraph's native `Draw` callback, which owns repaint scheduling; the layer effect
+only composites the current sweep. Inline icons should declare their text baseline
+with `Element.Baseline` instead of resting their bottom on the paragraph baseline.
+The paragraph eagerly composes all supplied runs, even with single-line ellipsis.
+For long summaries, the caller must bound the supplied prefix using `LayoutWidth()`
+from a width-constrained parent and native `Context.ShapeText` in the same font.
+Use a conservative width budget and include the crossing run; let the native
+paragraph keep ownership of final sizing and ellipsis. Refill on width changes
+instead of mounting every hidden entry or imposing a fixed preview count.
 
 `PanelPage` centers management content up to 1024 DIP wide. Use `Icon` and
 `Accessory` for the heading and `HeaderActions` for page actions. Use `Secondary`
@@ -170,12 +186,19 @@ native scrolling. Expanded rails do not act as window drag regions.
 shares the filter row with search. Use `SummaryRow` with compact `ColorTag` metadata for
 aligned list details, and `EmptyPanel` for an empty list with optional actions.
 Use `CaptionBadge` in the heading accessory for a short count.
+`AttachmentChip` bounds its decorated text column and uses native single-line
+ellipsis for both names and errors, with full text on hover. Pass original text
+instead of pre-truncating it; thumbnails and remove buttons keep their fixed size.
 
 `LayoutWidth()` reads a constrained parent's width during native layout. Use
 it inside the parent's children for first-frame sizing or breakpoints that
 would visibly jump with a previous-frame `Element.Size()`. Keep the parent's
-width independent of the result. `ScrollToolbar` uses it to reserve room for
-the trailing group before painting the leading controls.
+width independent of the result. `ScrollToolbar` uses native grid tracks to
+reserve the fixed badge group and shrink the action group to its minimum content
+width before horizontal overflow. Its content box keeps its native min-content
+width and the badge group keeps max-content width, so overflow expands the
+scrollable area instead of squeezing badges to zero. Fixed actions must not shrink; flexible labels
+use native single-line ellipsis instead of subtracting sibling widths.
 
 For example, a management row and a form grid can be composed without custom
 visual styles:
@@ -208,6 +231,9 @@ adjusted to the new module.
   adapts a plain draft field: `OnChange` writes back; other writes to the
   field are not observed. An editable combobox reports typing, clearing and
   picking through the same value callback.
+- `MenuSearch(key, prompt, query)` mounts a signal-bound search input in its own
+  input layer, isolated from menu letter-key navigation. Keep it in the fixed
+  header and rebuild only matching rows, preserving typing focus and composition.
 - MyGo owns interaction: focus, keys, selection, scroll and dismissal. Style
   native components through the theme first. For genuinely custom chrome,
   style the native `Base` parts rather than layering another clickable box,

@@ -27,7 +27,7 @@ const (
 	// wider range than the tool accepts.
 	MaxWaitSeconds              = 3600
 	MaxScheduledTaskListRows    = 50
-	MicrocompactNoticeThreshold = 40
+	MicrocompactNoticeThreshold = 50
 	MicrocompactMaxReason       = 300
 	// MaxReadRangeLines bounds the read tool's per-file line range.
 	MaxReadRangeLines = 10000

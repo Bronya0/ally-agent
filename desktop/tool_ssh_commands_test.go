@@ -12,6 +12,24 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestSSHCommandPreview(t *testing.T) {
+	long := strings.Repeat("检查", 100)
+	for _, tc := range []struct {
+		name, command, want string
+	}{
+		{"empty", "", ""},
+		{"long single line", long, long},
+		{"long first line", long + "\nexit", long + "…"},
+		{"CRLF", "echo one\r\necho two", "echo one…"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sshCommandPreview(tc.command); got != tc.want {
+				t.Fatalf("preview = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSSHCommandGroupHistory(t *testing.T) {
 	a := &desktop{}
 	first := groupCommand("first", "remote_run_command", "success")
@@ -162,7 +180,7 @@ func TestSSHCommandStreamingBranches(t *testing.T) {
 	tt.Frame()
 	next, _ := tt.Find("first")
 	second, _ := tt.Find("second")
-	if next != first || second.W <= 0 || second.Y <= first.Y || conv.cachedTranscriptRows().sshCommands[0].count != 2 {
-		t.Fatalf("unstable streaming branches: %v -> %v, %v", first, next, second)
+	if next.W <= 0 || next.H <= 0 || second.W <= 0 || second.Y <= next.Y || conv.cachedTranscriptRows().sshCommands[0].count != 2 {
+		t.Fatalf("single inline call did not become two tree branches: %v -> %v, %v", first, next, second)
 	}
 }

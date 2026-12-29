@@ -237,7 +237,7 @@ func TestMicrocompactRetryAfterFailureClearsBatch(t *testing.T) {
 		{Role: openai.ChatMessageRoleTool, ToolCallID: "failed", Content: `{"error":"E_TRUNCATED_ARGS"}`},
 	}, messages[len(messages)-2:]...)...)
 	got, applied := (&App{}).applyMicrocompact(messages, calls)
-	if len(applied.trimmed) != len(ids) || !strings.Contains(lastToolContent(got), "cleared=40") {
+	if len(applied.trimmed) != len(ids) || !strings.Contains(lastToolContent(got), fmt.Sprintf("cleared=%d |", len(ids))) {
 		t.Fatalf("retry did not clear all results: trimmed=%d receipt=%q", len(applied.trimmed), lastToolContent(got))
 	}
 }
@@ -792,9 +792,10 @@ func TestMicrocompactNoticeGroupsATurnThatReallyFolds(t *testing.T) {
 
 // A bounded reminder must not promise a whole-turn fold from a partial list.
 func TestMicrocompactLargeTurnClearsBeyondNoticeLimit(t *testing.T) {
-	calls := make([]openai.ToolCall, 0, microcompactNoticeLimit+1)
-	results := make([]openai.ChatCompletionMessage, 0, microcompactNoticeLimit+1)
-	for i := 0; i <= microcompactNoticeLimit; i++ {
+	count := max(microcompactNoticeThreshold, microcompactNoticeLimit+1)
+	calls := make([]openai.ToolCall, 0, count)
+	results := make([]openai.ChatCompletionMessage, 0, count)
+	for i := 0; i < count; i++ {
 		id := fmt.Sprintf("h_%d", i)
 		calls = append(calls, openai.ToolCall{ID: id, Function: openai.FunctionCall{Name: "read", Arguments: "{}"}})
 		results = append(results, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, ToolCallID: id,

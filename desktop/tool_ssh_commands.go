@@ -51,15 +51,12 @@ func (g sshCommandGroup) status(rows *transcriptRows, index int) (state string, 
 	return state, hasError
 }
 
-func sshCommandTitle(state string) string {
-	if state == "pending" || state == "running" {
-		return "SSH Running"
-	}
-	return "SSH Ran"
-}
-
 func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRows) {
 	group := rows.sshCommands[index]
+	if group.count == 1 {
+		a.sshCommandBranch(t, index, "", group.alias)
+		return
+	}
 	key := "ssh-tree-" + toolCardKey(t, index, t.Messages[index])
 	ink := a.secondaryInk()
 	tree := ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight))
@@ -72,15 +69,14 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 		return a.toolTitleInk()
 	}
 	tree.Children(func() {
-		title := sshCommandTitle(state)
-		label := title
+		label := "SSH Ran"
 		if group.alias != "" {
 			label += " · " + group.alias
 		}
 		header := uikit.ActivityHeader(key+"-header", label, true).Description(toolStatusLabel(state))
 		header.Children(func() {
 			disclosureIcon("ssh", headerInk)
-			ui.Text(title).Style(s.FontSize(fsTool), s.TextColor(a.toolTitleInk()), s.LineHeight(1.4), s.NoShrink(true), s.NoWrap(true))
+			ui.Text("SSH Ran").Style(s.FontSize(fsTool), s.TextColor(a.toolTitleInk()), s.LineHeight(1.4), s.NoShrink(true), s.NoWrap(true))
 			if state != "running" {
 				a.toolStatusIndicator(state)
 			}
@@ -100,7 +96,7 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 			ui.Column().Key(key+"-branches").Style(uikit.ActivityTreeStyle(), s.Padding(0, 0, 0, toolTreeInset)).Children(func() {
 				for i := index; i < group.end; i++ {
 					if _, ok := rows.sshCommands[i]; ok {
-						a.sshCommandBranch(t, i, uikit.BranchPrefix(i == group.end-1))
+						a.sshCommandBranch(t, i, uikit.BranchPrefix(i == group.end-1), "")
 					}
 				}
 			})
@@ -108,7 +104,7 @@ func (a *desktop) sshCommandTree(t *conversation, index int, rows *transcriptRow
 	})
 }
 
-func (a *desktop) sshCommandBranch(t *conversation, index int, prefix string) {
+func (a *desktop) sshCommandBranch(t *conversation, index int, prefix, alias string) {
 	m := t.Messages[index]
 	key := "ssh-command-" + toolCardKey(t, index, m)
 	ink := a.secondaryInk()
@@ -122,14 +118,7 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, prefix string) {
 	purpose := toolPurpose(m, nil)
 	summary := purpose
 	if purpose == "" {
-		summary = new(textMemo).get(commandText(), func(text string) string {
-			line, _, multiline := strings.Cut(text, "\n")
-			cut, truncated := cutRunes(strings.TrimSuffix(line, "\r"), 120)
-			if multiline || truncated {
-				return cut + "…"
-			}
-			return cut
-		})
+		summary = new(textMemo).get(commandText(), sshCommandPreview)
 		if summary == "" {
 			summary = locales.Text("命令")
 		}
@@ -138,18 +127,38 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, prefix string) {
 	state, result := toolState(m), toolResult(m)
 	callInk := branchIconInk(ink, state == "error" || state == "success" && sshCommandIssue(result) != "")
 	row.Children(func() {
-		uikit.BranchMarker(prefix, monoFamily, ink).Style(s.AlignSelf(s.Start), s.Padding(2, 0))
+		if prefix != "" {
+			uikit.BranchMarker(prefix, monoFamily, ink).Style(s.AlignSelf(s.Start), s.Padding(2, 0))
+		}
 		ui.Column().Key(key+"-body").Style(s.Grow(1), s.MinWidth(0), s.Gap(uikit.ActivityTreeGap)).Children(func() {
 			button := ui.ButtonBase().Key(key+"-details").Label(locales.Text("命令结果 ")+toolCardKey(t, index, m)).Description(toolStatusLabel(state)).
 				Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(1, 0), s.Gap(gapInline), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
 			button.Children(func() {
-				toolIcon("remote_run_command", callInk)
+				if prefix == "" {
+					disclosureIcon("ssh", func() s.Color {
+						if state == "error" || state == "success" && sshCommandIssue(result) != "" {
+							return s.Palette.Danger
+						}
+						return a.toolTitleInk()
+					})
+					uikit.ActivityTitle("SSH Ran", a.toolTitleInk())
+				} else {
+					toolIcon("remote_run_command", callInk)
+				}
 				attrs := s.Of(s.Basis(0), s.Grow(1), uikit.ActivityDetailStyle())
 				if purpose == "" {
 					attrs = s.Of(attrs, s.Font(monoFamily), s.SingleLine(true))
+				} else if prefix == "" {
+					attrs = s.Of(attrs, s.FontSize(fsTool), s.SingleLine(true))
+				}
+				if prefix == "" {
+					attrs = s.Of(attrs, s.LineHeight(1.4))
 				}
 				uikit.ActivityLiveText(summary, ink, t.uiState().toolShine(index, state), attrs).Key(key + "-summary").TooltipTruncated()
 				a.sshCommandOutcome(m, result, state)
+				if alias != "" {
+					ui.Text(alias).Style(s.FontSize(fsTool-2), s.TextColor(ink), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.MaxWidth(s.Percent(24)), s.Shrink(1)).TooltipTruncated()
+				}
 			})
 
 			button.OnClick(func() {
@@ -182,6 +191,15 @@ func (a *desktop) sshCommandBranch(t *conversation, index int, prefix string) {
 			})
 		})
 	})
+}
+
+func sshCommandPreview(text string) string {
+	line, _, multiline := strings.Cut(text, "\n")
+	line = strings.TrimSuffix(line, "\r")
+	if multiline {
+		return line + "…"
+	}
+	return line
 }
 
 func sshCommandIssue(result map[string]any) string {

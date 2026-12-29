@@ -203,12 +203,22 @@ func (a *desktop) messageBody(t *conversation, i int, m map[string]any, role str
 		}
 		if tone == "subagent" {
 			content := str(m, "content")
-			status, label := delegateNoticeState(m)
-			uikit.ActivityHeader(t.transcriptKey("delegate-notice", i), "Subagent · "+content, false).Description(label).Children(func() {
-				ink := a.secondaryInk()
+			_, label := delegateNoticeState(m)
+			operation, summary := "Subagent", content
+			if label != "" {
+				operation += " · " + label
+				summary = strings.TrimSuffix(content, " · "+label)
+			}
+			if summary != "" {
+				summary = "(" + summary + ")"
+			}
+			uikit.ActivityHeader(t.transcriptKey("delegate-notice", i), strings.TrimSpace(operation+" "+summary), false).Description(label).Children(func() {
+				ink := a.toolNameInk("subagent")
 				toolIcon("subagent", ink)
-				uikit.ActivityTitle("Subagent ·", ink)
-				uikit.ActivitySummary(content, content, agentQuietStatusInk(status, ink))
+				uikit.ActivityTitle(operation, ink)
+				if summary != "" {
+					uikit.ActivitySummary(summary, content, a.secondaryInk())
+				}
 			})
 			return
 		}
@@ -292,66 +302,44 @@ func (a *desktop) userMessage(t *conversation, i int, m map[string]any) {
 // the rest expands on demand.
 func (a *desktop) collapsiblePrompt(t *conversation, i int, content string) {
 	v := ui.Column().Key(t.transcriptKey("prompt", i)).Style(style.Gap(gapInline))
-	// The counts and the collapsed preview change only with the content, so a
-	// pasted log is cut, split and joined once per message instead of on every
-	// frame the bubble is visible.
-	counts := new(promptCounts).get(content)
-	lines, runes, long := counts.lines, counts.runes, counts.long
 	st := t.uiState()
-	shown := content
-	if long && !st.PromptOpen[i] {
-		shown = counts.head
+	expanded := st.PromptOpen[i]
+	shown, truncated := content, false
+	if !expanded {
+		// Bound Markdown parsing independently of the native visual height limit.
+		shown, truncated = cutRunes(content, 400)
+		if truncated {
+			shown += "…"
+		}
 	}
+	fontSize, _ := readingSizes(a.config.MessageFontSize, a.config.CodeFontSize)
+	previewHeight := 6 * fontSize * readingLineHeight
 	v.Children(func() {
-		// Share selection with the bubble instead of installing a separate
-		// Markdown selection scope.
-		options := a.markdownOptions(t, i)
-		options.ShareSelection = true
-		markdown.View(shown, options).Style(style.Width(style.Fill))
-		if long {
-			labelText := fmt.Sprintf(locales.Text("展开完整提问（%d 行，%d 字）"), lines, runes)
-			if st.PromptOpen[i] {
-				labelText = locales.Text("收起提问")
+		viewport := ui.Column().Style(style.Width(style.Fill), style.MinHeight(0), style.Overflow(style.Clip))
+		if !expanded {
+			viewport.Style(style.MaxHeight(previewHeight))
+		}
+		var size ui.Reader[ui.Size]
+		viewport.Children(func() {
+			// Markdown is multiple blocks, so constrain its viewport rather than
+			// applying a per-paragraph MaxLines or changing it to plain text.
+			options := a.markdownOptions(t, i)
+			options.ShareSelection = true
+			options.PreserveLineBreaks = true
+			size = markdown.View(shown, options).Style(style.Width(style.Fill), style.NoShrink(true)).Size()
+		})
+		ui.Show(func() bool { return expanded || truncated || size.Get().Height > previewHeight }, func() {
+			labelText := locales.Text("收起提问")
+			if !expanded {
+				labelText = fmt.Sprintf(locales.Text("展开完整提问（%d 行，%d 字）"), strings.Count(content, "\n")+1, utf8.RuneCountInString(content))
 			}
 			button(nil, labelText, btnSecondary, false, "chat").Style(style.AlignSelf(style.Start)).OnClick(func() {
 				st.PromptOpen[i] = !st.PromptOpen[i]
 				st.Timeline.Refresh(t.chatRowAt(i))
 				a.holdTranscriptPlace()
 			})
-		}
+		})
 	})
-}
-
-// promptCounts is how long a question reads: its lines, its runes and the
-// preview it collapses to. All three follow the content, so they are derived
-// once and kept beside the prompt until that content changes.
-type promptCounts struct {
-	content string
-	lines   int
-	runes   int
-	head    string
-	long    bool
-	ready   bool
-}
-
-func (p *promptCounts) get(content string) promptCounts {
-	if !p.ready || p.content != content {
-		lines := strings.Count(content, "\n") + 1
-		runes := utf8.RuneCountInString(content)
-		// Cutting walks rune boundaries instead of converting the whole prompt.
-		head, truncated := cutRunes(content, 400)
-		long := truncated || lines > 6
-		if long {
-			if truncated {
-				head += "…"
-			}
-			if ls := strings.Split(head, "\n"); len(ls) > 6 {
-				head = strings.Join(ls[:6], "\n") + "\n…"
-			}
-		}
-		p.content, p.lines, p.runes, p.head, p.long, p.ready = content, lines, runes, head, long, true
-	}
-	return *p
 }
 
 // Display deltas as they arrive; pacing each word requests extra frames
@@ -424,7 +412,7 @@ func (a *desktop) trimmedTurnRow(t *conversation, i int, conclusions []string) {
 		}
 		detail := strings.Join(conclusions, "\n")
 		uikit.Tooltip(
-			ui.Text(short(conclusions[0], 120)).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)),
+			ui.Text(conclusions[0]).Style(style.FontSize(fsTool), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)),
 			detail,
 		)
 	})

@@ -18,7 +18,7 @@ type chatSearchMarkdownRun struct {
 	linkDest                 string
 	link, linkPending        bool
 	bold, italic, strike     bool
-	code                     bool
+	code, softBreak          bool
 }
 
 type chatSearchMarkdownBlock struct {
@@ -219,7 +219,9 @@ func chatSearchMarkdownInlineBlock(doc *parser.Document, index int) (chatSearchM
 				codeStyle.code = true
 				appendSearchMarkdownRun(&text, &runs, n.Text, n.Start+open, n.Start+open+len(n.Text), codeStyle)
 			case parser.SoftBreak:
-				appendSearchMarkdownRun(&text, &runs, " ", n.Start, n.End, style)
+				breakStyle := style
+				breakStyle.softBreak = true
+				appendSearchMarkdownRun(&text, &runs, " ", n.Start, n.End, breakStyle)
 			case parser.LineBreak:
 				appendSearchMarkdownRun(&text, &runs, "\n", n.Start, n.End, style)
 			case parser.Emphasis, parser.Strong, parser.Strikethrough, parser.Link:

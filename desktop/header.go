@@ -189,12 +189,14 @@ func (a *desktop) workspaceHistoryMenu(place ui.Placement, trigger func(ui.Eleme
 		Width: 300, MaxHeight: 420, MaxHeightPercent: 85, NoScroll: true, Label: locales.Text("工作区历史菜单"),
 		Placement: place,
 	}, trigger, func(m *ui.MenuParts) {
+		query := ui.NewSignal("")
 		// The two entries that create a workspace stay on top while the history
 		// under them scrolls.
 		header := menuFixedGroup()
 		header.Children(func() {
 			uikit.MenuItem(m, "add", locales.Text("＋ 添加工作区"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(a.chooseWorkspace)
 			uikit.MenuItem(m, "temporary", locales.Text("临时工作区"), uikit.MenuItemOptions{}, a.secondaryInk()).OnClick(func() { a.newConversation("") })
+			uikit.MenuSearch("workspace-menu-search", locales.Text("搜索工作区"), query)
 			divider()
 		})
 		// A confirmation can finish while the menu stays open. Keep its scroll
@@ -203,26 +205,15 @@ func (a *desktop) workspaceHistoryMenu(place ui.Placement, trigger func(ui.Eleme
 			a.viewRevision("rail-workspace-tree").Get()
 			return a.workspaceHistoryRoots()
 		}, slices.Equal[[]string])
-		menuScrollingRows(85, 420, 90).Children(func() {
+		menuScrollingRows(85, 420, 90+uikit.ControlHeight).Children(func() {
 			ui.Dynamic(func() {
-				roots := history.Get()
-				// Only same-named workspaces need a path subtitle.
-				counts := make(map[string]int, len(roots))
-				for _, root := range roots {
-					counts[filepath.Base(root)]++
-				}
+				roots := filterWorkspaceHistory(history.Get(), query.Get())
 				for _, root := range roots {
 					base := filepath.Base(root)
 					opts := uikit.MenuItemOptions{Icon: iconImage("folderopen")}
-					rowStyles := []style.Attr{style.Padding(0, 9)}
-					if counts[base] > 1 {
-						opts.Subtitle = root
-					} else {
-						rowStyles = append([]style.Attr{style.Height(32)}, rowStyles...)
-					}
 					item := uikit.MenuItem(m, root, base, opts, a.secondaryInk()).
-						Label(locales.Text("打开工作区 ") + root)
-					item.Style(rowStyles...)
+						Label(locales.Text("打开工作区 ") + root).Tooltip(root)
+					item.Style(style.Height(32), style.Padding(0, 9))
 					item.OnClick(func() { a.openWorkspaceEntry(root) })
 					// The history entry carries the rail's own delete action: both lists
 					// remove the same record, so neither should be the only way to do it.
@@ -234,7 +225,11 @@ func (a *desktop) workspaceHistoryMenu(place ui.Placement, trigger func(ui.Eleme
 					})
 				}
 				if len(roots) == 0 {
-					muted(locales.Text("无历史记录"), fsSmall, a.secondaryInk()).Style(style.Padding(padRow))
+					label := locales.Text("无历史记录")
+					if strings.TrimSpace(query.Get()) != "" {
+						label = locales.Text("无匹配结果")
+					}
+					muted(label, fsSmall, a.secondaryInk()).Style(style.Padding(padRow))
 				}
 			})
 		})

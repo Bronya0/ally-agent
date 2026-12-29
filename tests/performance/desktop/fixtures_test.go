@@ -27,6 +27,7 @@ type performanceConfig struct {
 	Cycles             int   `json:"cycles"`
 	OwnershipBatches   int   `json:"ownership_batches"`
 	CodeSizes          []int `json:"code_sizes"`
+	ToolGroupSizes     []int `json:"tool_group_sizes"`
 	SnapshotQueueRows  int   `json:"snapshot_queue_rows"`
 	SnapshotQueueCount int   `json:"snapshot_queue_count"`
 }
@@ -37,6 +38,7 @@ func performanceOptions(_ testing.TB) performanceConfig {
 		Sizes: []int{1000, 10000, 100000}, StressRows: 30000, SearchRows: 100000,
 		Stops: 160, PayloadCount: 128, PayloadBytes: 1 << 20, Cycles: 12,
 		OwnershipBatches: 80, CodeSizes: []int{32 << 10, 256 << 10, 1 << 20},
+		ToolGroupSizes:    []int{10, 1000},
 		SnapshotQueueRows: 10000, SnapshotQueueCount: 8,
 	}
 }

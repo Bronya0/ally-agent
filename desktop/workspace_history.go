@@ -42,6 +42,20 @@ func workspaceHistoryRoots(recent []string, sessions []backend.SessionIndexEntry
 	return roots
 }
 
+func filterWorkspaceHistory(roots []string, query string) []string {
+	query = strings.ToLower(strings.TrimSpace(query))
+	if query == "" {
+		return roots
+	}
+	var matches []string
+	for _, root := range roots {
+		if strings.Contains(strings.ToLower(filepath.Base(root)), query) {
+			matches = append(matches, root)
+		}
+	}
+	return matches
+}
+
 func (a *desktop) workspaceHistoryRoots() []string {
 	return a.wsRootsMemo.get(workspaceHistoryKey{a.sessRev, a.workspaceVisitsRev}, func(workspaceHistoryKey) []string {
 		roots := workspaceHistoryRoots(a.prefs.RecentWorkspaces, a.sessions)

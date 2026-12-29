@@ -47,14 +47,14 @@ func AttachmentChip(o AttachmentChipOptions) ui.Element {
 		if o.Plain {
 			ui.Text(name).Style(s.FontSize(FontSmall))
 		} else {
-			ui.Column().Style(s.Gap(2), s.MinWidth(0), s.Shrink(1)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.MinWidth(0), s.MaxWidth(224), s.Shrink(1)).Children(func() {
 				OverflowTooltip(ui.Text(name).Style(s.FontSize(FontTiny), s.TextColor(s.Palette.Text), s.SingleLine(true)), name, o.Name)
 				if errText != "" {
 					tip := o.Error
 					if tip == "" {
 						tip = errText
 					}
-					OverflowTooltip(ui.Text(errText).Style(s.FontSize(FontMicro), s.TextColor(s.Palette.Danger)), errText, tip)
+					OverflowTooltip(ui.Text(errText).Style(s.FontSize(FontMicro), s.TextColor(s.Palette.Danger), s.SingleLine(true)), errText, tip)
 				}
 			})
 		}

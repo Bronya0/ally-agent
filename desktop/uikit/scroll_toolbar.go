@@ -14,30 +14,30 @@ type ScrollToolbarOptions struct {
 	Scroll *ui.ScrollState
 }
 
-// ScrollToolbar keeps the trailing controls outside the moving lane. The
-// first group receives its available width, accounting for the second group;
-// the second receives the lane width. Both choose what to show themselves.
+// ScrollToolbar keeps the trailing controls outside the moving lane. Native
+// grid tracks reserve the fixed second group and shrink the first to its
+// minimum content width before overflowing into horizontal scrolling.
 func ScrollToolbar(o ScrollToolbarOptions, first, second func(width func() float32), trailing func()) ui.Element {
 	return ui.Row().Key(o.Key).Style(s.Width(s.Fill), s.MinWidth(0), s.NoShrink(true), s.Gap(o.Gap), s.Align(s.Start)).
 		Children(func() {
 			lane := HorizontalScroller(o.Scroll).Key(o.LaneKey).Style(s.Basis(0), s.Grow(1), s.MinWidth(0), s.MinHeight(o.MinLaneHeight), s.Align(s.Center)).Scrollbars(false)
 			lane.Children(func() {
 				width := LayoutWidth()
-				// When the groups fit, fill the viewport; when they do not,
-				// preserve their natural widths so horizontal scrolling works.
-				ui.Row().Style(s.MinWidth(s.Fill), s.NoShrink(true), s.Gap(o.Gap), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+				// The content box itself must grow when the tracks overflow,
+				// otherwise the native scroller cannot reach those controls.
+				ui.Box().Style(s.Width(width), s.MinWidth(s.MinContent), s.NoShrink(true), s.Gap(o.Gap), s.Align(s.Center),
+					s.Columns(s.Tracks(s.Fr(1).MinContent(), s.FitContent()))).Children(func() {
 					group := s.Of(s.NoShrink(true), s.Gap(o.Gap), s.Align(s.Center))
-					left, right := ui.Row().Style(group), ui.Row().Style(group)
-					var rightWidth func() float32
-					right.Children(func() {
-						rightWidth = LayoutWidth()
-						if second != nil {
-							second(width)
+					ui.Row().Style(group).Children(func() {
+						available := LayoutWidth()
+						if first != nil {
+							first(available)
 						}
 					})
-					left.Children(func() {
-						if first != nil {
-							first(func() float32 { return max(0, width()-rightWidth()-o.Gap) })
+					// Badges keep their natural width even when labels can truncate.
+					ui.Row().Style(group, s.Width(s.MaxContent)).Children(func() {
+						if second != nil {
+							second(width)
 						}
 					})
 				})

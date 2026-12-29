@@ -667,7 +667,7 @@ func (a *desktop) taskPopupContent(d taskViewData, sel taskSelection) {
 	ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
 		a.taskScopeControl("popup-task-scope", sel)
 		if sel.scope == 0 {
-			uikit.Tooltip(neutralChip(short(sel.workspace, 60)).Style(style.MinWidth(0), style.Shrink(1)), sel.workspace)
+			neutralChip(sel.workspace).Style(style.MinWidth(0), style.NoShrink(false), style.Shrink(1))
 		}
 		ui.Spacer()
 		flat(locales.Text("刷新")).OnClick(func() { a.loadTaskCenter(true) })

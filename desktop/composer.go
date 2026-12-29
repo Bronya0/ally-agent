@@ -1049,9 +1049,13 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 	group := style.Of(style.NoShrink(true), style.Gap(composerBarGap), style.Align(style.Center))
 	prefix, model, suffix := ui.Row().Style(group), ui.Row().Style(group), ui.Row().Style(group)
 	inline := func() bool { return !t.homeComposer() }
-	var left, right func() float32
+	model.Style(style.NoShrink(false), style.Shrink(1), style.MinWidth(func() float32 {
+		if inline() {
+			return 96
+		}
+		return 0
+	}))
 	prefix.Children(func() {
-		left = uikit.LayoutWidth()
 		addButton("composer-new", locales.Text("新建会话"), "plus", 26, func() { a.newSession() })
 		iconAction("composer-sessions", locales.Text("查看和切换历史会话"), "menu", 26, func() {
 			a.toggleSessionsMenu(t)
@@ -1059,7 +1063,6 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 		ui.Show(t.homeComposer, func() { a.welcomeCapabilities(t) })
 	})
 	suffix.Children(func() {
-		right = uikit.LayoutWidth()
 		ui.Show(inline, func() { a.composerReasoningControl(t) })
 		footer := t.footerValue()
 		type workspaceState struct {
@@ -1085,10 +1088,7 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 	})
 	model.Children(func() {
 		ui.Show(inline, func() {
-			// Reserve room for the fixed siblings before shrinking the model name.
-			a.modelSelector(t, true).Style(style.MaxWidth(func() float32 {
-				return max(96, available()-left()-right()-2*composerBarGap)
-			}))
+			a.modelSelector(t, true).Style(style.NoShrink(false), style.Shrink(1))
 		})
 	})
 }
@@ -1130,9 +1130,9 @@ func (a *desktop) composerInfoBarBadges(t *conversation, width func() float32) {
 	}, func(a, b gitState) bool {
 		return a.loaded == b.loaded && reflect.DeepEqual(a.status, b.status)
 	})
-	// Keep the lane width independent of asynchronous branch and count updates.
+	// Cap long Git labels without leaving an empty slot before short labels.
 	gitWidth := func() float32 { return min(240, max(144, width()*0.22)) }
-	ui.Row().Style(style.Width(gitWidth), style.NoShrink(true), style.Justify(style.End), style.Overflow(style.Clip)).Children(func() {
+	ui.Row().Style(style.MaxWidth(gitWidth), style.NoShrink(true), style.Justify(style.End), style.Overflow(style.Clip)).Children(func() {
 		ui.Dynamic(func() { git.Get(); a.gitButton(t, gitWidth) })
 	})
 }
@@ -1215,14 +1215,7 @@ func (a *desktop) modelSelector(t *conversation, showChevron ...bool) ui.Element
 					a.subagentModelMenuHeader(m, t, selected, refresh)
 				})
 			})
-			// MenuBase consumes letter and digit keys for type-ahead. Keep the
-			// field in its own input layer so Windows still delivers typed text.
-			slot := ui.Box().Style(style.Width(style.Fill), style.Height(uikit.ControlHeight), style.NoShrink(true))
-			ui.AttachTo(slot, ui.Placement{Side: ui.SideBottom, Offset: -uikit.ControlHeight, MatchWidth: true}, func(panel ui.Element) {
-				prompt := locales.Text("搜索模型或供应商")
-				field := ui.TextInput(query).Placeholder(prompt)
-				uikit.InputChrome(field.Element).Key("model-menu-search").Label(prompt).Style(style.Height(uikit.ControlHeight), style.Width(style.Fill))
-			})
+			uikit.MenuSearch("model-menu-search", locales.Text("搜索模型或供应商"), query)
 			ui.Dynamic(func() {
 				subagent := section.Get() == 1
 				selected, recent := a.modelMenuSelection(t, subagent, entries)

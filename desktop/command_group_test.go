@@ -65,14 +65,10 @@ func TestCommandGroupsStopAtRemoteAndProse(t *testing.T) {
 				a.chatMessages(conv, 0)
 			})
 		}, 700, 600)
-		n := 0
-		for _, s := range tt.Texts() {
-			if s == "Command" {
-				n++
+		for _, id := range []string{"first", "last"} {
+			if _, ok := tt.Find("命令结果 " + id); !ok {
+				t.Fatalf("merged across nonfoldable message: %v", tt.Texts())
 			}
-		}
-		if n != 2 {
-			t.Fatalf("merged across nonfoldable message: %v", tt.Texts())
 		}
 		if str(mid, "name") == "remote_run_command" {
 			if err := tt.Click("命令结果 remote"); err != nil {

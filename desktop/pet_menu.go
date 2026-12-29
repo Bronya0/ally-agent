@@ -4,15 +4,11 @@ package desktop
 import (
 	"ally-dev/locales"
 	"fmt"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// Checked and radio menu items reserve a leading mark column. Keep pet menu
-// labels flush-left by drawing the check in the label's trailing column.
 func (a *desktop) petContextMenu(m *ui.Menu) {
 	m.Item(locales.Text("摸摸头")).OnClick(func() {
 		a.petMenuAction(a.patPet)
@@ -34,12 +30,12 @@ func (a *desktop) petContextMenu(m *ui.Menu) {
 		}{{locales.Text("小"), 140}, {locales.Text("中"), 180}, {locales.Text("大"), 230}} {
 			option := option
 			checked := a.prefs.Pet.Size == option.size
-			m.Item(petMenuCheckLabel(option.label, checked)).OnClick(func() {
+			m.Item(option.label).Radio(checked).OnClick(func() {
 				a.petMenuAction(func() { a.setPetSize(option.size) })
 			})
 		}
 	})
-	m.Item(petMenuCheckLabel(locales.Text("闲时说话"), !a.prefs.Pet.MuteChatter)).OnClick(func() {
+	m.Item(locales.Text("闲时说话")).Checked(!a.prefs.Pet.MuteChatter).OnClick(func() {
 		a.petMenuAction(func() { a.setPetChatter(a.prefs.Pet.MuteChatter) })
 	})
 	m.Separator()
@@ -52,17 +48,6 @@ func (a *desktop) petContextMenu(m *ui.Menu) {
 	m.Item(locales.Text("关闭桌宠")).OnClick(func() {
 		a.petMenuAction(func() { a.setPetEnabled(false) })
 	})
-}
-
-const petMenuCheckTextWidth = 6
-
-func petMenuCheckLabel(label string, checked bool) string {
-	if !checked {
-		return label
-	}
-	// Full-width spaces put each check mark in the same trailing column.
-	spaces := max(0, petMenuCheckTextWidth-utf8.RuneCountInString(label))
-	return label + strings.Repeat("\u3000", spaces) + "✓"
 }
 
 // Menu callbacks are evaluated while the pet view is being built. Queue
