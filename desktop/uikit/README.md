@@ -19,8 +19,8 @@ theme. Each call to `BuiltinTheme` returns an independent `*ui.Theme`.
 mount it when the gutter covers `SectionRailInset`; it never reserves space.
 Supply stable keys, the current section index, bounded plain-text previews
 and a jump callback. Markers keep a fixed width and thickness; hover and
-current state change opacity only. Hover highlights immediately; a preview
-opens after 300 ms on the same mark. Moving off cancels it, and clicks
+current state change opacity only. Hover highlights and opens a native
+preview anchored to the mark immediately. Moving off closes it, and clicks
 jump immediately. The rail slides as it grows around its center. Supply `MaxHeight` to keep
 marks clear of nearby controls without shifting that center. At its
 height limit it scrolls just enough to reveal the current mark. Both use
@@ -368,7 +368,7 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 - 使用稳定的 `.Key(id)`；动画状态交给 MyGo，Element 只由挂载期所有者保存，不创建后台动画线程或手工 sleep。
 - 显隐退出期间保留稳定父容器；退出快照不能接收点击或焦点。通知使用原生 ToastViewportBase 管理生命周期。
 - 尊重系统 Preferences.ReduceMotion，原生动画 API 自动立即完成；自绘持续动画在 Draw 回调读取 Painter.ReduceMotion()，不在挂载期缓存偏好，实时切换时停止或恢复请求帧。
-- 工具标题扫光用于等待和运行中的可见行，活跃满 1 秒后以 180ms 淡入，单条倾斜高光以 2 秒从左向右扫过文字，再停顿 1 秒；扫动时请求 24 FPS，不改变布局、字体、图标或结果样式，结束时状态立即更新，正在扫动的高光扫完当前这一趟即停，不再开启下一趟；等待、停顿或减少动态效果时不补闪。
+- 工具标题扫光用于等待和运行中的可见行，首次显示即以 180ms 淡入，固定宽度高光以 2 秒从左向右扫过文字，再停顿 1 秒；扫动时请求 24 FPS，不改变布局、字体、图标或结果样式，结束时状态立即更新，正在扫动的高光扫完当前这一趟即停，不再开启下一趟；快速完成也保留首趟扫光；停顿期间结束不再启动新的一趟，减少动态效果时不扫光。
 - 复杂代码编辑器、diff 和长列表保持滚动、输入即时响应，不强制对内容重排添加高度动画。
 - 长清单或占据剩余空间的滚动区可用 `FadeReveal`：用只重绘的淡入淡出代替逐帧高度重排，关闭时立即停止交互，动效结束后释放内容；减少动态效果时立即收起。
 - 验证至少覆盖过渡中间帧、最终状态、减少动态效果，以及加载期间按钮位置／尺寸不变。

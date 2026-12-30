@@ -513,10 +513,6 @@ func subagentTools(cfg ConfigState, hasParent bool) []openai.Tool {
 		}
 		if hasParent {
 			switch name {
-			case "read":
-				tools = append(tools, tool)
-				addReadOnly("list_files", "Inspect a directory. Listings are bounded and may omit hidden or ignored paths.")
-				continue
 			case "fetch":
 				addReadOnly("web_fetch", "Read a web page as text with links.")
 				continue

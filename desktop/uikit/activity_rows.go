@@ -42,10 +42,7 @@ func (a ActivityShine) Finish(now time.Time) ActivityShine {
 	if a.Start.IsZero() || !a.Until.IsZero() {
 		return a
 	}
-	elapsed := now.Sub(a.Start) - ActivityShineDelay
-	if elapsed < 0 {
-		return ActivityShine{}
-	}
+	elapsed := max(0, now.Sub(a.Start))
 	phase := elapsed % ActivityShineCycle
 	if phase >= ActivityShineSweep {
 		return ActivityShine{}

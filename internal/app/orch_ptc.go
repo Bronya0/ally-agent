@@ -132,7 +132,7 @@ const ptcModeRules = `# Python tools
 // Other schemas are retrieved on demand from the same frozen binding set.
 func ptcPinnedTool(name string) bool {
 	switch normalizeToolName(name) {
-	case "command", "read", "list_files", "edit", "create", "delete", "calculate", "toolsearch", "toolexec":
+	case "command", "read", "edit", "create", "delete", "calculate", "toolsearch", "toolexec":
 		return true
 	}
 	return false
@@ -157,8 +157,6 @@ func ptcResultContract(name string) string {
 		return "data.files[]: path, content, kind, startLine, endLine, nextStartLine, truncated, optional error/errorCode; data.missing[] lists missing paths. Read images may also be attached to the model by the host."
 	case "command", "remote_run_command":
 		return "data.output, exitCode, timedOut, cancelled, truncated, optional outputFilePath, remoteExitUnconfirmed. Check outcome and exitCode before continuing."
-	case "list_files":
-		return "data.entries[] (path, name, dir, size), count, truncated."
 	case "grep":
 		return "data.matches[] / fileCounts[], mode, hits, files, truncated, nextOffset (when present)."
 	case "calculate":
@@ -432,7 +430,7 @@ func (r ptcResult) toolOutcome() toolOutcomeState {
 // opaque except a small literal git-status form used in the SDK example.
 func ptcParallelSafe(c openai.ToolCall) bool {
 	switch normalizeToolName(c.Function.Name) {
-	case "read", "remote_read", "grep", "list_files", "calculate", "toolsearch", "ssh_cluster":
+	case "read", "remote_read", "grep", "calculate", "toolsearch", "ssh_cluster":
 		return true
 	case "command":
 		var args struct {

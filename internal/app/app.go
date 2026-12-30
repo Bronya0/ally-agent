@@ -744,17 +744,13 @@ type ChatRequest struct {
 
 type ListFilesRequest struct {
 	// Workspace is used by the UI explorer to pin the request to a Tab's
-	// workspace. Model-facing list_files calls leave it empty and use the
-	// active runtime configuration.
+	// workspace.
 	Workspace      string `json:"workspace,omitempty"`
 	Path           string `json:"path"`
 	MaxDepth       int    `json:"maxDepth"`
 	Limit          int    `json:"limit"`
 	IncludeHidden  bool   `json:"includeHidden"`
 	IncludeIgnored bool   `json:"includeIgnored"`
-	// ModelFacing selects model-facing limits and hidden/ignored defaults.
-	// The UI explorer leaves it false. It cannot be set through tool JSON.
-	ModelFacing bool `json:"-"`
 }
 
 type WorkspacePathRequest struct {
@@ -771,9 +767,6 @@ type FileEntry struct {
 	// Symlink marks symlink entries. WalkDir never follows links, so these
 	// render as leaves; the UI uses the flag to label them honestly.
 	Symlink bool `json:"symlink,omitempty"`
-	// MoreFiles marks the "+N more files" placeholder in model-facing listings.
-	// Its Path is a non-resolvable "parent/+more" marker.
-	MoreFiles int `json:"moreFiles,omitempty"`
 }
 
 type ListFilesResult struct {
@@ -949,28 +942,18 @@ type BackgroundProcessRequest struct {
 	IncludeFinished bool   `json:"includeFinished,omitempty"`
 	Action          string `json:"action"`
 	Name            string `json:"name,omitempty"`
-	Description     string `json:"description,omitempty"`
 	Command         string `json:"command,omitempty"`
 	ID              string `json:"id,omitempty"`
-	TailBytes       int    `json:"tailBytes,omitempty"`
-}
-
-// ServiceReadRequest is the model-facing read payload for the service tool.
-type ServiceReadRequest struct {
-	ID        string `json:"id"`
-	TailBytes int    `json:"tailBytes,omitempty"`
 }
 
 type WaitRequest struct {
-	Seconds int    `json:"seconds"`
-	Reason  string `json:"reason"`
+	Seconds int `json:"seconds"`
 }
 
 type WaitResult struct {
-	RequestedSeconds int    `json:"requestedSeconds"`
-	ElapsedMS        int64  `json:"elapsedMs"`
-	Reason           string `json:"reason"`
-	Completed        bool   `json:"completed"`
+	RequestedSeconds int   `json:"requestedSeconds"`
+	ElapsedMS        int64 `json:"elapsedMs"`
+	Completed        bool  `json:"completed"`
 }
 
 type AskOption struct {
@@ -3125,7 +3108,7 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 			fmt.Errorf("tool arguments were truncated during streaming; please re-send the call with complete parameters (merge small changes, split large edits into separate calls)")))
 	}
 
-	args = prepareToolPurpose(ctx, name, args)
+	args, purpose := prepareToolPurpose(ctx, name, args)
 
 	// Unknown argument keys are reported on successful results; display-only
 	// bounds are clipped. Missing or invalid required parameters still fail.
@@ -3143,7 +3126,7 @@ func (a *App) executeTool(ctx context.Context, cfg ConfigState, sessionID, name 
 			defer release()
 		}
 	}
-	data, argWarnings, err := spec.execute(a, toolCall{ctx: ctx, cfg: cfg, sessionID: sessionID, name: name, args: args})
+	data, argWarnings, err := spec.execute(a, toolCall{ctx: ctx, cfg: cfg, sessionID: sessionID, name: name, args: args, purpose: purpose})
 	if err != nil {
 		return toolErrorResult(err)
 	}
@@ -3283,15 +3266,8 @@ func repairAskArgs(raw []byte) ([]byte, bool) {
 }
 
 func waitWithContext(ctx context.Context, req WaitRequest) (WaitResult, error) {
-	reason := strings.TrimSpace(req.Reason)
 	if req.Seconds < 1 || req.Seconds > maxWaitSeconds {
 		return WaitResult{}, codedToolError("E_BAD_WAIT", fmt.Errorf("seconds must be between 1 and %d", maxWaitSeconds))
-	}
-	if reason == "" {
-		return WaitResult{}, codedToolError("E_BAD_WAIT", errors.New("reason is required"))
-	}
-	if utf8.RuneCountInString(reason) > 200 {
-		return WaitResult{}, codedToolError("E_BAD_WAIT", errors.New("reason must be at most 200 characters"))
 	}
 	if ctx == nil {
 		ctx = context.Background()
@@ -3301,7 +3277,7 @@ func waitWithContext(ctx context.Context, req WaitRequest) (WaitResult, error) {
 	defer timer.Stop()
 	select {
 	case <-timer.C:
-		return WaitResult{RequestedSeconds: req.Seconds, ElapsedMS: time.Since(started).Milliseconds(), Reason: reason, Completed: true}, nil
+		return WaitResult{RequestedSeconds: req.Seconds, ElapsedMS: time.Since(started).Milliseconds(), Completed: true}, nil
 	case <-ctx.Done():
 		return WaitResult{}, codedToolError("E_WAIT_CANCELLED", errors.New("wait was cancelled"))
 	}
@@ -3328,7 +3304,6 @@ func validateAskRequest(req AskRequest) error {
 			return codedToolError("E_BAD_ASK", fmt.Errorf("question %s must provide between 2 and 6 options", question.ID))
 		}
 		optionIDs := map[string]bool{}
-		recommended := 0
 		for oi, option := range question.Options {
 			option.ID = strings.TrimSpace(option.ID)
 			if option.ID == "" || utf8.RuneCountInString(option.ID) > 64 {
@@ -3338,14 +3313,10 @@ func validateAskRequest(req AskRequest) error {
 				return codedToolError("E_BAD_ASK", fmt.Errorf("question %s has duplicate option id %s", question.ID, option.ID))
 			}
 			optionIDs[option.ID] = true
-			if strings.TrimSpace(option.Label) == "" || strings.TrimSpace(option.Description) == "" {
-				return codedToolError("E_BAD_ASK", fmt.Errorf("question %s option %s requires label and description", question.ID, option.ID))
-			}
-			if option.Recommended {
-				recommended++
+			if strings.TrimSpace(option.Label) == "" {
+				return codedToolError("E_BAD_ASK", fmt.Errorf("question %s option %s requires a label", question.ID, option.ID))
 			}
 		}
-		// recommended 变为可选，不再强求 recommended == 1，允许 0、1 或多个推荐项
 	}
 	return nil
 }

@@ -20,7 +20,7 @@ func TestBuiltinToolIcons(t *testing.T) {
 	}
 	for _, names := range [][]string{
 		{"read", "batch_read", "remote_read"},
-		{"command", "bash", "remote_run_command"},
+		{"command", "bash"},
 		{"list", "list_files"},
 		{"toolexec", "mcp__example"},
 		{"micro_compact", "microcompact"},
@@ -31,8 +31,8 @@ func TestBuiltinToolIcons(t *testing.T) {
 			}
 		}
 	}
-	if compactToolIcons["ssh"] == nil {
-		t.Fatal("missing SSH group glyph")
+	if glyph := toolIconName("remote_run_command"); glyph != "ssh" || compactToolIcons[glyph] == nil || compactToolIcons[glyph] != iconImage("ssh") {
+		t.Fatal("SSH command must reuse the navigation glyph")
 	}
 	for _, name := range []string{"run_code", "future_tool", "remote_run_command"} {
 		glyph := toolIconName(name)

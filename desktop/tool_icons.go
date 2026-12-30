@@ -33,12 +33,13 @@ var compactToolIcons = func() map[string]*ui.SVG {
 		"image":       `<rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="m2.5 11 4-4 3 3 2-2 2 2"/>`,
 		"purify":      `<path d="M6 3.5C5 5.5 2 8 2 10.25a4 4 0 0 0 8 0C10 8 7 5.5 6 3.5z"/><path fill="currentColor" stroke="none" d="M12 1Q12.5 3.5 15 4Q12.5 4.5 12 7Q11.5 4.5 9 4Q11.5 3.5 12 1z"/>`,
 		"code":        `<path d="m5.5 4.5-3.5 3.5 3.5 3.5m5-7 3.5 3.5-3.5 3.5"/>`,
-		"ssh":         `<rect x="2" y="2.5" width="12" height="8" rx="1.5"/><path d="M8 10.5v3M5 13.5h6M5 6.5h6"/>`,
 		"toolbox":     `<rect x="2" y="5" width="12" height="8.5" rx="1.5"/><path d="M5.5 5V2.5h5V5M2 8.5h12"/>`,
 	}
-	icons := make(map[string]*ui.SVG, len(paths))
+	compact := make(map[string]*ui.SVG, len(paths)+1)
 	for name, path := range paths {
-		icons[name] = ui.MustParseSVG([]byte(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">` + path + `</svg>`))
+		compact[name] = ui.MustParseSVG([]byte(`<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">` + path + `</svg>`))
 	}
-	return icons
+	// SSH shares the exact navigation artwork.
+	compact["ssh"] = iconImage("ssh")
+	return compact
 }()

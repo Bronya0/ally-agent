@@ -187,7 +187,7 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 
 func TestSubagentGuidanceSurvivesOverflowAndCannotReachRetiredChild(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
-	h := newSubagentReportHarness(t, subagentToolCallReply("list_files", `{"path":"."}`),
+	h := newSubagentReportHarness(t, subagentToolCallReply("read", `{"files":[{"path":"missing.txt"}]}`),
 		overflowLengthError, subagentTextReply("checkpoint"),
 		subagentToolCallReply("create", `{"path":"one.txt","content":"guided"}`), subagentTextReply("checked"))
 	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
@@ -198,7 +198,7 @@ func TestSubagentGuidanceSurvivesOverflowAndCannotReachRetiredChild(t *testing.T
 	var sent string
 	a.events = nativeEventSink{send: func(name string, payload any) {
 		event, ok := payload.(map[string]any)
-		if !ok || name != "sub:tool:result" || event["name"] != "list_files" {
+		if !ok || name != "sub:tool:result" || event["name"] != "read" {
 			return
 		}
 		sent = fmt.Sprintf(`{"action":"send","id":%q,"task":"use one.txt"}`, event["id"])
@@ -401,7 +401,7 @@ func TestSubagentToolsFollowConfiguredPermissions(t *testing.T) {
 	writeTestFile(t, cfg.Workspace, "evidence.txt", "ok")
 	tools := subagentTools(cfg, true)
 	ctx := withBuiltinToolAvailability(t.Context(), tools)
-	for _, name := range []string{"read", "list_files", "calculate", "command", "web_fetch", "toolsearch", "toolexec", "edit", "create", "delete", "remote_edit", "remote_transfer"} {
+	for _, name := range []string{"read", "calculate", "command", "web_fetch", "toolsearch", "toolexec", "edit", "create", "delete", "remote_edit", "remote_transfer"} {
 		if builtinToolDisabled(ctx, cfg, name) {
 			t.Fatalf("default tool %s missing", name)
 		}
@@ -412,9 +412,8 @@ func TestSubagentToolsFollowConfiguredPermissions(t *testing.T) {
 		}
 	}
 	result := a.executeTool(ctx, cfg, "s", "list_files", []byte(`{"purpose":"find evidence"}`))
-	var listing ListFilesResult
-	if !result.OK || !decodeToolData(result.Data, &listing) || len(listing.Entries) != 1 || listing.Entries[0].Name != "evidence.txt" {
-		t.Fatalf("directory lookup: %+v", result)
+	if result.OK || !strings.Contains(result.Error, "unknown tool") {
+		t.Fatalf("retired directory tool still executes: %+v", result)
 	}
 	cfg.DisabledTools = []string{"fetch", "create", "read"}
 	cfg.SubagentDisabledTools = []string{"command", "ToolExec"}

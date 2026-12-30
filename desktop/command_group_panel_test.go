@@ -26,12 +26,9 @@ func TestCommandGroupPanelFitsItsRows(t *testing.T) {
 		})
 	}, 700, 700)
 	defer tt.Close()
-	if err := tt.Click("命令分组 fit-commandgroup-0"); err != nil {
-		t.Fatal(err)
-	}
 	tt.Frame()
 
-	header, _ := tt.Find("命令分组 fit-commandgroup-0")
+	header, _ := tt.Find("工具分组 fit-explore-0")
 	after, ok := tt.Find("AFTER-GROUP")
 	if !ok {
 		t.Fatalf("row after the group is missing: %v", tt.Texts())
@@ -65,10 +62,7 @@ func TestCommandGroupKeepsPanelScrollOnToolEvent(t *testing.T) {
 	}, 700, 400)
 	defer tt.Close()
 
-	key := "keep-commandgroup-0"
-	if err := tt.Click("命令分组 " + key); err != nil {
-		t.Fatal(err)
-	}
+	key := "keep-explore-0"
 	tt.Frame()
 
 	scroll := conv.uiState().panelScroll(key)
@@ -87,7 +81,7 @@ func TestCommandGroupKeepsPanelScrollOnToolEvent(t *testing.T) {
 	if y := conv.uiState().panelScroll(key).Y(); y < 100 {
 		t.Fatalf("a tool event put the open panel back at y=%v", y)
 	}
-	if !tt.HasText("echo c7") {
+	if !tt.HasText("purpose c7") {
 		t.Fatalf("the open panel lost the rows it was showing: %v", tt.Texts())
 	}
 }
@@ -113,12 +107,16 @@ func TestCommandGroupOpenTakesItsHeightAtOnce(t *testing.T) {
 	tt.Frame()
 	tt.Frame()
 
-	before, _ := tt.Find("AFTER-GROUP")
-	if err := tt.Click("命令分组 fold-commandgroup-0"); err != nil {
+	if err := tt.Click("工具分组 fold-explore-0"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("echo a") || !tt.HasText("echo b") {
+	before, _ := tt.Find("AFTER-GROUP")
+	if err := tt.Click("工具分组 fold-explore-0"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("purpose a") || !tt.HasText("purpose b") {
 		t.Fatalf("the open panel lost its rows: %v", tt.Texts())
 	}
 	opened, _ := tt.Find("AFTER-GROUP")
@@ -126,12 +124,57 @@ func TestCommandGroupOpenTakesItsHeightAtOnce(t *testing.T) {
 		t.Fatalf("the open panel did not take its height: the next row moved %v", moved)
 	}
 
-	if err := tt.Click("命令分组 fold-commandgroup-0"); err != nil {
+	if err := tt.Click("工具分组 fold-explore-0"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	closed, _ := tt.Find("AFTER-GROUP")
 	if closed.Y != before.Y {
 		t.Fatalf("the closed panel kept its height: %v, want %v", closed.Y, before.Y)
+	}
+}
+
+func TestCommandTreeFollowsLatestUntilReaderScrollsUp(t *testing.T) {
+	for _, kind := range []string{"command", "remote_run_command"} {
+		t.Run(kind, func(t *testing.T) {
+			a := &desktop{}
+			conv := &conversation{ID: "follow-tree"}
+			add := func(i int) {
+				m := groupCommand(fmt.Sprint(i), kind, "success")
+				if kind == "remote_run_command" {
+					m["args"] = fmt.Sprintf(`{"alias":"dev","command":"echo %d"}`, i)
+				}
+				conv.Messages = append(conv.Messages, m)
+			}
+			for i := 0; i < 12; i++ {
+				add(i)
+			}
+			tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatMessages(conv, 800) }, 800, 600)
+			defer tt.Close()
+			tt.Frame()
+			key := "follow-tree-explore-0"
+			scroll := conv.uiState().panelScroll(key)
+			if scroll.MaxY() <= 0 || scroll.Y() < scroll.MaxY()-1 {
+				t.Fatalf("tree did not start at end: %v/%v", scroll.Y(), scroll.MaxY())
+			}
+			add(12)
+			conv.refreshTranscriptTool(12, -1)
+			tt.Frame()
+			tt.Frame()
+			if scroll.Y() < scroll.MaxY()-1 {
+				t.Fatalf("new branch did not follow: %v/%v", scroll.Y(), scroll.MaxY())
+			}
+			scroll.ScrollTo(0, 24)
+			tt.Frame()
+			tt.Frame()
+			before := scroll.Y()
+			add(13)
+			conv.refreshTranscriptTool(13, -1)
+			tt.Frame()
+			tt.Frame()
+			if scroll.Y() != before || scroll.Y() >= scroll.MaxY() {
+				t.Fatalf("reader position changed: %v -> %v/%v", before, scroll.Y(), scroll.MaxY())
+			}
+		})
 	}
 }

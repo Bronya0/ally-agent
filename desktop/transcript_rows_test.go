@@ -179,7 +179,7 @@ func TestEveryRoundFooterLandsOnARowThatDrawsIt(t *testing.T) {
 			{"role": "user", "content": "q"},
 			{"role": "assistant", "content": "looking"},
 			{"role": "tool_call", "name": "command", "toolCallId": "a", "result": map[string]any{"exitCode": 0}},
-			{"role": "tool_call", "name": "read", "toolCallId": "b", "result": map[string]any{"content": "x"}},
+			{"role": "tool_call", "name": "command", "toolCallId": "b", "result": map[string]any{"exitCode": 0}},
 		},
 		"cancelled on an empty answer": {
 			{"role": "user", "content": "q"},
@@ -252,7 +252,7 @@ func TestHistoryRewritesInvalidateBeforeSameLengthRegrowth(t *testing.T) {
 			}
 			// No UI frame between removal and another append: the length key
 			// returns to its old value, but this tool now folds into the read.
-			conv.Messages = append(conv.Messages, map[string]any{"role": "tool_call", "name": "command"})
+			conv.Messages = append(conv.Messages, map[string]any{"role": "tool_call", "name": "read"})
 			if got := conv.blockStarts(); !slices.Equal(got, []int{0, 1, 3}) {
 				t.Fatalf("retired answer still opens a block: %v", got)
 			}
@@ -295,11 +295,11 @@ func TestRowOwnershipDecidesWhoDraws(t *testing.T) {
 		{3, rowSkipped, "an empty assistant message draws nothing"},
 		{4, rowPlain, "the welcome card draws itself"},
 		{5, rowPlain, "an answer draws itself"},
-		{6, rowReadGroup, "the first read heads the group"},
+		{6, rowRunGroup, "the first read heads the group"},
 		{7, rowSkipped, "the second read folds into the group"},
 		{8, rowSkipped, "a locally trimmed card keeps the run it belongs to"},
 		{9, rowPlain, "an answer ends the read run"},
-		{10, rowCommandGroup, "the first command heads the group"},
+		{10, rowRunGroup, "the first command heads the group"},
 		{11, rowSkipped, "the second command folds into the group"},
 		{12, rowPlain, "a notice draws itself"},
 		{13, rowSkipped, "an unknown role without content draws nothing"},
@@ -320,8 +320,8 @@ func TestWhitespaceAssistantDoesNotSplitToolGroup(t *testing.T) {
 		{"role": "tool_call", "name": "command", "toolCallId": "command-1"},
 	}}
 	rows := newTranscriptRows(conv)
-	if rows.kindAt(1) != rowSkipped || rows.kindAt(0) != rowReadGroup || rows.kindAt(2) != rowSkipped {
-		t.Fatalf("whitespace assistant split the tool group: %v %v %v", rows.kindAt(0), rows.kindAt(1), rows.kindAt(2))
+	if rows.kindAt(1) != rowSkipped || rows.kindAt(0) != rowRunGroup || rows.kindAt(2) != rowSkipped {
+		t.Fatalf("whitespace assistant split the group: %v %v %v", rows.kindAt(0), rows.kindAt(1), rows.kindAt(2))
 	}
 	if got := conv.blockStarts(); !slices.Equal(got, []int{0, 3}) {
 		t.Fatalf("whitespace assistant opened a history block: %v", got)
@@ -341,7 +341,7 @@ func TestToolGroupsDoNotCrossSubagentOwnership(t *testing.T) {
 			{"role": "tool_call", "name": "command", "toolCallId": "after"},
 		}}
 		rows := conv.cachedTranscriptRows()
-		if rows.kindAt(4) != rowCommandGroup || rows.toolOwner(4) != 4 {
+		if rows.kindAt(4) != rowRunGroup || rows.toolOwner(4) != 4 {
 			t.Fatalf("main tool lost its own row after child %v", child)
 		}
 		if got := rows.groupMembers(1); !slices.Equal(got, []int{1}) {

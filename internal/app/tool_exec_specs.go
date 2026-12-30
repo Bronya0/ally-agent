@@ -40,17 +40,6 @@ func execScreenshot(a *App, call toolCall) (any, []string, error) {
 	return data, warnings, err
 }
 
-func execListFiles(a *App, call toolCall) (any, []string, error) {
-	var req ListFilesRequest
-	err, warnings := decodeToolArguments(call.name, call.args, &req)
-	if err != nil {
-		return nil, warnings, err
-	}
-	req.ModelFacing = true
-	data, err := a.listFilesWithConfig(call.cfg, req)
-	return data, warnings, err
-}
-
 func execEdit(a *App, call toolCall) (any, []string, error) {
 	// The model-facing request is the flat FileTextEdits itself: exactly
 	// one file per call, path/changes at the top level. Multi-file
@@ -157,7 +146,7 @@ func execService(a *App, call toolCall) (any, []string, error) {
 	case "start":
 		data, err = a.startServiceWithConfig(call.ctx, call.cfg, StartServiceRequest{
 			Name:        req.Name,
-			Description: req.Description,
+			Description: call.purpose,
 			Command:     req.Command,
 		})
 	case "stop":
@@ -170,10 +159,7 @@ func execService(a *App, call toolCall) (any, []string, error) {
 		data, err = a.listServicesForTool(call.cfg, req.IncludeFinished)
 	case "read":
 		if err = a.checkServiceWorkspace(call.cfg, req.ID); err == nil {
-			data, err = a.readServiceOutput(ServiceReadRequest{
-				ID:        req.ID,
-				TailBytes: req.TailBytes,
-			})
+			data, err = a.readServiceOutput(req.ID)
 		}
 	default:
 		err = codedToolError("E_BAD_BACKGROUND_ACTION", errors.New("action must be start, stop, restart, list, or read"))

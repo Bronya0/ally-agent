@@ -49,7 +49,7 @@ func (a *App) createFileWithConfig(cfg ConfigState, req CreateFileRequest) (Edit
 		return EditResult{}, err
 	}
 	// Record which parent directories MkdirAll actually needs to create so the
-	// result can report them without a follow-up list_files. The walk must run
+	// result can report them without a follow-up directory listing. The walk must run
 	// before MkdirAll, while the missing ancestors still exist as such.
 	createdDirs := newlyCreatedDirs(filepath.Dir(path))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -45,7 +45,7 @@ func TestToolTrimmedRegroupsCachedRows(t *testing.T) {
 		}
 		a.applyEvent("tool:trimmed", map[string]any{"sessionId": conv.ID, "trims": items})
 	}
-	if got := conv.blockStarts(); !slices.Equal(got, []int{0, 3, 5, 6}) {
+	if got := conv.blockStarts(); !slices.Equal(got, []int{0, 5, 6}) {
 		t.Fatalf("initial groups: %v", got)
 	}
 	before := conv.rowOfMessage(5)
@@ -54,8 +54,8 @@ func TestToolTrimmedRegroupsCachedRows(t *testing.T) {
 	if got := conv.blockStarts(); !slices.Equal(got, []int{0, 1, 4, 5, 6}) || rows.kindAt(1) != rowPlain || rows.trimmedCounts[1] != 2 || rows.toolOwner(3) != 1 {
 		t.Fatalf("cleared run: starts=%v, counts=%v, owner=%d", got, rows.trimmedCounts, rows.toolOwner(3))
 	}
-	if got := rows.groupMembers(0); !slices.Equal(got, []int{0}) || rows.sshCommands[4].count != 1 {
-		t.Fatalf("remaining groups: local=%v, ssh=%v", got, rows.sshCommands)
+	if got := rows.groupMembers(0); !slices.Equal(got, []int{0}) || rows.commandGroups[4].count != 1 {
+		t.Fatalf("remaining groups: local=%v, ssh=%v", got, rows.commandGroups)
 	}
 	trim("ssh2")
 	if got := conv.cachedTranscriptRows().trimmedCounts[1]; got != 3 {
@@ -63,7 +63,7 @@ func TestToolTrimmedRegroupsCachedRows(t *testing.T) {
 	}
 	trim("read")
 	matches := chatSearchCompute(conv, &chatSearch{Query: "needle"})
-	if len(matches) != 1 || matches[0].Message != 5 || conv.rowOfMessage(5) != before-1 || conv.rowOfMessage(4) != conv.rowOfMessage(0) {
+	if len(matches) != 1 || matches[0].Message != 5 || conv.rowOfMessage(5) != before || conv.rowOfMessage(4) != conv.rowOfMessage(0) {
 		t.Fatalf("search hit or row mapping changed: hits=%v rows=%v", matches, conv.chatRows())
 	}
 	for _, i := range []int{0, 1, 3, 4} {

@@ -28,6 +28,7 @@ import (
 	"unicode/utf8"
 
 	"ally-dev/internal/tools/read"
+	toolshared "ally-dev/internal/tools/shared"
 	"ally-dev/internal/tools/toolcall"
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -589,7 +590,7 @@ func TestBackgroundProcessReadReturnsBoundedOutput(t *testing.T) {
 	}
 	app.servicesMu.Unlock()
 
-	args := []byte(`{"action":"read","id":"svc_read_1","tailBytes":4}`)
+	args := []byte(`{"action":"read","id":"svc_read_1"}`)
 	result := app.executeTool(context.Background(), ConfigState{Workspace: root}, "session-1", "service", args)
 	if !result.OK {
 		t.Fatalf("expected read to succeed, got %#v", result)
@@ -598,11 +599,11 @@ func TestBackgroundProcessReadReturnsBoundedOutput(t *testing.T) {
 	if !decodeToolData(result.Data, &read) {
 		t.Fatalf("expected ServiceReadResult, got %#v", result.Data)
 	}
-	if read.ID != "svc_read_1" || read.ReturnedBytes != 4 || read.Status != "running" {
+	if read.ID != "svc_read_1" || read.ReturnedBytes != len("ready line\n") || read.Status != "running" {
 		t.Fatalf("unexpected read payload: %#v", read)
 	}
 	if !strings.HasSuffix(read.Output, "ine\n") {
-		t.Fatalf("expected 4-byte tail of 'ready line\\n', got %q", read.Output)
+		t.Fatalf("expected full short output of 'ready line\\n', got %q", read.Output)
 	}
 
 	// read on unknown id must return E_SERVICE_NOT_FOUND
@@ -631,11 +632,11 @@ func TestWaitToolSchemaAndCancellation(t *testing.T) {
 		t.Fatalf("unexpected wait parameters type %T", waitTool.Parameters)
 	}
 	properties, ok := params["properties"].(map[string]any)
-	if !ok || properties["seconds"] == nil || properties["reason"] == nil {
-		t.Fatalf("wait schema must expose seconds and reason: %#v", params)
+	if !ok || properties["seconds"] == nil || properties["reason"] != nil {
+		t.Fatalf("wait schema must expose only seconds: %#v", params)
 	}
 
-	bad := NewApp().executeTool(context.Background(), ConfigState{}, "session-1", "wait", []byte(`{"seconds":0,"reason":"invalid"}`))
+	bad := NewApp().executeTool(context.Background(), ConfigState{}, "session-1", "wait", []byte(`{"seconds":0,"purpose":"invalid"}`))
 	// 0 is outside the declared 1..3600 range, so the gate refuses it before
 	// waitWithContext runs; that handler keeps its own check for callers that
 	// never go through tool arguments.
@@ -645,12 +646,12 @@ func TestWaitToolSchemaAndCancellation(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	result := NewApp().executeTool(ctx, ConfigState{}, "session-1", "wait", []byte(`{"seconds":1,"reason":"service restart"}`))
+	result := NewApp().executeTool(ctx, ConfigState{}, "session-1", "wait", []byte(`{"seconds":1,"purpose":"service restart"}`))
 	if result.OK || result.ErrorCode != "E_CANCELLED" {
 		t.Fatalf("expected cancellation before tool execution, got %#v", result)
 	}
 	// Once the handler runs, its cancellation retains the wait-specific code.
-	_, err := waitWithContext(ctx, WaitRequest{Seconds: 1, Reason: "service restart"})
+	_, err := waitWithContext(ctx, WaitRequest{Seconds: 1})
 	if toolErrorCode(err) != "E_WAIT_CANCELLED" {
 		t.Fatalf("expected cancelled wait handler, got %v", err)
 	}
@@ -660,7 +661,7 @@ func TestAskToolWaitsForValidatedSubmission(t *testing.T) {
 	app := NewApp()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	args := []byte(`{"questions":[{"id":"editor","question":"Choose editors","options":[{"id":"vscode","label":"VS Code","description":"Use the existing editor integration.","recommended":true},{"id":"zed","label":"Zed","description":"Use a lightweight alternative.","recommended":false}]}]}`)
+	args := []byte(`{"purpose":"Choose editors","questions":[{"question":"Choose editors","options":[{"label":"VS Code","recommended":true},{"label":"Zed"}]}]}`)
 	done := make(chan toolResult, 1)
 	go func() {
 		done <- app.executeTool(ctx, ConfigState{}, "session-1", "ask", args)
@@ -684,7 +685,7 @@ func TestAskToolWaitsForValidatedSubmission(t *testing.T) {
 	}
 	if err := app.SubmitAskResponse(AskSubmitRequest{
 		AskID: askID, SessionID: "session-1",
-		Answers: []AskSubmittedAnswer{{QuestionID: "editor", SelectedOptionIDs: []string{"vscode"}, CustomText: "Keep Vim keybindings"}},
+		Answers: []AskSubmittedAnswer{{QuestionID: "q1", SelectedOptionIDs: []string{"o1"}, CustomText: "Keep Vim keybindings"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -920,67 +921,6 @@ func TestCompactToolResultForModelCapsLinesAcrossFiles(t *testing.T) {
 	}
 	if strings.Contains(compact, "b.txt") {
 		t.Fatalf("second file must be dropped once the global cap is spent, got %.120s", compact)
-	}
-}
-
-func TestListFilesDirBudgetCollapsesModelListingsOnly(t *testing.T) {
-	t.Parallel()
-	root := t.TempDir()
-	// One directory with more direct files than the budget, plus a sibling
-	// directory that must stay fully visible.
-	for i := 0; i < listFilesDirBudget+20; i++ {
-		writeTestFile(t, root, filepath.Join("data", fmt.Sprintf("f%03d.csv", i)), "x\n")
-	}
-	writeTestFile(t, root, filepath.Join("src", "main.go"), "package main\n")
-	writeTestFile(t, root, filepath.Join("src", "util.go"), "package main\n")
-
-	// Model-facing: data contributes exactly the budget's worth of real
-	// files plus one placeholder covering the remaining 20; src is complete.
-	result, err := newIsolatedToolTestApp(t).listFilesWithConfig(ConfigState{Workspace: root}, ListFilesRequest{ModelFacing: true, MaxDepth: 3, Limit: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var dataFiles, srcFiles int
-	var placeholder *FileEntry
-	for i := range result.Entries {
-		e := result.Entries[i]
-		switch {
-		case e.Dir:
-		case e.Name == "main.go" || e.Name == "util.go":
-			srcFiles++
-		case strings.HasPrefix(e.Path, "data/"):
-			if e.MoreFiles > 0 {
-				placeholder = &result.Entries[i]
-			} else {
-				dataFiles++
-			}
-		}
-	}
-	if dataFiles != listFilesDirBudget || srcFiles != 2 {
-		t.Fatalf("budget breakdown wrong: dataFiles=%d srcFiles=%d", dataFiles, srcFiles)
-	}
-	if placeholder == nil || placeholder.MoreFiles != 20 || placeholder.Path != "data/+more" {
-		t.Fatalf("expected a data/+more placeholder with +20, got %#v", placeholder)
-	}
-	// The global limit must not have been consumed by data's overflow: src
-	// files are present and the result is not flagged truncated.
-	if result.Truncated {
-		t.Fatal("per-directory collapse must not set the global truncated flag")
-	}
-
-	// The UI explorer (ModelFacing=false) keeps every real file.
-	uiResult, err := NewApp().ListFiles(ListFilesRequest{Workspace: root, MaxDepth: 3, Limit: 1000})
-	if err != nil {
-		t.Fatal(err)
-	}
-	uiDataFiles := 0
-	for _, e := range uiResult.Entries {
-		if !e.Dir && strings.HasPrefix(e.Path, "data/") {
-			uiDataFiles++
-		}
-	}
-	if uiDataFiles != listFilesDirBudget+20 {
-		t.Fatalf("UI listing must keep all real files, got %d", uiDataFiles)
 	}
 }
 
@@ -2419,7 +2359,7 @@ func TestExecuteToolIgnoresUnknownArguments(t *testing.T) {
 	// A stray key never reaches the handler, so the call runs and the key is
 	// named in a warning. Failing instead cost the model a round trip to fix a
 	// value nothing downstream would have read.
-	result := app.executeTool(context.Background(), cfg, "session-1", "list_files", []byte(`{"path":".","recursiveTypo":true}`))
+	result := app.executeTool(context.Background(), cfg, "session-1", "read", []byte(`{"files":[{"path":"sample.txt"}],"recursiveTypo":true}`))
 	if !result.OK {
 		t.Fatalf("a stray key must not fail the call, got %#v", result)
 	}
@@ -2439,11 +2379,11 @@ func TestExecuteToolIgnoresUnknownArguments(t *testing.T) {
 
 	// A value the handler does read still fails loudly, and the ignored key
 	// does not drown the real problem out.
-	missing := app.executeTool(context.Background(), cfg, "session-1", "wait", []byte(`{"seconds":1,"whyTypo":"x"}`))
+	missing := app.executeTool(context.Background(), cfg, "session-1", "wait", []byte(`{"whyTypo":"x"}`))
 	if missing.OK || missing.ErrorCode != "E_BAD_ARGS" {
-		t.Fatalf("missing required reason must still fail, got %#v", missing)
+		t.Fatalf("missing required seconds must still fail, got %#v", missing)
 	}
-	if !strings.Contains(missing.Error, "reason") {
+	if !strings.Contains(missing.Error, "seconds") {
 		t.Fatalf("the rejection must name the missing parameter, got %q", missing.Error)
 	}
 }
@@ -3630,7 +3570,7 @@ func TestServiceListForToolOmitsOutputTail(t *testing.T) {
 }
 
 // TestServiceReadReturnsBoundedTail verifies that read returns at most
-// tailBytes of recent output and reports the buffer/total byte accounting so
+// 8 KiB of recent output and reports the buffer/total byte accounting so
 // the model can decide whether older output was discarded.
 func TestServiceReadReturnsBoundedTail(t *testing.T) {
 	app := NewApp()
@@ -3645,8 +3585,8 @@ func TestServiceReadReturnsBoundedTail(t *testing.T) {
 	}
 	app.servicesMu.Unlock()
 
-	// Default tail (8 KiB) should return the full payload since it is < 8 KiB.
-	res, err := app.readServiceOutput(ServiceReadRequest{ID: "svc_b"})
+	// Small buffers remain intact.
+	res, err := app.readServiceOutput("svc_b")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -3660,35 +3600,21 @@ func TestServiceReadReturnsBoundedTail(t *testing.T) {
 		t.Fatalf("expected fromByte=0 for small buffer, got %d", res.FromByte)
 	}
 
-	// Explicit small tailBytes should clamp.
-	res, err = app.readServiceOutput(ServiceReadRequest{ID: "svc_b", TailBytes: 16})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(res.Output) != 16 || !strings.HasSuffix(res.Output, "TAIL_MARKER") {
-		t.Fatalf("expected 16-byte tail ending in marker, got %d bytes: %q", len(res.Output), res.Output)
-	}
-	if res.FromByte != len(payload)-16 {
-		t.Fatalf("expected fromByte=%d, got %d", len(payload)-16, res.FromByte)
-	}
-
-	// tailBytes above the hard cap must be clamped to maxServiceReadTailBytes.
-	res, err = app.readServiceOutput(ServiceReadRequest{ID: "svc_b", TailBytes: 10 * 1024 * 1024})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.ReturnedBytes > maxServiceReadTailBytes {
-		t.Fatalf("read exceeded max tail bytes: %d", res.ReturnedBytes)
+	more := strings.Repeat("中", 4096) + "NEW_TAIL"
+	_, _ = buffer.Write([]byte(more))
+	res, err = app.readServiceOutput("svc_b")
+	if err != nil || res.ReturnedBytes > toolshared.ServiceReadTailBytes || !utf8.ValidString(res.Output) || !strings.HasSuffix(res.Output, "NEW_TAIL") || res.FromByte != len(payload)+len(more)-res.ReturnedBytes {
+		t.Fatalf("fixed 8 KiB tail has wrong bounds: %+v %v", res, err)
 	}
 }
 
 // TestServiceReadErrors verifies the error codes for missing id and unknown id.
 func TestServiceReadErrors(t *testing.T) {
 	app := NewApp()
-	if _, err := app.readServiceOutput(ServiceReadRequest{}); err == nil || toolErrorCode(err) != "E_BAD_SERVICE_ID" {
+	if _, err := app.readServiceOutput(""); err == nil || toolErrorCode(err) != "E_BAD_SERVICE_ID" {
 		t.Fatalf("expected E_BAD_SERVICE_ID for empty id, got %v", err)
 	}
-	if _, err := app.readServiceOutput(ServiceReadRequest{ID: "svc_missing"}); err == nil || toolErrorCode(err) != "E_SERVICE_NOT_FOUND" {
+	if _, err := app.readServiceOutput("svc_missing"); err == nil || toolErrorCode(err) != "E_SERVICE_NOT_FOUND" {
 		t.Fatalf("expected E_SERVICE_NOT_FOUND for unknown id, got %v", err)
 	}
 }
@@ -3703,14 +3629,6 @@ func TestServiceReadErrors(t *testing.T) {
 // 必须转义成字面 \n。伪造块边界是另一件事，由闭合标记回退负责。
 func TestCompactToolResultForModelNeutralizesRowBreaks(t *testing.T) {
 	evil := "evil\nnote.txt"
-
-	lists := compactToolResultForModel("list_files", toolResult{OK: true, Data: ListFilesResult{
-		Count:   1,
-		Entries: []FileEntry{{Path: evil}},
-	}}, "fallback")
-	if strings.Contains(lists, "evil\nnote.txt") || !strings.Contains(lists, `evil\nnote.txt`) {
-		t.Fatalf("a newline inside a path must not forge a second row, got %q", lists)
-	}
 
 	greps := compactToolResultForModel("grep", toolResult{OK: true, Data: &GrepResult{
 		Mode: "lines", MatchedLines: 1, Hits: 1, Files: 1,

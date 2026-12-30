@@ -20,7 +20,7 @@ func BenchmarkSettingsToolSearchWithLargeMCPInventory(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		inventory := a.settingsToolInventory(true)
+		inventory := a.settingsToolInventory()
 		tools := builtinToolListsFor(inventory, "builtin")
 		if len(tools) != 40 {
 			b.Fatal(len(tools))
@@ -65,24 +65,19 @@ func BenchmarkMCPSearchCatalogKeystroke(b *testing.B) {
 	}
 }
 
-func TestSettingsToolInventoryExcludesMCPBeforeAddingChildTool(t *testing.T) {
+func TestSettingsToolInventoryExcludesMCP(t *testing.T) {
 	a := &desktop{toolInventory: []backend.ToolDefinitionSummary{
 		{Name: "read", Source: "built-in", AvailabilityReason: "blocked"},
 		{Name: "read_file", Source: "mcp", Server: "server"},
 		{Name: "list_files", Source: "mcp", Server: "server"},
 	}}
-	child := a.settingsToolInventory(true)
-	if len(child) != 2 || child[0].Name != "read" || child[0].AvailabilityReason != "blocked" || child[1].Name != "list_files" || child[1].Source != "built-in" {
+	child := a.settingsToolInventory()
+	if len(child) != 1 || child[0].Name != "read" || child[0].AvailabilityReason != "blocked" {
 		t.Fatalf("unexpected child inventory %v", child)
 	}
-	root := a.settingsToolInventory(false)
+	root := a.settingsToolInventory()
 	if len(root) != 1 || root[0].Name != "read" || len(a.toolInventory) != 3 {
 		t.Fatalf("unexpected main inventory or source mutated: %v / %v", root, a.toolInventory)
-	}
-	a.toolInventory = append(a.toolInventory, backend.ToolDefinitionSummary{Name: "list_files", Source: "built-in", AvailabilityReason: "native"})
-	child = a.settingsToolInventory(true)
-	if len(child) != 2 || child[1].AvailabilityReason != "native" {
-		t.Fatal("native list_files replaced by synthetic tool")
 	}
 }
 

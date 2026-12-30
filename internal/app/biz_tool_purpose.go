@@ -97,32 +97,37 @@ func toolPurposeFields(ctx context.Context) map[string]string {
 // The schema intentionally declares purpose required to encourage useful UI
 // labels, while execution accepts missing, malformed or long labels so display
 // metadata can never block a business operation. Do not add execution validation.
-// Strip only the field owned by this injected contract.
-func prepareToolPurpose(ctx context.Context, name string, args []byte) []byte {
+// Strip only the field owned by this injected contract. Service start also
+// retains the purpose for its persistent task-center description.
+func prepareToolPurpose(ctx context.Context, name string, args []byte) ([]byte, string) {
 	field := toolPurposeFields(ctx)[normalizeToolName(name)]
 	required := field != ""
 	if !required {
 		if !toolshared.IsBuiltinTool(normalizeToolName(name)) {
-			return args
+			return args, ""
 		}
 		field = "purpose"
 	}
 	var object map[string]json.RawMessage
 	if json.Unmarshal(args, &object) != nil || object == nil {
-		return args
+		return args, ""
 	}
 	_, present := object[field]
 	if !present && !required {
-		return args
+		return args, ""
+	}
+	var purpose string
+	if name == "service" {
+		_ = json.Unmarshal(object[field], &purpose)
 	}
 	delete(object, field)
 	// A fetch JSON body is wire data: re-marshalling RawMessage would
 	// compact it and HTML-escape literal characters inside the payload.
 	encoded, err := appendRawJSONObject(make([]byte, 0, len(args)), object)
 	if err != nil {
-		return args
+		return args, ""
 	}
-	return encoded
+	return encoded, purpose
 }
 
 func (a *App) toolEventMeta(ctx context.Context, name string) map[string]any {

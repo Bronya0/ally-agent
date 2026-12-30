@@ -88,7 +88,7 @@ func TestDesktopChatUsesSavedContextSettingsAndKeepsStartedChoices(t *testing.T)
 	}
 	initial.Models = []backend.ModelConfig{model}
 	initial.DisabledTools = []string{"wait"}
-	initial.SubagentDisabledTools = []string{"list_files"}
+	initial.SubagentDisabledTools = []string{"read"}
 	initial.DisabledContext = []string{"project_instructions"}
 	if err := a.core.SaveConfig(initial); err != nil {
 		t.Fatal(err)

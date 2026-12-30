@@ -11,10 +11,10 @@ func TestSingleToolJoinsGroupKeepsDetail(t *testing.T) {
 	for _, tc := range []struct {
 		name, args, label, detail, group string
 	}{
-		{"command", `{"purpose":"first purpose","command":"echo first"}`, "命令结果 first", "echo first", "命令分组 single-commandgroup-0"},
-		{"remote_run_command", `{"alias":"dev","purpose":"first purpose","command":"echo first"}`, "命令结果 first", "echo first", "SSH Ran · dev"},
-		{"read", `{"purpose":"first purpose","files":[{"path":"first.go"}]}`, "工具目的 first", "first.go", "读取分组 single-readgroup-0"},
-		{"run_code", `{"description":"first purpose","code":"print(1)"}`, "工具目的 first", "print(1)", "工具分组 single-ptcgroup-0"},
+		{"command", `{"purpose":"first purpose","command":"echo first"}`, "命令结果 first", "echo first", "工具分组 single-explore-0"},
+		{"remote_run_command", `{"alias":"dev","purpose":"first purpose","command":"echo first"}`, "命令结果 first", "echo first", "工具分组 single-explore-0"},
+		{"read", `{"purpose":"first purpose","files":[{"path":"first.go"}]}`, "工具目的 first", "first.go", "工具分组 single-explore-0"},
+		{"run_code", `{"description":"first purpose","code":"print(1)"}`, "工具目的 first", "print(1)", "工具分组 single-explore-0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := &desktop{}

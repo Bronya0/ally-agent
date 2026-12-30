@@ -74,12 +74,9 @@ func TestCommandLiveTimeOnlyInExpandedGroup(t *testing.T) {
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() { a.chatMessages(conv, 0) })
 			}, 800, 600)
 			defer tt.Close()
-			header := "命令分组 live-time-commandgroup-0"
-			if name == "remote_run_command" {
-				header = "SSH Ran · dev"
-				if err := tt.Click(header); err != nil {
-					t.Fatal(err)
-				}
+			header := "工具分组 live-time-explore-0"
+			if err := tt.Click(header); err != nil {
+				t.Fatal(err)
 			}
 			tt.Advance(2 * time.Second)
 			if tt.HasExactText("2s") || tt.HasExactText("1s") {
@@ -91,22 +88,12 @@ func TestCommandLiveTimeOnlyInExpandedGroup(t *testing.T) {
 			if !tt.HasExactText("2s") {
 				t.Fatalf("expanded command timer did not use actual start: %v", tt.Texts())
 			}
-			if name == "command" {
-				if err := tt.Click("工具目的 timer-purpose"); err != nil {
-					t.Fatal(err)
-				}
-				tt.Frame()
-				if err := tt.Click("命令结果 timer 运行中 echo timer"); err != nil {
-					t.Fatal(err)
-				}
-				tt.Frame()
-				if tt.HasText("正在读取上下文结果") {
-					t.Fatal("running command pretends to load a completed result")
-				}
-			} else {
-				if err := tt.Click("命令结果 timer"); err != nil {
-					t.Fatal(err)
-				}
+			if err := tt.Click("命令结果 timer"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if tt.HasText("正在读取上下文结果") {
+				t.Fatal("running command pretends to load a result")
 			}
 			tt.Advance(2 * time.Second)
 			timers := 0
@@ -123,9 +110,6 @@ func TestCommandLiveTimeOnlyInExpandedGroup(t *testing.T) {
 			tt.Advance(3 * time.Second)
 			if !tt.HasExactText("4s") || tt.HasExactText("7s") {
 				t.Fatalf("completed timer did not freeze at receipt: %v", tt.Texts())
-			}
-			if name == "remote_run_command" {
-				header = "SSH Ran · dev"
 			}
 			if err := tt.Click(header); err != nil {
 				t.Fatal(err)
@@ -192,11 +176,14 @@ func TestPTCLiveTimeOnlyInExpandedGroup(t *testing.T) {
 		a.chatMessages(conv, 800)
 	}, 800, 600)
 	defer tt.Close()
+	const header = "工具分组 ptc-timer-explore-0"
+	if err := tt.Click(header); err != nil {
+		t.Fatal(err)
+	}
 	tt.Advance(2 * time.Second)
 	if tt.HasExactText("2s") {
 		t.Fatal("folded PTC has timer")
 	}
-	const header = "工具分组 ptc-timer-ptcgroup-0"
 	if err := tt.Click(header); err != nil {
 		t.Fatal(err)
 	}
@@ -259,18 +246,18 @@ func TestToolShineSurvivesRunCompletion(t *testing.T) {
 	conv := &conversation{}
 	st := conv.uiState()
 	now := time.Now()
-	start := now.Add(-2 * time.Second)
+	start := now.Add(-time.Second)
 	st.toolShines = map[int]uikit.ActivityShine{0: {Start: start}, 1: {Start: start}, 2: {Start: now}}
 	st.finishToolShine(0, now)
 	settleRunningToolMessages(conv, "cancelled", "")
-	if got := st.toolShine(0, "success"); got.Start != start || got.Until != start.Add(uikit.ActivityShineDelay+uikit.ActivityShineSweep) {
+	if got := st.toolShine(0, "success"); got.Start != start || got.Until != start.Add(uikit.ActivityShineSweep) {
 		t.Fatalf("run completion reset an existing sweep: %v", got)
 	}
 	if got := st.toolShine(1, "cancelled"); got.Start != start || got.Until.IsZero() {
 		t.Fatalf("cancelled tool lost its sweep: %v", got)
 	}
-	if _, ok := st.toolShines[2]; ok {
-		t.Fatal("short tool retained an animation")
+	if got := st.toolShine(2, "success"); got.Start != now || got.Until != now.Add(uikit.ActivityShineSweep) {
+		t.Fatalf("short tool lost its first sweep: %v", got)
 	}
 }
 
@@ -291,7 +278,6 @@ func TestParallelToolResultsRefreshIndividually(t *testing.T) {
 	emit("tool:start", 1, map[string]any{"args": `{"command":"fast command","purpose":"fast purpose"}`, "streaming": true})
 	emit("tool:start", 2, map[string]any{"args": `{"files":[{"path":"read.txt"}],"purpose":"fast read"}`, "streaming": true})
 	st := conv.uiState()
-	st.ToolOpen["parallel-live-commandgroup-0"] = true
 	st.ToolOpen["read"] = true
 	var initial time.Time
 	tt := ui.NewTester(func() {
@@ -330,11 +316,45 @@ func TestParallelToolResultsRefreshIndividually(t *testing.T) {
 		t.Fatalf("running peer lost its timer: %v", timer)
 	}
 	for id, state := range map[string]string{"slow": "running", "fast": "success"} {
-		if row, ok := tt.AccessNamed("工具目的 " + id + "-purpose"); !ok || row.Description != toolStatusLabel(state) {
+		if row, ok := tt.AccessNamed("命令结果 " + id); !ok || row.Description != toolStatusLabel(state) {
 			t.Fatalf("mounted row %s has wrong status: %+v", id, row)
 		}
 	}
 	if !tt.HasExactText("1s") || !tt.HasExactText("4s") || !tt.HasText("read.txt") {
 		t.Fatalf("individual completion not shown while peer runs: %v", tt.Texts())
+	}
+}
+
+func TestFastToolShineStartsWithVisiblePurpose(t *testing.T) {
+	a, conv := &desktop{}, &conversation{ID: "fast"}
+	emit := func(event, id, args string) {
+		p := map[string]any{"toolCallId": id, "name": "command", "args": args, "argsStreaming": event == "tool:update"}
+		if event == "tool:result" {
+			p["result"] = map[string]any{"ok": true}
+		}
+		a.applyToolEvent(conv, event, p)
+	}
+	emit("tool:update", "stream", `{"command":"echo","purpose":"partial`)
+	st := conv.uiState()
+	if !st.toolShines[0].Start.IsZero() {
+		t.Fatal("invisible placeholder consumed the sweep")
+	}
+	emit("tool:update", "stream", `{"command":"echo","purpose":"complete"}`)
+	start := st.toolShines[0].Start
+	if start.IsZero() {
+		t.Fatal("complete purpose did not start sweep immediately")
+	}
+	emit("tool:result", "stream", `{"command":"echo","purpose":"complete"}`)
+	if got := st.toolShine(0, "success"); got.Start != start || got.Until != start.Add(uikit.ActivityShineSweep) {
+		t.Fatalf("fast result lost its first sweep: %v", got)
+	}
+	emit("tool:result", "direct", `{"command":"echo","purpose":"direct result"}`)
+	got := st.toolShine(1, "success")
+	if got.Start.IsZero() || got.Until != got.Start.Add(uikit.ActivityShineSweep) {
+		t.Fatalf("result without prior start lost its first sweep: %v", got)
+	}
+	emit("tool:result", "direct", `{"command":"echo","purpose":"direct result"}`)
+	if st.toolShine(1, "success") != got {
+		t.Fatal("duplicate receipt restarted the sweep")
 	}
 }

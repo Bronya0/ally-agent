@@ -34,7 +34,7 @@ func TestServiceShortLivedProcessRetainsBothOutputs(t *testing.T) {
 	}
 }
 
-func TestServiceReadTailSmallerThanLastRune(t *testing.T) {
+func TestServiceReadKeepsCompleteShortUnicodeOutput(t *testing.T) {
 	root := redirectAppStateDir(t)
 	a := NewApp()
 	const text = "ok中文🚀"
@@ -45,9 +45,9 @@ func TestServiceReadTailSmallerThanLastRune(t *testing.T) {
 		output: buf,
 	}
 	result := a.executeTool(t.Context(), ConfigState{Workspace: root}, "session", "service",
-		[]byte(`{"action":"read","id":"svc_tail","tailBytes":3}`))
+		[]byte(`{"action":"read","id":"svc_tail"}`))
 	got, ok := result.Data.(ServiceReadResult)
-	if !result.OK || !ok || got.Output != "" || got.ReturnedBytes != 0 || got.FromByte != len(text) || got.BufferBytes != int64(len(text)) {
-		t.Fatalf("no complete rune fits; expected empty tail at end of buffer, got %#v", result)
+	if !result.OK || !ok || got.Output != text || got.ReturnedBytes != len(text) || got.FromByte != 0 || got.BufferBytes != int64(len(text)) {
+		t.Fatalf("short Unicode output must stay intact, got %#v", result)
 	}
 }

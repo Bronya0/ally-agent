@@ -31,16 +31,13 @@ func TestPTCFoldedGroupUsesExistingDisclosureAndLiveRefresh(t *testing.T) {
 		a.chatMessages(conv, 800)
 	}, 800, 700)
 	defer tt.Close()
-	const heading = "PTC"
-	label := locales.Text("工具分组 ") + "ptc-fold-ptcgroup-0"
+	const heading = "Explore"
+	label := locales.Text("工具分组 ") + "ptc-fold-explore-0"
 	if !tt.HasExactText("折叠图标 code") || !tt.HasExactText(heading) || tt.HasExactText("PTC · 2") || !tt.HasText("inspect changes") || tt.HasText("print(11)") || tt.HasText("selected-output-first") || tt.HasText("fixture-review.go") {
-		t.Fatalf("PTC group was not initially collapsed: %v", tt.Texts())
+		t.Fatalf("PTC tree was not initially expanded: %v", tt.Texts())
 	}
 	if got := conv.blockStarts(); !slices.Equal(got, []int{0, 3}) {
 		t.Fatalf("PTC split into several transcript rows: %v", got)
-	}
-	if err := tt.Click(label); err != nil {
-		t.Fatal(err)
 	}
 	tt.Frame()
 	if tt.HasText("print(11)") || tt.HasText("selected-output-first") {
@@ -62,7 +59,8 @@ func TestPTCFoldedGroupUsesExistingDisclosureAndLiveRefresh(t *testing.T) {
 	}
 	settleRunningToolMessages(conv, "cancelled", "stopped")
 	tt.Frame()
-	if state := summarizeToolGroup(conv, conv.cachedTranscriptRows().groupMembers(0)).status; state != "cancelled" {
+	rows := conv.cachedTranscriptRows()
+	if state, _ := rows.commandGroups[0].status(rows, 0); state != "cancelled" {
 		t.Fatalf("interrupted PTC call status not reflected in group: %q", state)
 	}
 	if err := tt.Click(label); err != nil {
@@ -95,11 +93,11 @@ func TestPTCFoldedGroupBoundariesAndCompactedReplay(t *testing.T) {
 	if got := rows.groupMembers(0); !slices.Equal(got, []int{0, 1, 3}) || rows.toolOwner(3) != 0 {
 		t.Fatalf("mixed group or compacted cell ownership wrong: %v", got)
 	}
-	if got := rows.groupMembers(6); !slices.Equal(got, []int{6}) || rows.kindAt(6) != rowCommandGroup {
+	if got := rows.groupMembers(6); !slices.Equal(got, []int{6}) || rows.kindAt(6) != rowRunGroup {
 		t.Fatalf("PTC group crossed user/assistant boundary: %v", got)
 	}
-	summary := summarizeToolGroup(conv, rows.groupMembers(0))
-	if summary.count != 3 || summary.ptcCount != 2 || !summary.mixed || toolPurpose(conv.Messages[3], nil) != "retained purpose" {
+	summary := rows.commandGroups[0]
+	if summary.count != 3 || toolPurpose(conv.Messages[3], nil) != "retained purpose" {
 		t.Fatalf("compacted replay lost group metadata: %+v", summary)
 	}
 }

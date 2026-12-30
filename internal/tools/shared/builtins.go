@@ -64,9 +64,8 @@ const (
 	// DefaultDelegateStepBudget is the chat delegation budget when omitted.
 	DefaultDelegateStepBudget = 40
 
-	DefaultServiceReadTailBytes = 8 * 1024
-	MaxServiceReadTailBytes     = 32 * 1024
-	MaxServiceDescriptionChars  = 500
+	ServiceReadTailBytes       = 8 * 1024
+	MaxServiceDescriptionChars = 500
 	// HTTP response-size bounds. internal/app's maxHTTPBodyBytes /
 	// defaultHTTPMaxBody / defaultWebFetchBody and web_fetch's character bounds
 	// read these same constants, so a declared range can never drift from what
@@ -116,7 +115,7 @@ var chatToolsCache = struct {
 func Builtins() []openai.Tool {
 	chatToolsCache.once.Do(func() {
 		for _, tool := range chatToolsUncached(true) {
-			if tool.Function != nil && tool.Function.Name != "web_fetch" && tool.Function.Name != "list_files" {
+			if tool.Function != nil && tool.Function.Name != "web_fetch" {
 				chatToolsCache.tools = append(chatToolsCache.tools, tool)
 			}
 		}
@@ -166,7 +165,7 @@ func declaredSchemas() map[string]map[string]any {
 
 // DeclaredNames lists every built-in tool name that has a declaration, sorted.
 // It includes the names Builtins() withholds from the model-facing list
-// (web_fetch, list_files): the API and UI still execute them, so anything that
+// (web_fetch): child agents still execute it, so anything that
 // switches on tool names must cover them too.
 func DeclaredNames() []string {
 	byName := declaredSchemas()
@@ -208,22 +207,16 @@ func chatToolsUncached(forModel bool) []openai.Tool {
 				"aspect_ratio": map[string]any{"type": "string", "enum": []string{"1:1", "3:2", "2:3"}},
 			}, "required": []string{"prompt", "images"},
 		}),
-		functionTool("list_files", "List up to 3 levels, 200 entries and 50 direct files per directory. Hidden, ignored and heavy directories may be omitted. Narrow the path to check missing entries.", map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"path": map[string]any{"type": "string", "description": "Workspace-relative directory path, or explicit absolute path for read-only listing. Empty means workspace root."},
-			},
-		}),
 		functionTool("screenshot", "Capture only when the user asks to see the screen or UI. Prefer action=list then capture by windowId. Choose one target (windowId, windowTitle, region or display). Default primary display. Window capture excludes covering windows. Regions use virtual-screen coordinates, including negatives. Images are downscaled. Check error details before assuming a permission issue.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"action":      map[string]any{"type": "string", "enum": []string{"capture", "list"}, "description": "capture (default) or list (return visible windows instead)."},
 				"windowId":    map[string]any{"type": "integer", "description": "Window id from action=list; pass the exact value (ids are platform handles and may be negative)."},
-				"windowTitle": map[string]any{"type": "string", "minLength": 1, "description": "Case-insensitive substring of one window title or process name; must match exactly one window."},
+				"windowTitle": map[string]any{"type": "string", "minLength": 1, "description": "Filter by window title or process name (case-insensitive); capture must match exactly one window."},
 				"focus":       map[string]any{"type": "boolean", "description": "Window capture only: restore and raise the target window (default false)."},
 				"display":     map[string]any{"type": "integer", "minimum": 0, "description": "Monitor index for display capture only (0 = primary). Linux captures the whole desktop and does not support per-monitor selection."},
-				"title":       map[string]any{"type": "string", "description": "action=list: filter by window title or process name (case-insensitive)."},
-				"limit":       map[string]any{"type": "integer", "minimum": 1, "maximum": screenshot.MaxListWindows, "description": fmt.Sprintf("action=list: row cap (default %d).", screenshot.MaxListWindows)},
+
+				"limit": map[string]any{"type": "integer", "minimum": 1, "maximum": screenshot.MaxListWindows, "description": fmt.Sprintf("action=list: row cap (default %d).", screenshot.MaxListWindows)},
 				"region": map[string]any{
 					"type": "object",
 					"properties": map[string]any{
@@ -289,19 +282,15 @@ func chatToolsUncached(forModel bool) []openai.Tool {
 			},
 			"required": []string{"command"},
 		}),
-		functionTool("service", "Manage background processes shared by sessions in this workspace. The active limit is global. start requires command and description. read, stop and restart require id. stop force-kills the process tree. Check status after a stop error. restart runs the same command with a new ID and retains old logs.", map[string]any{
+		functionTool("service", "Manage background processes shared by sessions in this workspace. The active limit is global. start requires command and a purpose explaining the service. read, stop and restart require id. stop force-kills the process tree. Check status after a stop error. restart runs the same command with a new ID and retains old logs.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"includeFinished": map[string]any{"type": "boolean", "description": "For action=list: include finished services (default false)."},
-				"action":          map[string]any{"type": "string", "enum": []string{"start", "stop", "restart", "list", "read"}, "description": "start, stop, restart, list active services, or read logs. Only flushed output is visible."},
+				"action":          map[string]any{"type": "string", "enum": []string{"start", "stop", "restart", "list", "read"}, "description": "start, stop, restart, list active services, or read logs. Only the last 8 KiB of flushed output is returned by read."},
 				"name":            map[string]any{"type": "string", "description": "Optional label for start."},
-				"description":     map[string]any{"type": "string", "minLength": 1, "maxLength": MaxServiceDescriptionChars, "pattern": ".*\\S.*", "description": "Purpose and need shown in the task center for start."},
-				"command":         map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Long-running command from the workspace root."},
-				"id":              map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Service ID from start or restart."},
-				"tailBytes": map[string]any{
-					"type": "integer", "minimum": 0, "maximum": MaxServiceReadTailBytes,
-					"description": fmt.Sprintf("read: recent bytes (default %d, max %d). Only the last 8 KiB reach the model.", DefaultServiceReadTailBytes, MaxServiceReadTailBytes),
-				},
+
+				"command": map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Long-running command from the workspace root."},
+				"id":      map[string]any{"type": "string", "minLength": 1, "pattern": ".*\\S.*", "description": "Service ID from start or restart."},
 			},
 			"required": []string{"action"},
 		}),
@@ -309,11 +298,10 @@ func chatToolsUncached(forModel bool) []openai.Tool {
 			"type": "object",
 			"properties": map[string]any{
 				"seconds": map[string]any{"type": "integer", "minimum": 1, "maximum": MaxWaitSeconds, "description": "Delay in whole seconds."},
-				"reason":  map[string]any{"type": "string", "minLength": 1, "maxLength": 200, "pattern": ".*\\S.*", "description": "Tell the user what condition you are waiting for."},
 			},
-			"required": []string{"seconds", "reason"},
+			"required": []string{"seconds"},
 		}),
-		functionTool("ask", "Ask related decisions in one card as the only tool call. Provide real choices with short labels and descriptions. Recommendations are optional.", map[string]any{
+		functionTool("ask", "Ask related decisions in one card as the only tool call. Provide real choices with short labels. Descriptions and recommendations are optional.", map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"questions": map[string]any{
@@ -323,19 +311,19 @@ func chatToolsUncached(forModel bool) []openai.Tool {
 						"type": "object",
 						"properties": map[string]any{
 							"question": map[string]any{"type": "string", "minLength": 1, "maxLength": MaxAskQuestionChars, "pattern": ".*\\S.*", "description": "Question shown to the user."},
-							"id":       map[string]any{"type": "string", "maxLength": 64, "description": "Assigned automatically if omitted."},
+
 							"options": map[string]any{
 								"type": "array", "minItems": 2, "maxItems": 6,
 								"description": "Available choices.",
 								"items": map[string]any{
 									"type": "object",
 									"properties": map[string]any{
-										"label":       map[string]any{"type": "string", "minLength": 1, "maxLength": MaxAskOptionLabelChars, "pattern": ".*\\S.*", "description": "Option label."},
-										"id":          map[string]any{"type": "string", "maxLength": 64, "description": "Assigned automatically if omitted."},
-										"description": map[string]any{"type": "string", "minLength": 1, "maxLength": MaxAskOptionDescriptionChars, "pattern": ".*\\S.*", "description": "Explain this choice briefly."},
+										"label": map[string]any{"type": "string", "minLength": 1, "maxLength": MaxAskOptionLabelChars, "pattern": ".*\\S.*", "description": "Option label."},
+
+										"description": map[string]any{"type": "string", "maxLength": MaxAskOptionDescriptionChars, "description": "Optional clarification when the label alone is not enough."},
 										"recommended": map[string]any{"type": "boolean", "description": "Recommend this option."},
 									},
-									"required": []string{"label", "description"},
+									"required": []string{"label"},
 								},
 							},
 						},

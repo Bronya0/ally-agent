@@ -107,7 +107,7 @@ func (a ActivityShine) frame(now time.Time, reduceMotion bool) activityShineFram
 	if reduceMotion || !a.Active(now) {
 		return activityShineFrame{}
 	}
-	elapsed := now.Sub(a.Start) - ActivityShineDelay
+	elapsed := now.Sub(a.Start)
 	if elapsed < 0 {
 		return activityShineFrame{after: -elapsed}
 	}

@@ -25,17 +25,8 @@ func TestRuntimeSensitiveBuiltinSchemas(t *testing.T) {
 	options := schemaObjectForTest(t, questionProperties["options"])
 	optionItem := schemaObjectForTest(t, options["items"])
 	optionProperties := schemaObjectForTest(t, optionItem["properties"])
-	if !schemaRequiredForTest(t, optionItem, "description") {
-		t.Fatal("ask option description must be required to match runtime validation")
-	}
-	if schemaObjectForTest(t, optionProperties["description"])["minLength"] != 1 {
-		t.Fatal("ask option description must reject empty strings")
-	}
-	// Ids are filled in by the runtime when the model omits them, so they must
-	// never be required; they stay declarable (and optional) because the
-	// runtime keeps a model-supplied id as given.
-	if schemaRequiredForTest(t, questionItem, "id") || schemaRequiredForTest(t, optionItem, "id") {
-		t.Fatal("ask ids must not be required: fillAskIDs assigns the missing ones")
+	if schemaRequiredForTest(t, optionItem, "description") || questionProperties["id"] != nil || optionProperties["id"] != nil {
+		t.Fatal("ask must allow label-only options and generate IDs internally")
 	}
 
 	readParams, _ := builtinSchemaForTest(t, "read")
@@ -191,9 +182,8 @@ func TestServiceSchemaExposesTheStopAndReadTuning(t *testing.T) {
 	params, _ := builtinSchemaForTest(t, "service")
 	properties := schemaObjectForTest(t, params["properties"])
 
-	tail := schemaObjectForTest(t, properties["tailBytes"])
-	if tail["maximum"] != MaxServiceReadTailBytes || tail["minimum"] != 0 {
-		t.Fatalf("service tailBytes bounds = %#v, want 0..%d", tail, MaxServiceReadTailBytes)
+	if properties["tailBytes"] != nil || properties["description"] != nil {
+		t.Fatal("service schema exposes redundant fields")
 	}
 }
 
@@ -437,5 +427,21 @@ func TestFetchInventoryAndLegacyDisabledMigration(t *testing.T) {
 				t.Fatalf("%s disabled setting exposed merged tool", legacy)
 			}
 		}
+	}
+}
+
+func TestRetiredToolAndRedundantParameters(t *testing.T) {
+	if IsBuiltinTool("list_files") {
+		t.Fatal("retired tool still has a schema")
+	}
+	for name, field := range map[string]string{"wait": "reason", "service": "description", "screenshot": "title"} {
+		schema, _ := BuiltinSchema(name)
+		if schemaObjectForTest(t, schema["properties"])[field] != nil {
+			t.Fatalf("%s still declares %s", name, field)
+		}
+	}
+	schema, _ := BuiltinSchema("ask")
+	if v := schemautil.ValidateArgs(schema, []byte(`{"questions":[{"question":"Choose","options":[{"label":"A"},{"label":"B"}]}]}`)); len(v) != 0 {
+		t.Fatalf("label-only choices: %v", v)
 	}
 }

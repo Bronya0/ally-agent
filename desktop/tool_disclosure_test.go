@@ -100,13 +100,16 @@ func TestToolGroupDefersCommandTextUntilPurposeOpens(t *testing.T) {
 	m := map[string]any{"role": "tool_call", "name": "command", "toolCallId": "cmd", "args": `{"purpose":"check","command":"echo secret"}`}
 	conv := &conversation{ID: "group", Messages: []map[string]any{m}}
 	a := &desktop{}
-	entry := a.toolGroupEntries(conv, []int{0})[0]
-	if entry.purpose != "check" || entry.args != nil || entry.title != "" {
-		t.Fatalf("eager command detail: %+v", entry)
+	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatMessages(conv, 700) }, 700, 400)
+	defer tt.Close()
+	if !tt.HasText("check") || tt.HasText("echo secret") {
+		t.Fatal("eager command text")
 	}
-	conv.uiState().ToolOpen["cmd-purpose"] = true
-	entry = a.toolGroupEntries(conv, []int{0})[0]
-	if entry.title != "echo secret" {
-		t.Fatal("missing command after opening purpose")
+	if err := tt.Click("命令结果 cmd"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("echo secret") {
+		t.Fatal("missing expanded command")
 	}
 }

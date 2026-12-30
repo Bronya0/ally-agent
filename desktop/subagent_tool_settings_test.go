@@ -66,10 +66,11 @@ func TestSubagentToolSettingsAreIndependentAndPersist(t *testing.T) {
 	click(childLabel("read"))
 	expect("read", true, false)
 	expect(childLabel("read"), false, false)
-	expect(childLabel("list_files"), true, false)
+	if _, ok := tt.AccessByRole(ui.RoleSwitch, childLabel("list_files")); ok {
+		t.Fatal("retired list_files tool is still visible")
+	}
 	click("read")
 	expect(childLabel("read"), false, true)
-	expect(childLabel("list_files"), false, true)
 	if !slices.Equal(a.configDraft.SubagentDisabledTools, []string{"read"}) {
 		t.Fatalf("main switch rewrote saved child choices: %v", a.configDraft.SubagentDisabledTools)
 	}

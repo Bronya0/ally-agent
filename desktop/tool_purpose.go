@@ -6,28 +6,10 @@ import (
 	"strings"
 
 	"ally-dev/desktop/uikit"
-	"ally-dev/locales"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/tidwall/gjson"
 )
-
-var groupPurposeFallbacks = [5]string{"读取文件", "搜索内容", "列出目录", "执行命令", "PTC"}
-
-func toolGroupCategory(name string) int {
-	switch name {
-	case "grep":
-		return 1
-	case "list":
-		return 2
-	case "command":
-		return 3
-	case "run_code":
-		return 4
-	default:
-		return 0
-	}
-}
 
 func toolPurpose(m, args map[string]any) string {
 	if purpose := str(m, "purpose"); purpose != "" {
@@ -71,111 +53,82 @@ func toolReadDetail(key, text string, ink s.Color) {
 	ui.Text(text).Key(key).Style(uikit.ActivityDetailStyle(), s.TextColor(ink), s.Width(s.Fill), s.SingleLine(true)).TooltipTruncated()
 }
 
-func (a *desktop) toolPurposeDisclosure(key, prefix, name, purpose, state string, shine uikit.ActivityShine, timing func(), number int, open bool) ui.Element {
-	button := uikit.ActivityBranchHeader(key+"-row", locales.Text("工具目的 ")+key, toolTreeInset, 0, gapTight).Description(toolStatusLabel(state))
-	button.Children(func() {
-		ink := a.secondaryInk()
-		attrs := uikit.ActivityDetailStyle()
-		uikit.BranchMarker(prefix, monoFamily, ink)
-		toolIcon(name, branchIconInk(ink, state == "error"))
-		ui.Text(fmt.Sprintf("%d.", number)).Style(attrs, s.TextColor(ink), s.NoShrink(true))
-		uikit.ActivityLiveText(purpose, ink, shine, s.Of(attrs, s.SingleLine(true), s.Grow(1), s.Shrink(1))).Key(key + "-text").TooltipTruncated()
-		if timing != nil {
-			timing()
+// Legacy reads without purpose may retain a path; never show arguments
+// while they are still streaming.
+func activityReadSummary(kind string, m, result map[string]any) string {
+	args := toolCardArgs(kind, m, false)
+	title := toolArgSummary(kind, args)
+	summary := toolGroupResultSummary(kind, result)
+	if isReadKind(kind) {
+		files := list(result, "files")
+		if len(files) == 1 {
+			if f, ok := files[0].(map[string]any); ok {
+				if title == "" {
+					title = str(f, "path")
+				}
+				summary = toolGroupReadSummary(f)
+			}
+		} else if len(files) > 1 && title == "" {
+			title = fmt.Sprintf("%d files", len(files))
 		}
-		a.toolStatusIndicator(state)
-		caret := "chevron"
-		if open {
-			caret = "chevrondown"
-		}
-
-		iconGlyph(caret, sizeCaretRow).Style(s.NoShrink(true), s.TextColor(a.secondaryInk()))
-	})
-	return button
+	}
+	if title == "" {
+		title = str(m, "title")
+	}
+	if title != "" && summary != "" {
+		return title + " (" + summary + ")"
+	}
+	return title
 }
 
-func (a *desktop) toolGroupReadEntry(t *conversation, entry toolGroupEntry, prefix string) {
-	key := toolCardKey(t, entry.index, entry.message)
-	open := t.uiState().ToolOpen[key]
-	title := entry.purpose
-	if title == "" {
-		title = entry.title
-		if entry.summary != "" {
-			title += " (" + entry.summary + ")"
-		}
-	}
-	if title == "" && prefix != "" {
-		title = entry.verb
-	}
-	var button ui.Element
-	if prefix == "" {
-		button = a.singlePurposeHeader(t, entry, key, locales.Text("工具目的 ")+key, open)
-	} else {
-		button = a.toolPurposeDisclosure(key, prefix, entry.name, title, entry.state, t.uiState().toolShine(entry.index, entry.state), func() {
-			renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
-		}, entry.number, open)
-	}
-	button.OnClick(func() {
-		t.uiState().ToolOpen[key] = !open
-		a.holdTranscriptPlace()
-		t.refreshTranscriptStructure(entry.index)
-	})
-	if !open {
+func (a *desktop) activityReadDetail(t *conversation, index int, key, kind string, m, result map[string]any, state string) {
+	args := toolCardArgs(kind, m, true)
+	if kind == "run_code" {
+		a.toolBody(t, index, kind, args, result, m)
 		return
 	}
-	inset := float32(38)
-	if prefix == "" {
-		inset = 0
+	files := list(result, "files")
+	missing := list(result, "missing")
+	if len(files) == 0 && len(missing) == 0 {
+		files = list(args, "files")
 	}
-	ui.Column().Key(key+"-read-details").Style(uikit.ActivityTreeStyle(), s.Padding(0, 8, 0, inset)).Children(func() {
-		if boolOf(entry.message, "fastCompacted") {
-			toolGroupCompactedChip(entry.message)
+	for i, raw := range files {
+		file, ok := raw.(map[string]any)
+		if !ok {
+			continue
 		}
-		result := toolResult(entry.message)
-		if entry.name == "run_code" {
-			// The existing expanded PTC card already owns its script, output,
-			// and nested receipts. Reuse it inside the shared tool group.
-			a.toolBody(t, entry.index, entry.name, entry.args, result, entry.message)
-			return
+		text := str(file, "path")
+		if summary := toolGroupReadSummary(file); summary != "" {
+			text += " (" + summary + ")"
 		}
-		files := list(result, "files")
-		missing := list(result, "missing")
-		if len(files) == 0 && len(missing) == 0 {
-			files = list(entry.args, "files")
+		if err := str(file, "error"); err != "" {
+			text += ": " + err
 		}
-
-		for i, raw := range files {
-			file, ok := raw.(map[string]any)
-			if !ok {
-				continue
-			}
-			text := str(file, "path")
-			if summary := toolGroupReadSummary(file); summary != "" {
-				text += " (" + summary + ")"
-			}
-			if err := str(file, "error"); err != "" {
-				text += ": " + err
-			}
-
-			toolReadDetail(fmt.Sprintf("%s-file-%d", key, i), text, a.secondaryInk())
+		toolReadDetail(fmt.Sprintf("%s-file-%d", key, i), text, a.secondaryInk())
+	}
+	for i, raw := range missing {
+		file, ok := raw.(map[string]any)
+		if !ok {
+			continue
 		}
-		for i, raw := range missing {
-			file, ok := raw.(map[string]any)
-			if !ok {
-				continue
-			}
-			text := str(file, "path")
-			if err := str(file, "error"); err != "" {
-				text += ": " + err
-			}
-
-			uikit.ErrorText(text, a.secondaryInk()).Key(fmt.Sprintf("%s-missing-%d", key, i))
+		text := str(file, "path")
+		if err := str(file, "error"); err != "" {
+			text += ": " + err
 		}
-		if len(files) == 0 && entry.title != "" {
-			toolReadDetail(key+"-target", entry.title, a.secondaryInk())
+		uikit.ErrorText(text, a.secondaryInk()).Key(fmt.Sprintf("%s-missing-%d", key, i))
+	}
+	if len(files) == 0 {
+		if title := toolArgSummary(kind, args); title != "" {
+			toolReadDetail(key+"-target", title, a.secondaryInk())
 		}
-		if entry.detail != "" {
-			uikit.ErrorText(entry.detail, a.secondaryInk())
+	}
+	if state == "error" {
+		detail := str(result, "error")
+		if detail == "" {
+			detail = str(m, "error")
 		}
-	})
+		if detail != "" {
+			uikit.ErrorText(detail, a.secondaryInk())
+		}
+	}
 }

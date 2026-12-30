@@ -46,11 +46,10 @@ const (
 // values mean "primary display"; the mutual exclusivity between windowId,
 // windowTitle and region is enforced here (the schema cannot express
 // at-most-one-of cleanly, so the runtime is the authority). Action-specific
-// fields (title/limit for list; window/display/region for capture) are
+// fields (windowTitle/limit for list; window/display/region for capture) are
 // validated per action.
 type ScreenshotRequest struct {
 	Action      string           `json:"action,omitempty"`
-	Title       string           `json:"title,omitempty"`
 	Limit       int              `json:"limit,omitempty"`
 	WindowID    int              `json:"windowId,omitempty"`
 	WindowTitle string           `json:"windowTitle,omitempty"`
@@ -101,7 +100,7 @@ func (a *App) screenshotWithConfig(ctx context.Context, cfg ConfigState, req Scr
 }
 
 func (a *App) listWindowsForScreenshot(ctx context.Context, req ScreenshotRequest) (ListWindowsResult, error) {
-	windows, total, err := screenshot.ListWindowsContext(ctx, screenshot.ListOptions{Title: req.Title, Limit: req.Limit})
+	windows, total, err := screenshot.ListWindowsContext(ctx, screenshot.ListOptions{Title: req.WindowTitle, Limit: req.Limit})
 	if err != nil {
 		return ListWindowsResult{}, screenshotToolError(err)
 	}

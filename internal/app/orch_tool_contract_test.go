@@ -10,7 +10,6 @@ package app
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -300,18 +299,18 @@ func TestExecuteToolGatesEveryBuiltinTool(t *testing.T) {
 	}
 }
 
-func TestServiceStartRequiresDescription(t *testing.T) {
+func TestServiceStartRequiresPurpose(t *testing.T) {
 	root := redirectAppStateDir(t)
 	app := NewApp()
 	cfg := ConfigState{Workspace: root}
 	for _, description := range []any{nil, "", " \n\t ", strings.Repeat("中", toolshared.MaxServiceDescriptionChars+1)} {
 		args := map[string]any{"action": "start", "command": "echo should-not-start"}
 		if description != nil {
-			args["description"] = description
+			args["purpose"] = description
 		}
 		raw, _ := json.Marshal(args)
 		result := app.executeTool(context.Background(), cfg, "s", "service", raw)
-		if result.OK || result.ErrorCode != "E_BAD_ARGS" || !strings.Contains(result.Error, "description") {
+		if result.OK || result.ErrorCode != "E_BAD_ARGS" || !strings.Contains(result.Error, "purpose") {
 			t.Fatalf("invalid description %v reached process startup: %+v", description, result)
 		}
 	}
@@ -341,14 +340,13 @@ func TestServiceTuningStaysInsideTheDeclaredBounds(t *testing.T) {
 	if err, warnings := decodeToolArguments("service", []byte(`{"action":"stop","id":"svc_missing","graceSeconds":10}`), &stop); err != nil || len(warnings) == 0 || stop.ID != "svc_missing" {
 		t.Fatalf("obsolete stop field: %+v %v %v", stop, err, warnings)
 	}
-	acceptedRead := app.executeTool(ctx, cfg, "s-1", "service", []byte(`{"action":"read","id":"svc_missing","tailBytes":16384}`))
-	if acceptedRead.ErrorCode == "E_BAD_ARGS" {
-		t.Fatalf("a larger tail inside the bound must reach the service lookup, got %q", acceptedRead.Error)
+	var read BackgroundProcessRequest
+	if err, warnings := decodeToolArguments("service", []byte(`{"action":"read","id":"svc_missing","tailBytes":40000}`), &read); err != nil || len(warnings) == 0 || read.ID != "svc_missing" {
+		t.Fatalf("retired tailBytes field must be ignored: %+v %v %v", read, err, warnings)
 	}
-
-	tooLarge := app.executeTool(ctx, cfg, "s-1", "service", []byte(`{"action":"read","id":"svc_missing","tailBytes":40000}`))
-	if tooLarge.ErrorCode != "E_BAD_ARGS" || !strings.Contains(tooLarge.Error, fmt.Sprintf("%d", toolshared.MaxServiceReadTailBytes)) {
-		t.Fatalf("a tail above the clamp must be refused by name, got ok=%v code=%q err=%q", tooLarge.OK, tooLarge.ErrorCode, tooLarge.Error)
+	result := app.executeTool(ctx, cfg, "s-1", "service", []byte(`{"action":"read","id":"svc_missing"}`))
+	if result.ErrorCode != "E_SERVICE_NOT_FOUND" {
+		t.Fatalf("bounded read must reach service lookup: %+v", result)
 	}
 }
 

@@ -201,7 +201,9 @@ type toolResult struct {                       // infra_result.go:19
 
 - 每个调用都会得到一个结果；用户取消才阻止尚未启动的工作。
 - 需要先后的工作分轮发起：这一轮做，下一轮看到结果再做下一步。并行不传值，依赖前一步返回的服务 ID 等参数时仍需分轮调用。
-- `wait` 是普通调用，没有隐式排尾；要等前面的操作，就把它放到下一轮回复里。
+- `wait` 是普通调用，没有隐式排尾；要等前面的操作，就把它放到下一轮回复里。 等待只需 `seconds`，用途由通用 `purpose` 表达。
+- 目录探索统一使用 `command`，`list_files` 不再向任何代理下发；资源管理器和插件的内部文件列举不受影响。
+- `ask` 的问题和选项 ID 由宿主生成，选项说明可省略。`service` 启动直接保存 `purpose` 为服务说明，读取日志固定最近 8 KiB。`screenshot` 列窗口与按名称截图统一使用 `windowTitle`。
 
 `orch_batch_policy.go` 的 `detectToolBatchConflicts` 保留执行前校验：
 

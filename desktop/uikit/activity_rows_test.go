@@ -143,7 +143,7 @@ func TestDiffRowDistinguishesChanges(t *testing.T) {
 
 func TestActivityShineCompletionFinishesCurrentSweep(t *testing.T) {
 	start := time.Now()
-	end := start.Add(ActivityShineDelay + ActivityShineSweep/2)
+	end := start.Add(ActivityShineSweep / 2)
 	shine := (ActivityShine{Start: start}).Finish(end)
 	if !shine.Active(end) || !shine.Active(end.Add(ActivityShineSweep/2-time.Millisecond)) {
 		t.Fatal("completion stopped the current sweep early")
@@ -151,15 +151,16 @@ func TestActivityShineCompletionFinishesCurrentSweep(t *testing.T) {
 	if shine.Active(end.Add(ActivityShineSweep/2 + time.Millisecond)) {
 		t.Fatal("completion started or crossed into another sweep")
 	}
-	if shine.Start != start || shine.Until != start.Add(ActivityShineDelay+ActivityShineSweep) {
+	if shine.Start != start || shine.Until != start.Add(ActivityShineSweep) {
 		t.Fatalf("sweep position reset after completion: %v", shine)
 	}
-	for _, elapsed := range []time.Duration{-time.Millisecond, ActivityShineSweep + time.Millisecond} {
-		end := start.Add(ActivityShineDelay + elapsed)
-		completed := (ActivityShine{Start: start}).Finish(end)
-		if completed.Active(end) {
-			t.Fatal("completion during delay or pause remained animated")
-		}
+	fast := (ActivityShine{Start: start}).Finish(start)
+	if !fast.Active(start) || fast.Until != start.Add(ActivityShineSweep) {
+		t.Fatal("instant completion did not preserve its first sweep")
+	}
+	end = start.Add(ActivityShineSweep + time.Millisecond)
+	if completed := (ActivityShine{Start: start}).Finish(end); completed.Active(end) {
+		t.Fatal("completion during pause restarted a sweep")
 	}
 }
 

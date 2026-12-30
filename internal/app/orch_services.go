@@ -59,14 +59,6 @@ const (
 	serviceOutputPreview = service.OutputPreview
 	maxActiveServices    = service.MaxActive
 
-	// Tool-facing read defaults. The model can request up to
-	// maxServiceReadTailBytes of recent output per call; larger reads are
-	// clamped so a single service read cannot dominate the model
-	// context window. Both numbers come from the tools/shared block that also
-	// declares the service schema, so the promise and the clamp cannot drift.
-	defaultServiceReadTailBytes = toolshared.DefaultServiceReadTailBytes
-	maxServiceReadTailBytes     = toolshared.MaxServiceReadTailBytes
-
 	// Maximum time to confirm forced process-tree termination.
 	serviceForceKillConfirmWait = 2 * time.Second
 
@@ -178,10 +170,10 @@ func (a *App) startServiceWithConfigLocked(parent context.Context, cfg ConfigSta
 
 	req.Description = strings.TrimSpace(req.Description)
 	if req.Description == "" {
-		return ServiceInfo{}, codedToolError("E_BAD_ARGS", errors.New("description is required for service start; explain the service's purpose"))
+		return ServiceInfo{}, codedToolError("E_BAD_ARGS", errors.New("purpose/description is required for service start"))
 	}
 	if utf8.RuneCountInString(req.Description) > toolshared.MaxServiceDescriptionChars {
-		return ServiceInfo{}, codedToolError("E_BAD_ARGS", fmt.Errorf("description must be at most %d characters", toolshared.MaxServiceDescriptionChars))
+		return ServiceInfo{}, codedToolError("E_BAD_ARGS", fmt.Errorf("service purpose/description must be at most %d characters", toolshared.MaxServiceDescriptionChars))
 	}
 	if strings.TrimSpace(req.Command) == "" {
 		return ServiceInfo{}, codedToolError("E_BAD_COMMAND", errors.New("command is required"))
@@ -629,7 +621,7 @@ func (a *App) listServicesForTool(cfg ConfigState, includeFinished bool) (Servic
 }
 
 // ServiceReadResult is the model-facing read payload. Output is bounded by
-// maxServiceReadTailBytes so a single read cannot overload the model context.
+// ServiceReadTailBytes so a single read cannot overload the model context.
 type ServiceReadResult struct {
 	ID            string `json:"id"`
 	Name          string `json:"name,omitempty"`
@@ -642,8 +634,8 @@ type ServiceReadResult struct {
 	FromByte      int    `json:"fromByte"`
 }
 
-func (a *App) readServiceOutput(req ServiceReadRequest) (ServiceReadResult, error) {
-	id := strings.TrimSpace(req.ID)
+func (a *App) readServiceOutput(id string) (ServiceReadResult, error) {
+	id = strings.TrimSpace(id)
 	if id == "" {
 		return ServiceReadResult{}, codedToolError("E_BAD_SERVICE_ID", errors.New("id is required"))
 	}
@@ -652,14 +644,6 @@ func (a *App) readServiceOutput(req ServiceReadRequest) (ServiceReadResult, erro
 	a.servicesMu.Unlock()
 	if service == nil {
 		return ServiceReadResult{}, codedToolError("E_SERVICE_NOT_FOUND", errServiceNotFound)
-	}
-
-	tailBytes := req.TailBytes
-	if tailBytes <= 0 {
-		tailBytes = defaultServiceReadTailBytes
-	}
-	if tailBytes > maxServiceReadTailBytes {
-		tailBytes = maxServiceReadTailBytes
 	}
 
 	output, total, truncated := service.outputSnapshot()
@@ -674,7 +658,7 @@ func (a *App) readServiceOutput(req ServiceReadRequest) (ServiceReadResult, erro
 	// the returned slice starts within the *current* buffer; the model can
 	// infer how much older output was already discarded by comparing
 	// totalBytes (process-lifetime output) and bufferBytes (current retained).
-	returned := tailString(output, tailBytes)
+	returned := tailString(output, toolshared.ServiceReadTailBytes)
 	service.mu.Lock()
 	status := service.info.Status
 	name := service.info.Name

@@ -53,20 +53,7 @@ func displayPathForConfig(cfg ConfigState, p string) string {
 	return grep.DisplayPathForRoot(root, p)
 }
 
-// listFilesDirBudget caps direct file children per directory in model-facing listings.
-const listFilesDirBudget = 50
-
 func (a *App) listFilesWithConfig(cfg ConfigState, req ListFilesRequest) (ListFilesResult, error) {
-	// Model-facing listings never show hidden or gitignored entries: the model's
-	// list_files schema no longer offers those switches, and nothing validates the
-	// arguments against that schema, so honouring a stray includeHidden /
-	// includeIgnored here would contradict what the tool description promises.
-	// This function is the one place that knows what model-facing means, so the
-	// normalization lives here rather than at each caller.
-	if req.ModelFacing {
-		req.IncludeHidden = false
-		req.IncludeIgnored = false
-	}
 	root, err := workspaceRoot(cfg)
 	if err != nil {
 		return ListFilesResult{}, err
@@ -158,18 +145,6 @@ func (a *App) listFilesWithConfig(cfg ConfigState, req ListFilesRequest) (ListFi
 	// previous code called strings.ToLower twice per compare (O(N log N)
 	// total calls); now it's O(N) one-time work.
 	lowerPaths := make([]string, 0, limit)
-	// Model-facing listings cap each directory's direct file children:
-	// one 10k-file directory must not consume the global entry
-	// limit and hide every other directory. Over-budget files collapse into
-	// a single "+N more files" placeholder per directory — no stat, no
-	// entry growth — while the walk continues so the count stays accurate.
-	// The UI explorer (ModelFacing=false) keeps full listings.
-	var dirBudgets map[string]int
-	var dirPlaceholders map[string]int // budget key → index into entries
-	if req.ModelFacing {
-		dirBudgets = map[string]int{}
-		dirPlaceholders = map[string]int{}
-	}
 	truncated := false
 	// Display and ignore matching stay anchored at the caller's named path.
 	displayFor := func(relWalk string) string {
@@ -212,37 +187,6 @@ func (a *App) listFilesWithConfig(cfg ConfigState, req ListFilesRequest) (ListFi
 			if d.IsDir() && depth < maxDepth {
 				ignore.enter(relToRoot)
 			}
-		}
-		if dirBudgets != nil && !d.IsDir() {
-			budgetKey := filepath.Dir(rel)
-			if dirBudgets[budgetKey] >= listFilesDirBudget {
-				// Collapse into the directory's placeholder, creating it on
-				// the first overflow. Collapsed files never consume the
-				// global entry limit, so the walk keeps going and the "+N"
-				// count reflects every remaining file in that directory.
-				if idx, ok := dirPlaceholders[budgetKey]; ok {
-					entries[idx].MoreFiles++
-					return nil
-				}
-				displayPath := displayFor(rel)
-				// parent = display dir; empty means the workspace root. (The
-				// WalkDir callback parameter shadows the path package here.)
-				parent := ""
-				if i := strings.LastIndex(displayPath, "/"); i >= 0 {
-					parent = displayPath[:i]
-				}
-				placeholder := "+more"
-				sortKey := "\uffff"
-				if parent != "" {
-					placeholder = parent + "/+more"
-					sortKey = strings.ToLower(parent) + "/\uffff"
-				}
-				dirPlaceholders[budgetKey] = len(entries)
-				entries = append(entries, FileEntry{Path: placeholder, Name: "+more", MoreFiles: 1})
-				lowerPaths = append(lowerPaths, sortKey)
-				return nil
-			}
-			dirBudgets[budgetKey]++
 		}
 		if len(entries) >= limit {
 			truncated = true
@@ -644,7 +588,7 @@ func readIgnorePatterns(workspace fs.FS, name string, domain []string) []gitigno
 }
 
 // A depth-first traversal owns one level of rules per directory. Both the map
-// and list_files use it, with the same inherited git/rg ignore semantics.
+// and directory listings use it, with the same inherited git/rg ignore semantics.
 type workspaceIgnoreLevel struct {
 	patterns []gitignore.Pattern
 	matcher  gitignore.Matcher

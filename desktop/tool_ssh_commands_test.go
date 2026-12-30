@@ -12,20 +12,55 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func TestSSHCommandPreview(t *testing.T) {
-	long := strings.Repeat("检查", 100)
-	for _, tc := range []struct {
-		name, command, want string
-	}{
-		{"empty", "", ""},
-		{"long single line", long, long},
-		{"long first line", long + "\nexit", long + "…"},
-		{"CRLF", "echo one\r\necho two", "echo one…"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := sshCommandPreview(tc.command); got != tc.want {
-				t.Fatalf("preview = %q, want %q", got, tc.want)
+// The model may send command before purpose in either transport. The title
+// must stay stable while it streams, and only explicit expansion reveals code.
+func TestCommandTreeNeverPreviewsRawCommand(t *testing.T) {
+	for _, kind := range []string{"command", "remote_run_command"} {
+		t.Run(kind, func(t *testing.T) {
+			a, conv := &desktop{}, &conversation{ID: "purpose-only"}
+			emit := func(id, args string, streaming bool) {
+				a.applyToolEvent(conv, "tool:update", map[string]any{"toolCallId": id, "name": kind, "args": args, "argsStreaming": streaming})
 			}
+			emit("first", `{"alias":"dev","command":"echo SECRET",`, true)
+			tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatMessages(conv, 800) }, 800, 500)
+			defer tt.Close()
+			assertHidden := func() {
+				t.Helper()
+				if tt.HasText("echo SECRET") {
+					t.Fatalf("raw command leaked: %v", tt.Texts())
+				}
+			}
+			assertHidden()
+			emit("first", `{"alias":"dev","command":"echo SECRET","purpose":"检查配`, true)
+			tt.Frame()
+			assertHidden()
+			if tt.HasText("检查配") {
+				t.Fatal("partial purpose leaked")
+			}
+			emit("first", `{"alias":"dev","command":"echo SECRET","purpose":"检查配置"}`, false)
+			tt.Frame()
+			assertHidden()
+			if !tt.HasText("检查配置") {
+				t.Fatal("complete purpose missing")
+			}
+			emit("second", `{"alias":"dev","command":"echo SECRET2","purpose":"验证配置"}`, false)
+			tt.Frame()
+			assertHidden()
+			if !tt.HasText("验证配置") {
+				t.Fatal("second purpose missing")
+			}
+			if err := tt.Click("命令结果 first"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !tt.HasText("echo SECRET") {
+				t.Fatal("expanded command is missing")
+			}
+			if err := tt.Click("命令结果 first"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			assertHidden()
 		})
 	}
 }
@@ -53,27 +88,27 @@ func TestSSHCommandGroupHistory(t *testing.T) {
 	check(0, 3)
 	emit("tool:update", "second", `{"alias":"one"}`, false)
 	check(0, 3)
-	if group := conv.cachedTranscriptRows().sshCommands[0]; group.count != 2 || group.end != 3 {
+	if group := conv.cachedTranscriptRows().commandGroups[0]; group.count != 2 || group.end != 3 {
 		t.Fatalf("finalized command did not join the existing tree: %+v", group)
 	}
 
 	emit("tool:start", "other", `{"alias":"two`, true)
 	check(0, 4)
 	emit("tool:update", "other", `{"alias":"two"}`, false)
-	check(0, 3, 4)
+	check(0, 4)
 	emit("tool:start", "same-again", `{"alias":"one"}`, false)
 	conv.Messages = append(conv.Messages, map[string]any{"role": "assistant", "content": "正文"})
 	emit("tool:start", "after-prose", `{"alias":"one"}`, false)
-	check(0, 3, 4, 5, 6, 7)
+	check(0, 5, 6, 7)
 }
 
-func TestSSHCommandGroupRevealsUnresolvedTerminalCall(t *testing.T) {
+func TestSSHCommandGroupKeepsUnresolvedTerminalCall(t *testing.T) {
 	a := &desktop{}
 	for _, cancelled := range []bool{false, true} {
 		conv := &conversation{ID: "incomplete-ssh"}
 		a.applyToolEvent(conv, "tool:start", map[string]any{"toolCallId": "incomplete", "name": "remote_run_command", "args": `{"command":`, "argsStreaming": true})
-		if got := conv.blockStarts(); !slices.Equal(got, []int{1}) {
-			t.Fatalf("unfinished call opened a temporary tree: %v", got)
+		if got := conv.blockStarts(); !slices.Equal(got, []int{0, 1}) {
+			t.Fatalf("streaming SSH call lacks a stable row: %v", got)
 		}
 		if cancelled {
 			settleRunningToolMessages(conv, "cancelled", "cancelled")
@@ -101,10 +136,10 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 	first["args"], first["durationMs"] = string(args), 2000
 	// The tool can return successfully even when the remote process exits nonzero.
 	second := groupCommand("second", "remote_run_command", "success")
-	second["args"] = `{"target":"one","command":"echo second"}`
+	second["args"] = `{"target":"two","purpose":"检查第二项","command":"echo second"}`
 	second["result"].(map[string]any)["exitCode"] = 7
 	timeout := groupCommand("timeout", "remote_run_command", "error")
-	timeout["args"] = `{"alias":"one","command":"echo timeout"}`
+	timeout["args"] = `{"alias":"one","purpose":"检查超时","command":"echo timeout"}`
 	timeout["result"] = map[string]any{"exitCode": 137, "timedOut": true}
 	conv := &conversation{ID: "ssh-tree", Messages: []map[string]any{first, second, timeout}}
 	tt := ui.NewTester(func() {
@@ -118,10 +153,16 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 			}
 		})
 	}, 680, 480)
-	for _, text := range []string{purpose, "echo second", "exit 7", "2s", locales.Text("超时")} {
+	for _, text := range []string{purpose, "检查第二项", "· SSH one", "· SSH two", "exit 7", "2s", locales.Text("超时")} {
 		if !tt.HasText(text) {
 			t.Fatalf("default-open tree is missing %q", text)
 		}
+	}
+	purposeBounds, foundPurpose := tt.Find("检查第二项")
+	addressBounds, foundAddress := tt.Find("· SSH two")
+	exitBounds, foundExit := tt.Find("exit 7")
+	if !foundPurpose || !foundAddress || !foundExit || addressBounds.X < purposeBounds.X+purposeBounds.W || addressBounds.X-purposeBounds.X-purposeBounds.W > 16 || exitBounds.X <= addressBounds.X+addressBounds.W {
+		t.Fatalf("remote address should follow the purpose, before the right-side status: %v %v %v", purposeBounds, addressBounds, exitBounds)
 	}
 	statusLabels := 0
 	for _, text := range tt.Texts() {
@@ -144,17 +185,17 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 	if !tt.HasText("printf end") || !tt.HasText("OUTPUT-first") {
 		t.Fatalf("expanded command details: %v", tt.Texts())
 	}
-	if err := tt.Click("SSH Ran · one"); err != nil {
+	if err := tt.Click("工具分组 ssh-tree-explore-0"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if tt.HasText(purpose) || tt.HasText("echo second") || tt.HasText("OUTPUT-first") {
+	if tt.HasText(purpose) || tt.HasText("检查第二项") || tt.HasText("OUTPUT-first") {
 		t.Fatal("collapsed tree still draws its commands")
 	}
 	if _, ok := tt.Find(toolStatusLabel("error")); ok {
 		t.Fatal("collapsed SSH tree header shows a redundant failure label")
 	}
-	if header, ok := tt.AccessNamed("SSH Ran · one"); !ok || header.Description != toolStatusLabel("error") {
+	if header, ok := tt.AccessNamed("工具分组 ssh-tree-explore-0"); !ok || header.Description != toolStatusLabel("error") {
 		t.Fatal("collapsed SSH tree lost its accessible failure state")
 	}
 }
@@ -167,8 +208,8 @@ func TestSSHCommandStreamingBranches(t *testing.T) {
 	emit("one", `{"purpose":"first","alias":"de`)
 	tt := ui.NewTester(func() { ui.Current().DisableAnimations(); a.chatMessages(conv, 800) }, 800, 400)
 	t.Cleanup(tt.Close)
-	if tt.HasText("first") {
-		t.Fatal("partial node created a branch")
+	if !tt.HasText("first") || tt.HasText("· de") {
+		t.Fatal("complete purpose or partial SSH address rendered incorrectly")
 	}
 	emit("one", `{"purpose":"first","alias":"dev","command":"ec`)
 	tt.Frame()
@@ -180,7 +221,7 @@ func TestSSHCommandStreamingBranches(t *testing.T) {
 	tt.Frame()
 	next, _ := tt.Find("first")
 	second, _ := tt.Find("second")
-	if next.W <= 0 || next.H <= 0 || second.W <= 0 || second.Y <= next.Y || conv.cachedTranscriptRows().sshCommands[0].count != 2 {
+	if next.W <= 0 || next.H <= 0 || second.W <= 0 || second.Y <= next.Y || conv.cachedTranscriptRows().commandGroups[0].count != 2 {
 		t.Fatalf("single inline call did not become two tree branches: %v -> %v, %v", first, next, second)
 	}
 }

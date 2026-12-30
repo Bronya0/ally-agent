@@ -115,13 +115,13 @@ func TestPurposePreservesMCPBusinessArguments(t *testing.T) {
 		t.Fatal("MCP business purpose overwritten")
 	}
 	args := `{"purpose":"server-owned","_purpose":"说明调用目的","value":"<raw>"}`
-	stripped := prepareToolPurpose(ctx, "mcp__s__t", []byte(args))
+	stripped, _ := prepareToolPurpose(ctx, "mcp__s__t", []byte(args))
 	var object map[string]string
 	if json.Unmarshal(stripped, &object) != nil || object["purpose"] != "server-owned" || object["value"] != "<raw>" || object["_purpose"] != "" {
 		t.Fatalf("business parameters altered: %s", stripped)
 	}
 	// Without an injected contract, server-owned fields remain untouched.
-	unchanged := prepareToolPurpose(context.Background(), "mcp__s__t", []byte(args))
+	unchanged, _ := prepareToolPurpose(context.Background(), "mcp__s__t", []byte(args))
 	if string(unchanged) != args {
 		t.Fatal("legacy MCP arguments changed")
 	}

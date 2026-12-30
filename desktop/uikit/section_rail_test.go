@@ -131,3 +131,46 @@ func TestSectionRailAppendGlides(t *testing.T) {
 		})
 	}
 }
+
+func TestSectionRailPreviewAnchoredOnHover(t *testing.T) {
+	items := []int{0, 1, 2}
+	tt := ui.NewTester(func() {
+		SectionRail(SectionRailOptions[int]{
+			Key: "rail", Label: "questions", Items: func() []int { return items },
+			Height: func() float32 { return 400 }, Center: func() float32 { return 200 },
+			Current: func() int { return 0 },
+			Text: func(i int) string {
+				if i == 1 {
+					return "A longer prompt that wraps across several lines in the navigation preview to test the first appearance of a taller panel."
+				}
+				return strconv.Itoa(i)
+			},
+		})
+	}, 600, 400)
+	defer tt.Close()
+	tt.Frame()
+	check := func(name string) {
+		t.Helper()
+		mark, ok := tt.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Fatal("missing mark")
+		}
+		tt.MoveTo(mark.Bounds.Center())
+		for range 2 {
+			tip, ok := tt.AccessByRole(ui.RoleTooltip, "")
+			if !ok || !tt.HasExactText(name) {
+				t.Fatal("preview must open immediately with the hovered prompt")
+			}
+			if tip.Bounds.X+tip.Bounds.W > mark.Bounds.X || !mark.Bounds.Contains(ui.Point{X: mark.Bounds.Center().X, Y: tip.Bounds.Center().Y}) {
+				t.Fatalf("preview is not centered beside its mark: %v, %v", tip.Bounds, mark.Bounds)
+			}
+			tt.Frame()
+		}
+	}
+	check("0")
+	check("A longer prompt that wraps across several lines in the navigation preview to test the first appearance of a taller panel.")
+	tt.MoveTo(ui.Point{X: 10, Y: 10})
+	if _, ok := tt.AccessByRole(ui.RoleTooltip, ""); ok {
+		t.Fatal("preview remains after leaving the mark")
+	}
+}

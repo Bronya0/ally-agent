@@ -18,13 +18,8 @@ const (
 	rowSkipped rowKind = iota
 	// rowPlain: the message draws its own row.
 	rowPlain
-	// rowReadGroup: the message heads a run of read/grep/list/command calls
-	// that starts with a read-like tool.
-	rowReadGroup
-	// rowCommandGroup: the same mixed tool run when it starts with a command or PTC cell.
-	rowCommandGroup
-	// rowSSHCommandGroup: consecutive SSH commands targeting one node.
-	rowSSHCommandGroup
+	// rowRunGroup: a consecutive exploration of local and remote tools.
+	rowRunGroup
 )
 
 // transcriptRows answers "who draws what" in one pass over the messages, so a
@@ -41,9 +36,9 @@ type transcriptRows struct {
 	welcome    bool
 	// nested marks the sub-agent rows a parent's tool card already draws.
 	nested map[int]string
-	// SSH and cleared runs share the same boundaries. Only heads carry a
-	// positive count; followers and SSH calls awaiting arguments carry zero.
-	sshCommands   map[int]sshCommandGroup
+	// Command and cleared runs share the same boundaries. Only heads carry a
+	// positive count; followers carry zero.
+	commandGroups map[int]commandRunGroup
 	trimmedCounts map[int]int
 	groupTail     int // active group head plus one, or zero between groups
 }
@@ -160,28 +155,10 @@ func (r *transcriptRows) foldsInto(i int) bool {
 	if count, ok := r.trimmedCounts[i]; ok {
 		return count == 0
 	}
-	m := r.t.Messages[i]
-	if !isToolRecord(m) {
-		return false
+	if group, ok := r.commandGroups[i]; ok {
+		return group.count == 0
 	}
-	previous := i - 1
-	for previous >= 0 {
-		// A child is drawn inside its parent card. It cannot bridge two
-		// top-level groups, even when it contains only whitespace.
-		if r.nested[previous] != "" {
-			return false
-		}
-		candidate := r.t.Messages[previous]
-		if str(candidate, "role") != "assistant" || !emptyAssistantRow(candidate) {
-			break
-		}
-		previous--
-	}
-	if previous < 0 {
-		return false
-	}
-	prev := r.t.Messages[previous]
-	return isFoldableToolGroupItem(prev) && isFoldableToolGroupItem(m)
+	return false
 }
 
 // groupMembers lists the tool records the group headed by head draws, in
@@ -189,22 +166,15 @@ func (r *transcriptRows) foldsInto(i int) bool {
 // not break the group; the only definition of blank is emptyAssistantRow
 // below, so callers never re-check it themselves.
 func (r *transcriptRows) groupMembers(head int) []int {
-	if head < 0 || head >= len(r.t.Messages) || !isFoldableToolGroupItem(r.t.Messages[head]) {
+	group, ok := r.commandGroups[head]
+	if !ok || group.count == 0 {
 		return nil
 	}
-	members := []int{head}
-	for i := head + 1; i < len(r.t.Messages); i++ {
-		if r.nested[i] != "" {
-			break
+	members := make([]int, 0, group.count)
+	for i := head; i < group.end; i++ {
+		if _, ok := r.commandGroups[i]; ok {
+			members = append(members, i)
 		}
-		m := r.t.Messages[i]
-		if str(m, "role") == "assistant" && emptyAssistantRow(m) {
-			continue
-		}
-		if !isFoldableToolGroupItem(m) || !r.foldsInto(i) {
-			break
-		}
-		members = append(members, i)
 	}
 	return members
 }
@@ -241,31 +211,23 @@ func (r *transcriptRows) attachToolGroup(i int, m map[string]any) {
 		}
 		return
 	}
-	if readGrepGroupName(m) != "remote_run_command" || isMCPDisplayTool(m) {
+	if !isFoldableToolGroupItem(m) {
 		return
 	}
-	if r.sshCommands == nil {
-		r.sshCommands = make(map[int]sshCommandGroup)
+	if r.commandGroups == nil {
+		r.commandGroups = make(map[int]commandRunGroup)
 	}
-	if sshCommandAwaitingArgs(m) {
-		// Defer the row until its node is known. A temporary standalone
-		// tree would disappear when the completed call joins its neighbor.
-		r.sshCommands[i] = sshCommandGroup{}
-		return
-	}
-	alias := sshCommandAlias(m)
-	if head >= 0 && alias != "" {
-		group := r.sshCommands[head]
-		if group.alias == alias {
+	if head >= 0 {
+		if group, ok := r.commandGroups[head]; ok {
 			group.end = i + 1
 			group.count++
-			r.sshCommands[head] = group
-			r.sshCommands[i] = sshCommandGroup{}
+			r.commandGroups[head] = group
+			r.commandGroups[i] = commandRunGroup{}
 			r.groupTail = head + 1
 			return
 		}
 	}
-	r.sshCommands[i] = sshCommandGroup{alias: alias, count: 1, end: i + 1}
+	r.commandGroups[i] = commandRunGroup{count: 1, end: i + 1}
 	r.groupTail = i + 1
 }
 
@@ -290,22 +252,14 @@ func (r *transcriptRows) kindAt(i int) rowKind {
 	case role == "user", role == "notice":
 		return rowPlain
 	case isToolRecord(m):
-		if group, ok := r.sshCommands[i]; ok {
+		if group, ok := r.commandGroups[i]; ok {
 			if group.count == 0 {
 				return rowSkipped
 			}
-			return rowSSHCommandGroup
+			return rowRunGroup
 		}
 		if r.foldsInto(i) {
 			return rowSkipped
-		}
-		switch {
-		case r.trimmedCounts[i] > 0:
-			return rowPlain
-		case isFoldableReadTool(m):
-			return rowReadGroup
-		case isFoldableCommand(m), isFoldablePTC(m):
-			return rowCommandGroup
 		}
 		return rowPlain
 	}
@@ -337,11 +291,7 @@ func (r *transcriptRows) toolOwner(index int) int {
 	if r.kindAt(index) != rowSkipped {
 		return index
 	}
-	if group, ok := r.sshCommands[index]; ok {
-		if group.count == 0 && sshCommandAwaitingArgs(r.t.Messages[index]) {
-			return -1
-		}
-	} else if !r.foldsInto(index) {
+	if !r.foldsInto(index) {
 		return -1
 	}
 	starts := r.t.blockStarts()

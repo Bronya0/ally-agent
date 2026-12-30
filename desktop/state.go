@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -299,8 +300,7 @@ type chatUI struct {
 	ToolOpen            map[string]bool
 	toolShines          map[int]uikit.ActivityShine
 	shineCleanup        time.Time
-	toolExtra           map[string]int
-	groupScroll         map[string]*ui.ScrollState
+	groupScroll         map[string]*toolPanelScroll
 	CommandDetails      map[string]*commandDetail
 	GroupOpen           map[string]bool
 	CmdOpen             surfaceState
@@ -790,16 +790,35 @@ func (a *desktop) prefsSaveResult(err error, notice []string) {
 // panelScroll is the entry list's scroll state of an open group, kept across
 // the rebuilds a tool event causes: without it every event put the reader back
 // at the top of the rows they were reading.
-func (st *chatUI) panelScroll(key string) *ui.ScrollState {
+type toolPanelScroll struct {
+	scroll *ui.ScrollState
+	count  int
+}
+
+func (st *chatUI) panelScrollState(key string) *toolPanelScroll {
 	if st.groupScroll == nil {
-		st.groupScroll = map[string]*ui.ScrollState{}
+		st.groupScroll = map[string]*toolPanelScroll{}
 	}
-	s := st.groupScroll[key]
-	if s == nil {
-		s = ui.NewScrollState()
-		st.groupScroll[key] = s
+	p := st.groupScroll[key]
+	if p == nil {
+		p = &toolPanelScroll{scroll: ui.NewScrollState()}
+		st.groupScroll[key] = p
 	}
-	return s
+	return p
+}
+
+func (st *chatUI) panelScroll(key string) *ui.ScrollState { return st.panelScrollState(key).scroll }
+
+// TrackScroll restores the previous offset when a transcript fragment remounts.
+// On append, keep a reader who was at the end at the new end instead.
+func (st *chatUI) commandPanelScroll(key string, count int) *ui.ScrollState {
+	p := st.panelScrollState(key)
+	pos := ui.Untrack(func() [2]float32 { return [2]float32{p.scroll.Y(), p.scroll.MaxY()} })
+	if count > p.count && pos[0] >= pos[1]-0.5 {
+		p.scroll.ScrollTo(0, math.MaxFloat32)
+	}
+	p.count = count
+	return p.scroll
 }
 
 // releasePanelScroll forgets a group's offset once the panel is closed.
@@ -811,15 +830,4 @@ func (st *chatUI) releasePanelScroll(key string) {
 	if len(st.groupScroll) == 0 {
 		st.groupScroll = nil
 	}
-}
-
-func (st *chatUI) setToolGroupExtra(key string, n int) {
-	if n <= 0 {
-		delete(st.toolExtra, key)
-		return
-	}
-	if st.toolExtra == nil {
-		st.toolExtra = make(map[string]int)
-	}
-	st.toolExtra[key] = n
 }

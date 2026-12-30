@@ -105,7 +105,7 @@ func (a *desktop) settingsToolScope(scope builtinToolSettings) {
 	}
 	uikit.FormCardWithAction(cardKey, scope.title, scope.note, func() {
 		a.viewRegion(master, func() {
-			tools := a.settingsToolInventory(scope.child)
+			tools := a.settingsToolInventory()
 			available, enabled := false, false
 			for _, tool := range tools {
 				if !a.toolSettingAvailable(tool, scope.child) {
@@ -142,24 +142,14 @@ func (a *desktop) settingsToolScope(scope builtinToolSettings) {
 	}, a.secondaryInk()).Style(style.MaxWidth(settingsMaxWidth))
 }
 
-func (a *desktop) settingsToolInventory(child bool) []backend.ToolDefinitionSummary {
-	// This view manages only built-ins. Do not duplicate large MCP inventories
-	// (especially when inserting the child-only directory inspection tool).
+func (a *desktop) settingsToolInventory() []backend.ToolDefinitionSummary {
 	tools := make([]backend.ToolDefinitionSummary, 0, 40)
-	hasListFiles := false
 	for i := range a.toolInventory {
 		tool := &a.toolInventory[i]
 		if !isBuiltinToolEntry(*tool) {
 			continue
 		}
 		tools = append(tools, *tool)
-		if child && toolshared.NormalizeName(tool.Name) == "list_files" {
-			hasListFiles = true
-		}
-	}
-	if child && len(a.toolInventory) > 0 && !hasListFiles {
-		// Directory inspection is declared only for children, not in ListTools.
-		tools = append(tools, backend.ToolDefinitionSummary{Name: "list_files", Source: "built-in"})
 	}
 	return tools
 }
@@ -191,9 +181,6 @@ func (a *desktop) subagentToolBlockReason(tool backend.ToolDefinitionSummary) st
 	}
 	if tool.AvailabilityReason != "" {
 		return locales.Text(tool.AvailabilityReason)
-	}
-	if toolshared.NormalizeName(tool.Name) == "list_files" && slices.ContainsFunc(a.configDraft.DisabledTools, builtinNameMatches("read")) {
-		return locales.Text("先启用内置的「读取文件」。")
 	}
 	if a.builtinToolDependencyBlocked(tool) || slices.ContainsFunc(a.configDraft.DisabledTools, builtinNameMatches(tool.Name)) {
 		return locales.Text("内置工具中已关闭")
@@ -321,7 +308,7 @@ func (a *desktop) settingsToolsGrid(scope builtinToolSettings) {
 	// The region is rebuilt on inventory or search changes, not per paint.
 	holder := ui.Column().Key(scope.prefix + "-tools-list").Style(style.Gap(gapInline))
 	query := strings.ToLower(strings.TrimSpace(*scope.query))
-	inventory := a.settingsToolInventory(scope.child)
+	inventory := a.settingsToolInventory()
 	tools := builtinToolListsFor(inventory, query)
 	holder.Children(func() {
 		render := func(tool backend.ToolDefinitionSummary) {
@@ -377,7 +364,7 @@ func (a *desktop) settingsToolsGrid(scope builtinToolSettings) {
 
 var builtinToolLabels = map[string]string{
 	"read": "读取文件", "edit": "编辑文件", "create": "创建文件", "delete": "删除路径", "command": "执行命令",
-	"list_files": "列目录", "screenshot": "截图", "image_generate": "生成图片", "image_edit": "编辑图片",
+	"screenshot": "截图", "image_generate": "生成图片", "image_edit": "编辑图片",
 	"service": "后台服务", "wait": "等待", "ask": "提问", "suggest": "建议", "scheduled_task": "计划任务",
 	"fetch": "网络请求", "http_request": "网络请求", "web_fetch": "抓取网页", "remote_read": "远程读取", "remote_edit": "远程编辑",
 	"remote_create_file": "远程创建", "remote_delete_path": "远程删除", "remote_run_command": "远程命令",

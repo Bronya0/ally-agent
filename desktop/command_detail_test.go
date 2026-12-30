@@ -65,7 +65,7 @@ func TestCommandGroupCollapseReleasesChildResults(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{ID: "release", Messages: []map[string]any{groupCommand("child", "command", "success"), groupCommand("peer", "command", "success")}}
 	st := conv.uiState()
-	st.ToolOpen["release-commandgroup-0"] = true
+	st.ToolOpen["release-explore-0"] = true
 	st.ToolOpen["child"] = true
 	st.CommandDetails = map[string]*commandDetail{"child": {Result: map[string]any{"_text": "CACHED_RESULT"}}}
 	tt := ui.NewTester(func() {
@@ -76,7 +76,7 @@ func TestCommandGroupCollapseReleasesChildResults(t *testing.T) {
 	if !tt.HasText("CACHED_RESULT") {
 		t.Fatal("test requires expanded child")
 	}
-	if err := tt.Click("命令分组 release-commandgroup-0"); err != nil {
+	if err := tt.Click("工具分组 release-explore-0"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

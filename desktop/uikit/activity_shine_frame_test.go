@@ -19,7 +19,7 @@ func TestActivityRichTextSchedulesShineFrames(t *testing.T) {
 	}, 360, 60)
 	t.Cleanup(tt.Close)
 	before := tt.Stats().Frames
-	tt.Advance(ActivityShineDelay + ActivityShineSweep/2)
+	tt.Advance(ActivityShineSweep / 2)
 	if frames := tt.Stats().Frames - before; frames <= 2 {
 		t.Fatalf("shine did not schedule successive frames: %d", frames)
 	}
@@ -35,15 +35,15 @@ func TestActivityShineFrame(t *testing.T) {
 		reduce  bool
 		want    activityShineFrame
 	}{
-		{name: "static", elapsed: ActivityShineDelay},
-		{name: "delay", shine: live, elapsed: ActivityShineDelay / 2, want: activityShineFrame{after: ActivityShineDelay / 2}},
-		{name: "first frame schedules animation", shine: live, elapsed: ActivityShineDelay, want: activityShineFrame{animate: true}},
-		{name: "sweep", shine: live, elapsed: ActivityShineDelay + ActivityShineSweep/2, want: activityShineFrame{phase: 0.5, strength: 1, animate: true}},
-		{name: "rest", shine: live, elapsed: ActivityShineDelay + ActivityShineSweep, want: activityShineFrame{after: ActivityShineCycle - ActivityShineSweep}},
-		{name: "next sweep", shine: live, elapsed: ActivityShineDelay + ActivityShineCycle, want: activityShineFrame{strength: 1, animate: true}},
-		{name: "reduce motion", shine: live, elapsed: ActivityShineDelay + ActivityShineSweep/2, reduce: true},
-		{name: "completion tail", shine: live.Finish(start.Add(ActivityShineDelay + ActivityShineSweep/2)), elapsed: ActivityShineDelay + ActivityShineSweep*3/4, want: activityShineFrame{phase: 0.75, strength: 1, animate: true}},
-		{name: "completion stops", shine: live.Finish(start.Add(ActivityShineDelay + ActivityShineSweep/2)), elapsed: ActivityShineDelay + ActivityShineSweep},
+		{name: "static", elapsed: 0},
+		{name: "before start", shine: live, elapsed: -time.Millisecond, want: activityShineFrame{after: time.Millisecond}},
+		{name: "first frame schedules animation", shine: live, elapsed: 0, want: activityShineFrame{animate: true}},
+		{name: "sweep", shine: live, elapsed: ActivityShineSweep / 2, want: activityShineFrame{phase: 0.5, strength: 1, animate: true}},
+		{name: "rest", shine: live, elapsed: ActivityShineSweep, want: activityShineFrame{after: ActivityShineCycle - ActivityShineSweep}},
+		{name: "next sweep", shine: live, elapsed: ActivityShineCycle, want: activityShineFrame{strength: 1, animate: true}},
+		{name: "reduce motion", shine: live, elapsed: ActivityShineSweep / 2, reduce: true},
+		{name: "completion tail", shine: live.Finish(start.Add(ActivityShineSweep / 2)), elapsed: ActivityShineSweep * 3 / 4, want: activityShineFrame{phase: 0.75, strength: 1, animate: true}},
+		{name: "completion stops", shine: live.Finish(start.Add(ActivityShineSweep / 2)), elapsed: ActivityShineSweep},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.shine.frame(start.Add(tc.elapsed), tc.reduce); got != tc.want {
@@ -51,7 +51,7 @@ func TestActivityShineFrame(t *testing.T) {
 			}
 		})
 	}
-	fading := live.frame(start.Add(ActivityShineDelay+ActivityShineFade/2), false)
+	fading := live.frame(start.Add(ActivityShineFade/2), false)
 	if fading.strength != 0.5 || !fading.animate || fading.phase <= 0 {
 		t.Fatalf("fade did not advance: %+v", fading)
 	}

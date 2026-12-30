@@ -112,7 +112,7 @@ func TestListFilesMetadataUsesHiddenDirectoryRules(t *testing.T) {
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: root}
 
-	modelView, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: ".git", IncludeHidden: true, IncludeIgnored: true, ModelFacing: true})
+	modelView, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: ".git", IncludeHidden: true, IncludeIgnored: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestListFilesListsInsideIgnoredDirectory(t *testing.T) {
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: root}
 
-	atRoot, err := app.listFilesWithConfig(cfg, ListFilesRequest{ModelFacing: true})
+	atRoot, err := app.listFilesWithConfig(cfg, ListFilesRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestListFilesListsInsideIgnoredDirectory(t *testing.T) {
 		}
 	}
 
-	inside, err := app.listFilesWithConfig(cfg, ListFilesRequest{ModelFacing: true, Path: ".tmp/scratch"})
+	inside, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: ".tmp/scratch"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -311,7 +311,7 @@ func TestListFilesFollowsSymlinkedDirectoryRoot(t *testing.T) {
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: root}
 
-	got, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: "link", ModelFacing: true})
+	got, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: "link"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,13 +348,13 @@ func TestListFilesChecksSymlinkTargetScope(t *testing.T) {
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: root}
 	for _, path := range []string{home, "alias", filepath.Join("parent", filepath.Base(home))} {
-		_, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: path, ModelFacing: true})
+		_, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: path})
 		if toolErrorCode(err) != "E_SEARCH_ROOT_BLOCKED" {
 			t.Fatalf("listing %q must block the home traversal, got %v", path, err)
 		}
 	}
 	// A workspace selected through a symlink retains its own traversal scope.
-	got, err := app.listFilesWithConfig(ConfigState{Workspace: filepath.Join(root, "alias")}, ListFilesRequest{ModelFacing: true})
+	got, err := app.listFilesWithConfig(ConfigState{Workspace: filepath.Join(root, "alias")}, ListFilesRequest{})
 	if err != nil || len(got.Entries) != 1 || got.Entries[0].Name != "personal.txt" {
 		t.Fatalf("symlinked workspace must remain listable: %+v, %v", got, err)
 	}
@@ -372,7 +372,7 @@ func TestWorkspaceMapAndListFilesShareNestedIgnoreRules(t *testing.T) {
 	tree := buildWorkspaceMapContext(root)
 	app := newIsolatedTestApp(t)
 	cfg := ConfigState{Workspace: root}
-	listing, err := app.listFilesWithConfig(cfg, ListFilesRequest{MaxDepth: 4, ModelFacing: true})
+	listing, err := app.listFilesWithConfig(cfg, ListFilesRequest{MaxDepth: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func TestWorkspaceMapAndListFilesShareNestedIgnoreRules(t *testing.T) {
 	if !strings.Contains(tree, "visible/") || !strings.Contains(listed, "src/visible/keep.go") {
 		t.Fatalf("visible directory lost: %q %q", tree, listed)
 	}
-	explicit, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: "src/build", ModelFacing: true})
+	explicit, err := app.listFilesWithConfig(cfg, ListFilesRequest{Path: "src/build"})
 	if err != nil || len(explicit.Entries) != 1 || explicit.Entries[0].Name != "ignored.go" {
 		t.Fatalf("explicit ignored subtree: %+v %v", explicit, err)
 	}

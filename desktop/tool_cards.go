@@ -45,7 +45,7 @@ var toolTable = map[string]toolDescriptor{
 	"delete":             {"Delete", true, false, "trash"},
 	"remote_delete_path": {"Delete", true, true, "trash"},
 	"command":            {"Command", true, true, "terminal"},
-	"remote_run_command": {"Command", true, true, "terminal"},
+	"remote_run_command": {"Command", true, true, "ssh"},
 	"grep":               {"Grep", false, false, "search"},
 	"list":               {"List", true, false, "list"},
 	"fetch":              {"Fetch", false, true, "globe"},
@@ -308,33 +308,12 @@ func isFoldableReadTool(m map[string]any) bool {
 	return false
 }
 
-// toolGroupEntry is one tree item in a consecutive read/search/list/command/PTC
-// run. Each call has one purpose row; batch files and command output are
-// disclosed only when the user opens that call.
-// The panel is sized by the rows it draws, capped at groupScrollMaxHeight: a
-// guessed height left blank bands under short details and clipped long ones.
-const groupScrollMaxHeight float32 = 360
-
-type toolGroupEntry struct {
-	index   int
-	number  int
-	message map[string]any
-	name    string
-	verb    string
-	title   string
-	purpose string
-	args    map[string]any
-	summary string
-	detail  string
-	state   string
-}
-
 func isFoldablePTC(m map[string]any) bool {
 	return readGrepGroupName(m) == "run_code" && !isMCPDisplayTool(m)
 }
 
 func isFoldableToolGroupItem(m map[string]any) bool {
-	return isToolRecord(m) && str(m, "trimmedReason") == "" && (isFoldableReadTool(m) || isFoldableCommand(m) || isFoldablePTC(m))
+	return isToolRecord(m) && str(m, "trimmedReason") == "" && !isMCPDisplayTool(m) && (isCommandKind(readGrepGroupName(m)) || isFoldableReadTool(m) || isFoldablePTC(m))
 }
 
 func readGrepGroupName(m map[string]any) string {
@@ -421,210 +400,6 @@ func toolGroupResultSummary(name string, result map[string]any) string {
 	return ""
 }
 
-// toolActivityGroupCard draws one card for a consecutive run of read, grep,
-// list, command and PTC calls. The head message decides the wording; entries load
-// their output only when opened. a11yLabel prefixes the hidden control label
-// so the header stays findable by tests and assistive tooling.
-func (a *desktop) toolActivityGroupCard(t *conversation, index int) {
-	if index < 0 || index >= len(t.Messages) || !isFoldableToolGroupItem(t.Messages[index]) {
-		return
-	}
-	members := t.cachedTranscriptRows().groupMembers(index)
-	if len(members) == 1 {
-		entry := a.toolGroupEntries(t, members)[0]
-		if boolOf(entry.message, "argsStreaming") && (entry.state == "running" || entry.state == "pending") {
-			entry.title, entry.summary = "", ""
-		}
-		if entry.name == "command" {
-			a.toolGroupCommandDetail(t, entry, "")
-		} else {
-			a.toolGroupReadEntry(t, entry, "")
-		}
-		return
-	}
-	headIsCommand := isFoldableCommand(t.Messages[index])
-	baseLabel := locales.Text("读取分组 ")
-	groupType := "readgroup"
-	if headIsCommand {
-		groupType, baseLabel = "commandgroup", locales.Text("命令分组 ")
-	} else if isFoldablePTC(t.Messages[index]) {
-		groupType, baseLabel = "ptcgroup", locales.Text("工具分组 ")
-	}
-	key := fmt.Sprintf("%s-%s-%d", t.ID, groupType, index)
-	st := t.uiState()
-	open, remembered := st.ToolOpen[key]
-	if !remembered {
-		// When the second call joins, keep a detail the user already opened.
-		open = st.ToolOpen[toolCardKey(t, index, t.Messages[index])]
-	}
-	extra := func() int { return st.toolExtra[key] }
-	if !open {
-		st.setToolGroupExtra(key, 0)
-		st.releasePanelScroll(key)
-	}
-
-	summary := summarizeToolGroup(t, members)
-	rowLabel := baseLabel + key
-	if summary.mixed {
-		rowLabel = locales.Text("工具分组 ") + key
-	}
-	// Collapsing the group forgets its children's own disclosure state; both the
-	// header toggle and "Show less" drop it for the rows they hide.
-	collapseChildren := func(indices []int) {
-		for _, i := range indices {
-			child := toolCardKey(t, i, t.Messages[i])
-			delete(st.ToolOpen, child)
-			delete(st.ToolOpen, child+"-purpose")
-			delete(st.CommandDetails, child)
-		}
-	}
-
-	// Only an open group decodes its calls, and only those it shows: a closed
-	// header reads the few purposes it previews itself, and a long run is
-	// decoded once for both the header and the panel.
-	var entries []toolGroupEntry
-	shown := len(members)
-	if open {
-		shown = min(len(members), 100+extra())
-		entries = a.toolGroupEntries(t, members[:shown])
-	}
-
-	container := ui.Column().Key("tool-"+key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
-
-	container.Children(func() {
-		row := a.toolGroupHeader(t, key, rowLabel, members, summary, entries, open)
-		row.OnClick(func() {
-			defer t.refreshTranscriptStructure(index)
-			st.ToolOpen[key] = !open
-			a.holdTranscriptPlace()
-			if open {
-				st.releasePanelScroll(key)
-				collapseChildren(members)
-			}
-		})
-
-		uikit.RevealStill(open, func() {
-			// The panel is sized by the rows it draws, capped: a guessed height
-			// left a blank band under short details. Its offset is tracked per group
-			// so a rebuild after a tool event keeps the rows being read.
-			ui.ScrollView().Key(key+"-entries").TrackScroll(st.panelScroll(key)).Style(style.Width(style.Fill), style.MaxHeight(groupScrollMaxHeight), style.NoShrink(true)).Children(func() {
-				ui.Column().Style(uikit.ActivityTreeStyle()).Children(func() {
-					for n, entry := range entries {
-						prefix := uikit.BranchPrefix(n == len(entries)-1)
-						if entry.name == "command" {
-							a.toolGroupCommandEntry(t, entry, prefix)
-							continue
-						}
-						a.toolGroupReadEntry(t, entry, prefix)
-					}
-				})
-			})
-			if len(members) > shown {
-				transcriptAction(key+"-more", "Show more").OnClick(func() {
-					st.setToolGroupExtra(key, extra()+100)
-					t.refreshTranscriptStructure(index)
-					a.holdTranscriptPlace()
-				})
-			}
-			if extra() > 0 {
-				transcriptAction(key+"-less", "Show less").OnClick(func() {
-					a.holdTranscriptPlace()
-					st.setToolGroupExtra(key, 0)
-					defer t.refreshTranscriptStructure(index)
-					collapseChildren(members[min(100, len(members)):])
-				})
-			}
-		}).Key(key + "-reveal")
-	})
-}
-
-// toolGroupEntries decodes the calls listed in members, in order.
-func (a *desktop) toolGroupEntries(t *conversation, members []int) []toolGroupEntry {
-	if len(members) == 0 {
-		return nil
-	}
-	entries := make([]toolGroupEntry, 0, len(members))
-	for pos, i := range members {
-		m := t.Messages[i]
-		name := readGrepGroupName(m)
-		state := toolState(m)
-		key := toolCardKey(t, i, m)
-		if name == "command" && state == "success" {
-			result := toolResult(m)
-			if num(result, "exitCode") != 0 || boolOf(result, "timedOut") {
-				state = "error"
-			}
-		}
-		if name == "command" && !t.uiState().ToolOpen[key+"-purpose"] && !t.uiState().ToolOpen[key] {
-			// The purpose row can be opened separately from its command text.
-			if purpose := toolPurpose(m, nil); purpose != "" {
-				entries = append(entries, toolGroupEntry{index: i, number: pos + 1, message: m, name: name, verb: "Command", purpose: purpose, state: state})
-				continue
-			}
-		}
-		args := toolCardArgs(name, m, t.uiState().ToolOpen[key])
-		title := toolArgSummary(name, args)
-		if name == "read" && title == "" && !t.uiState().ToolOpen[key] {
-			if n := gjson.Get(str(m, "args"), "paths.#").Int(); n > 0 {
-				title = fmt.Sprintf("%d paths", n)
-			}
-		}
-		if title == "" {
-			// A trimmed card's arguments are gone; its stored title is all that is
-			// left to name it.
-			title = str(m, "title")
-		}
-		if name == "command" {
-			entries = append(entries, toolGroupEntry{index: i, number: pos + 1, message: m, name: name, verb: "Command", title: title, purpose: toolPurpose(m, args), args: args, state: state})
-			continue
-		}
-		entry := toolGroupEntry{index: i, number: pos + 1, message: m, name: name, title: title, purpose: toolPurpose(m, args), args: args, state: state}
-		switch name {
-		case "run_code":
-			entry.verb = "PTC"
-		case "grep":
-			entry.verb = "Grep"
-		case "list":
-			entry.verb = "List"
-		default:
-			entry.verb = "Read"
-		}
-		result := toolResult(m)
-		entry.summary = toolGroupResultSummary(name, result)
-		if state == "error" {
-			entry.detail = str(result, "error")
-			if entry.detail == "" {
-				entry.detail = str(m, "error")
-			}
-		}
-		// A batch is one call, even when it read many files. Legacy calls
-		// without purpose still get a useful path/count fallback.
-		if isReadKind(name) {
-			files := list(result, "files")
-			if len(list(result, "missing")) > 0 {
-				entry.state = "error"
-			}
-			for _, raw := range files {
-				if file, ok := raw.(map[string]any); ok && str(file, "error") != "" {
-					entry.state = "error"
-				}
-			}
-			if len(files) == 1 {
-				if file, ok := files[0].(map[string]any); ok {
-					if entry.title == "" {
-						entry.title = str(file, "path")
-					}
-					entry.summary = toolGroupReadSummary(file)
-				}
-			} else if len(files) > 1 && entry.title == "" {
-				entry.title = fmt.Sprintf("%d files", len(files))
-			}
-		}
-		entries = append(entries, entry)
-	}
-	return entries
-}
-
 // toolGroupCompactedChip labels an entry whose arguments and result were
 // replaced by a local trim, and keeps the excerpt it was replaced with on hover:
 // the group row no longer draws that body anywhere else.
@@ -632,136 +407,6 @@ func toolGroupCompactedChip(m map[string]any) {
 	chip := neutralChip(fastCompactChip)
 	if body := str(m, "body"); body != "" {
 		uikit.Tooltip(chip, body)
-	}
-}
-
-func (a *desktop) toolGroupCommandEntry(t *conversation, entry toolGroupEntry, prefix string) {
-	if entry.purpose == "" {
-		a.toolGroupCommandDetail(t, entry, prefix)
-		return
-	}
-	key := toolCardKey(t, entry.index, entry.message)
-	open := t.uiState().ToolOpen[key+"-purpose"] || t.uiState().ToolOpen[key]
-	a.toolPurposeDisclosure(key+"-purpose", prefix, entry.name, entry.purpose, entry.state, t.uiState().toolShine(entry.index, entry.state), func() {
-		if !open {
-			renderToolElapsed(entry.name, entry.message, toolResult(entry.message), entry.state, false, a.secondaryInk())
-		}
-	}, entry.number, open).OnClick(func() {
-		defer t.refreshTranscriptStructure(entry.index)
-		t.uiState().ToolOpen[key+"-purpose"] = !open
-		a.holdTranscriptPlace()
-		if open {
-			delete(t.uiState().ToolOpen, key)
-			delete(t.uiState().CommandDetails, key)
-		}
-	})
-	if open {
-		a.toolGroupCommandDetail(t, entry, " ")
-	}
-}
-
-func commandResultSuffix(result map[string]any, attrs style.Attr, ink style.Color) {
-	var resultParts []string
-	if code, exists := result["exitCode"]; exists {
-		resultParts = append(resultParts, fmt.Sprintf("exit %v", code))
-	}
-	if boolOf(result, "timedOut") {
-		resultParts = append(resultParts, locales.Text("超时"))
-	}
-	if boolOf(result, "promotedToService") {
-		resultParts = append(resultParts, locales.Text("已转后台服务"))
-	}
-	if len(resultParts) > 0 {
-		suffix := "(" + strings.Join(resultParts, "  ") + ")"
-
-		text := short(suffix, 72)
-		label := ui.Text(text).Style(attrs, style.TextColor(ink), style.SingleLine(true), style.NoShrink(true))
-		uikit.OverflowTooltip(label, text, suffix)
-	}
-}
-
-func (a *desktop) toolGroupCommandDetail(t *conversation, entry toolGroupEntry, prefix string) {
-	m := entry.message
-	key := toolCardKey(t, entry.index, m)
-	state := entry.state
-	result := toolResult(m)
-	open := t.uiState().ToolOpen[key]
-	ink := a.secondaryInk()
-	iconInk := branchIconInk(ink, state == "error")
-	command := entry.title
-	if command == "" {
-		command = locales.Text("命令")
-	}
-	inset := toolTreeInset
-	switch prefix {
-	case "":
-		inset = 0
-	case " ":
-		inset = 16 // Nested command under its purpose.
-	}
-	label := locales.Text("命令结果 ") + key
-	if prefix != "" {
-		label += " " + toolStatusLabel(state) + " " + short(command, 120)
-	}
-	var button ui.Element
-	if prefix == "" {
-		button = a.singlePurposeHeader(t, entry, key, label, open)
-	} else {
-		button = uikit.ActivityBranchHeader(key+"-group-row", label, inset, 8, gapInline)
-		button.Children(func() {
-
-			attrs := uikit.ActivityDetailStyle()
-			uikit.BranchMarker(prefix, monoFamily, ink)
-			commandRow := ui.Row().Key(key+"-group-command-text").Style(style.Grow(1), style.MinWidth(0), style.Gap(gapInline), style.Align(style.Center))
-			commandRow.Children(func() {
-				toolIcon(entry.name, iconInk)
-				if prefix != " " {
-					ui.Text(fmt.Sprintf("%d.", entry.number)).Style(attrs, style.TextColor(ink), style.NoShrink(true))
-				}
-
-				textStyle := style.Of(attrs, style.Font(monoFamily))
-				var shine uikit.ActivityShine
-				if prefix != " " {
-					shine = t.uiState().toolShine(entry.index, state)
-				}
-				uikit.ActivityLiveText(command, ink, shine, style.Of(textStyle, style.SingleLine(true), style.MinWidth(0), style.Grow(1), style.Shrink(1))).TooltipTruncated()
-				if boolOf(m, "fastCompacted") {
-					toolGroupCompactedChip(m)
-				}
-				commandResultSuffix(result, attrs, ink)
-				renderToolElapsed(entry.name, m, result, state, false, ink)
-			})
-			a.toolStatusIndicator(state)
-			caret := "chevron"
-			if open {
-				caret = "chevrondown"
-			}
-
-			iconGlyph(caret, sizeCaretRow).Style(style.NoShrink(true), style.TextColor(a.secondaryInk()))
-		})
-	}
-	button.OnClick(func() {
-		defer t.refreshTranscriptStructure(entry.index)
-		t.uiState().ToolOpen[key] = !open
-		a.holdTranscriptPlace()
-		if open {
-			delete(t.uiState().CommandDetails, key)
-		} else if state != "pending" && state != "running" {
-			a.loadCommandDetail(t, entry.index, key)
-		}
-	})
-
-	if open {
-		ui.Row().Key(key+"-group-output-row").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(gapInline)).Children(func() {
-
-			ui.Text(" ").Style(style.Padding(0, 8, 0, inset), style.Font(monoFamily), style.FontSize(fsSmall), style.TextColor(a.secondaryInk()))
-			ui.Column().Key(key+"-group-output").Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(0, 8, 0, 0)).Children(func() {
-				if prefix == "" && entry.title != "" {
-					toolCodeWindowHeight(key+"-source", entry.title, true, "command.sh", 100, true, ink)
-				}
-				a.commandDetailView(t, entry.index, key, entry.args, m)
-			})
-		})
 	}
 }
 
@@ -2228,16 +1873,6 @@ func tailLines(s string, n int) string {
 		start = previous + 1
 	}
 	return s[start:end]
-}
-
-func isFoldableCommand(m map[string]any) bool {
-	if str(m, "role") != "tool_call" && str(m, "toolCallId") == "" {
-		return false
-	}
-	// Membership depends on tool kind, never execution state: pending and
-	// streaming calls enter the same group they keep after completion. Only the
-	// local command joins a group; SSH commands keep their own card.
-	return toolKind(toolMessageName(m)) == "command"
 }
 
 func toolDurationLabel[V ui.StringValue](value V, ink style.Color) {

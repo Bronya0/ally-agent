@@ -37,6 +37,7 @@ type toolCall struct {
 	sessionID string
 	name      string
 	args      []byte
+	purpose   string
 }
 
 // toolSpecs 在 init 里填，不用 var 初始化式：表里的执行体会一路调到 executeTool，
@@ -57,7 +58,6 @@ func init() {
 		"command":            {execute: execCommand, model: modelBodyCommand, summary: summaryCommand},
 		"remote_run_command": {execute: execRemoteRunCommand, model: modelBodyCommand, summary: summaryCommand},
 		"grep":               {model: modelBodyGrep, summary: summaryGrep},
-		"list_files":         {execute: execListFiles, model: modelBodyListFiles, summary: summaryListFiles},
 
 		// 旧名字的历史调用：本地编辑工具合并成 edit 之前的两种模式。
 		"replace_exact": {model: modelBodyEdit, summary: summaryEditResult},
@@ -174,17 +174,6 @@ func modelBodyBatchRead(name string, result *toolResult, fullJSON string) string
 		return modelFallbackResult(name, result.Data, fullJSON)
 	}
 	return renderReadResultForModel(r)
-}
-
-func modelBodyListFiles(name string, result *toolResult, fullJSON string) string {
-	// The UI explorer consumes the full FileEntry structs (name/size/
-	// modTime/symlink); the model only needs the tree shape: a plain path
-	// list (trailing slash marks directories) below the result metadata.
-	var r ListFilesResult
-	if !decodeToolData(result.Data, &r) {
-		return modelFallbackResult(name, result.Data, fullJSON)
-	}
-	return renderListFilesResultForModel(r)
 }
 
 func modelBodyScreenshot(name string, result *toolResult, fullJSON string) string {
@@ -478,14 +467,6 @@ func summaryScheduledTask(result *toolResult) string {
 			return "deleted " + r.Deleted
 		}
 		return fmt.Sprintf("%d scheduled tasks", r.Count)
-	}
-	return ""
-}
-
-func summaryListFiles(result *toolResult) string {
-	var r ListFilesResult
-	if decodeToolData(result.Data, &r) {
-		return fmt.Sprintf("%d entries", r.Count)
 	}
 	return ""
 }

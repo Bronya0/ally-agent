@@ -420,10 +420,13 @@ func TestTempWorkspaceTaskCreationWarns(t *testing.T) {
 		t.Fatalf("normal workspace scheduled task must not warn: %+v", normal)
 	}
 
-	serviceArgs := []byte(`{"action":"start","description":"temp worker","command":"echo ok"}`)
+	serviceArgs := []byte(`{"action":"start","purpose":"temp worker","command":"echo ok"}`)
 	service := app.executeTool(ctx, cfg, "s", "service", serviceArgs)
 	if !service.OK || len(service.Warnings) == 0 {
 		t.Fatalf("temp workspace service must carry a warning: %+v", service)
+	}
+	if info, ok := service.Data.(ServiceInfo); !ok || info.Description != "temp worker" {
+		t.Fatalf("service start did not persist purpose as description: %+v", service)
 	}
 	if text := compactToolResultForModel("service", service, ""); !strings.Contains(text, "warnings=") {
 		t.Fatalf("model result lost warning: %s", text)

@@ -202,8 +202,6 @@ func renderWaitResultForModel(r WaitResult) string {
 	if !r.Completed {
 		header += " | interrupted"
 	}
-	// The reason is a required argument the model just wrote, so echoing it
-	// here would store the same sentence twice in history.
 	return header
 }
 
@@ -735,36 +733,6 @@ func renderScreenshotResultForModel(r ScreenshotResult) string {
 	return fmt.Sprintf("// screenshot | source=%s | window=%d | title=%s | display=%d | rect=%d,%d,%d,%d | size=%dx%d | scaled=%t | image=attached", strconv.Quote(r.Source), r.WindowID, strconv.Quote(r.Title), r.Display, r.X, r.Y, r.SourceWidth, r.SourceHeight, r.Width, r.Height, r.Scaled)
 }
 
-func renderListFilesResultForModel(r ListFilesResult) string {
-	header := fmt.Sprintf("// list_files | count=%d", r.Count)
-	if r.Truncated {
-		header += " | truncated"
-	}
-	var rows []string
-	for _, e := range r.Entries {
-		if e.MoreFiles > 0 {
-			parent := strings.TrimSuffix(e.Path, "+more")
-			if parent == "" {
-				parent = "./"
-			}
-			rows = append(rows, fmt.Sprintf("%s+%d more files", neutralizeRowBreaks(parent), e.MoreFiles))
-			continue
-		}
-		path := neutralizeRowBreaks(e.Path)
-		if e.Dir {
-			path += "/"
-		}
-		rows = append(rows, path)
-	}
-	if r.Count == 0 {
-		rows = append(rows, "No visible entries (empty, or only hidden/gitignored entries).")
-	}
-	if r.Truncated {
-		rows = append(rows, "Entry limit reached; narrow the path to see the rest.")
-	}
-	return modelResultBody(header, strings.Join(rows, "\n"))
-}
-
 const editNoRereadNote = "The file now matches your changes; do not reread solely to confirm the write. Reread before a later line-number edit if the required lines are no longer known or may have changed."
 
 func renderMultiEditResultForModel(r MultiEditResult) string {
@@ -834,23 +802,14 @@ func renderDeleteResultForModel(r DeletePathsResult) string {
 }
 
 func renderServiceReadResultForModel(r ServiceReadResult) string {
-	output := r.Output
-	reduced := len(output) > 8*1024
-	if reduced {
-		output = tailString(output, 8*1024)
-	}
-	header := fmt.Sprintf("// service | action=read | id=%s | status=%s | shown=%d | returned=%d | buffer=%d | total=%d", strconv.Quote(r.ID), strconv.Quote(r.Status), len(output), r.ReturnedBytes, r.BufferBytes, r.TotalBytes)
+	header := fmt.Sprintf("// service | action=read | id=%s | status=%s | shown=%d | returned=%d | buffer=%d | total=%d", strconv.Quote(r.ID), strconv.Quote(r.Status), len(r.Output), r.ReturnedBytes, r.BufferBytes, r.TotalBytes)
 	if r.Truncated {
 		header += " | truncated"
 	}
-	if reduced {
-		header += " | tail-only"
+	if r.FromByte > 0 {
+		header += fmt.Sprintf(" | from-byte=%d", r.FromByte)
 	}
-	fromByte := r.FromByte + len(r.Output) - len(output)
-	if fromByte > 0 {
-		header += fmt.Sprintf(" | from-byte=%d", fromByte)
-	}
-	return modelResultBody(header, output)
+	return modelResultBody(header, r.Output)
 }
 
 func renderServiceInfoResultForModel(r ServiceInfo) string {

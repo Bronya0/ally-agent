@@ -679,10 +679,7 @@ func settleRunningToolMessages(t *conversation, status, reason string) {
 		if state != "running" && !queued {
 			continue
 		}
-		if readGrepGroupName(call) == "remote_run_command" && sshCommandAwaitingArgs(call) {
-			delete(call, "argsStreaming")
-			t.markHistoryAt(index)
-		}
+
 		// No individual receipt arrived. Freeze the elapsed frontend time
 		// at this terminal event rather than losing the visible running timer.
 		if started, ok := call["startedAt"].(time.Time); ok && !started.IsZero() && toolDuration(call, toolResult(call)) == 0 {
@@ -781,10 +778,15 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	if index >= 0 {
 		m = t.Messages[index]
 	}
-	if m != nil && (name == "tool:start" || name == "tool:update" || name == "tool:execute") {
+	terminal := name == "tool:result" || name == "tool:error"
+	wasTerminal := false
+	if m != nil {
 		switch toolState(m) {
 		case "success", "error", "cancelled":
-			return // a late nonterminal event cannot reopen a completed call
+			wasTerminal = true
+			if !terminal {
+				return // a late nonterminal event cannot reopen a completed call
+			}
 		}
 	}
 	previousOwner := t.mountedToolOwner(index)
@@ -812,26 +814,10 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		})
 		activity.shineCleanup = now.Add(uikit.ActivityShineSweep)
 	}
-	if name == "tool:start" || name == "tool:update" || name == "tool:execute" {
-		if activity.toolShines == nil {
-			activity.toolShines = make(map[int]uikit.ActivityShine)
-		}
-		if activity.toolShines[index].Start.IsZero() {
-			activity.toolShines[index] = uikit.ActivityShine{Start: now}
-		}
-	} else if name == "tool:result" || name == "tool:error" {
-		activity.finishToolShine(index, now)
-	}
-	// Tool kind, SSH target and sub-agent identity can arrive after the
+	// Tool kind and sub-agent identity can arrive after the
 	// transcript has already decided which rows open a block.
 	beforeKind := readGrepGroupName(m)
 	beforeHidden := hiddenSubagentRecord(m)
-	beforeAlias := ""
-	beforeAwaitingSSHArgs := false
-	if beforeKind == "remote_run_command" {
-		beforeAlias = sshCommandAlias(m)
-		beforeAwaitingSSHArgs = sshCommandAwaitingArgs(m)
-	}
 	beforeAgent := ""
 	if beforeKind == "subagent" {
 		beforeAgent = str(toolResult(m), "agentId")
@@ -839,8 +825,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	defer func() {
 		afterKind := readGrepGroupName(m)
 		if beforeKind != afterKind || beforeHidden != hiddenSubagentRecord(m) ||
-			(afterKind == "subagent" && beforeAgent != str(toolResult(m), "agentId")) ||
-			(afterKind == "remote_run_command" && (beforeAlias != sshCommandAlias(m) || beforeAwaitingSSHArgs != sshCommandAwaitingArgs(m))) {
+			(afterKind == "subagent" && beforeAgent != str(toolResult(m), "agentId")) {
 			t.markHistoryAt(index)
 		}
 		t.refreshTranscriptTool(index, previousOwner)
@@ -906,6 +891,24 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 		retainReadDisplaySummary(m)
 	}
 	retainCreateDisplayPreview(m)
+	// Start the sweep when a grouped title can display its purpose rather
+	// than while its raw arguments stream. A result arriving first also sweeps.
+	if !wasTerminal {
+		if activity.toolShines[index].Start.IsZero() {
+			kind := readGrepGroupName(m)
+			grouped := isFoldableToolGroupItem(m)
+			ready := kind != "" && (!grouped || toolPurpose(m, nil) != "")
+			if terminal || ready {
+				if activity.toolShines == nil {
+					activity.toolShines = make(map[int]uikit.ActivityShine)
+				}
+				activity.toolShines[index] = uikit.ActivityShine{Start: now}
+			}
+		}
+		if terminal {
+			activity.finishToolShine(index, now)
+		}
+	}
 	if toolKind(str(m, "name")) == "command" && (name == "tool:result" || name == "tool:error") {
 		key := str(m, "toolCallId")
 		if t.uiState().ToolOpen[key] {

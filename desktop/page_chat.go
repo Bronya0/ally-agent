@@ -171,10 +171,8 @@ func (a *desktop) messageRow(t *conversation, i int, rows *transcriptRows) {
 	role := str(m, "role")
 	uikit.TranscriptRow(t.transcriptKey("message", i), func(showStats func() bool) {
 		switch kind {
-		case rowReadGroup, rowCommandGroup:
-			a.toolActivityGroupCard(t, i)
-		case rowSSHCommandGroup:
-			a.sshCommandTree(t, i, rows)
+		case rowRunGroup:
+			a.commandRunTree(t, i, rows)
 		default:
 			a.messageBody(t, i, m, role)
 		}

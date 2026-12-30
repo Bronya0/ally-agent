@@ -395,7 +395,7 @@ func TestMicrocompactCountsFailedAndCancelledReceipts(t *testing.T) {
 	}}
 	h := newSubagentReportHarness(t,
 		sseChatToolCallChunk("bad", "calculate", `{"expression":"1/0"}`)+sseChatFinishChunk("tool_calls")+sseDone,
-		sseChatToolCallChunk("stop", "wait", `{"seconds":1,"reason":"cancel"}`)+sseChatFinishChunk("tool_calls")+sseDone,
+		sseChatToolCallChunk("stop", "wait", `{"seconds":1,"purpose":"cancel"}`)+sseChatFinishChunk("tool_calls")+sseDone,
 	)
 	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
 	a.runChat(ctx, "run", ChatRequest{SessionID: session, Message: "continue"}, cfg)

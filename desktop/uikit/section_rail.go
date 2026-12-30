@@ -69,6 +69,16 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 				p.Fill(r, s.Palette.Text, h/2)
 			})
 		})
+		// Anchor the preview to the actual mounted mark. Native placement
+		// measures before showing, including when the rail scrolls.
+		ui.Show(func() bool { return hot.Is(row.Index()) }, func() {
+			ui.AttachTo(button, ui.Placement{Side: ui.SideLeft, Align: s.Center, Offset: 4}, func(panel ui.Element) {
+				panel.Role(ui.RoleTooltip).IgnoreInput(true).Style(s.MaxWidth(320), s.Padding(GapField, PadCard),
+					s.Radius(RadiusCard), s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border),
+					s.Shadow(s.BoxShadow{Y: 3, Blur: 12, Color: s.RGBA(0, 0, 0, 0.15)}))
+				ui.Text(o.Text(item)).Style(s.FontSize(FontSmall), s.TextColor(s.Palette.Text), s.MaxLines(4)).Unselectable()
+			})
+		})
 	}).Label(o.Label).RowHeight(sectionStep).RowStyle(s.Of(s.Padding(0), s.Background(s.Transparent))).Style(
 		s.Position(s.Absolute), s.Right(sectionRight), s.Top(top), s.Width(sectionWidth), s.Height(height.Get),
 		ui.Animate(&ui.Transition{Animation: glide, Position: true}))
@@ -90,31 +100,5 @@ func SectionRail[T comparable](o SectionRailOptions[T]) {
 		} else {
 			markers.ScrollTo(to.index, 0, glide)
 		}
-	})
-	// Highlight immediately, but only preview a mark the pointer rests on.
-	preview := ui.NewSignal(-1)
-	ui.Watch(hover.Get, func(index, _ int) {
-		preview.Set(-1)
-		if index >= 0 {
-			ui.OnCleanup(ui.Current().After(railPreviewDelay, func() { preview.Set(index) }))
-		}
-	})
-	ui.Show(func() bool { return preview.Get() >= 0 && preview.Get() < len(o.Items()) }, func() {
-		panel := ui.Column().Role(ui.RoleTooltip).IgnoreInput(true)
-		size := panel.Size()
-		panel.Style(s.Position(s.Absolute), s.Right(sectionRight+sectionWidth+4), s.Top(func() float32 {
-			y := top() + float32(preview.Get()*sectionStep) + sectionStep/2 - scroll.Y()
-			return y - size.Get().Height/2
-		}), s.MaxWidth(320), s.Padding(GapField, PadCard), s.Radius(RadiusCard), s.Background(s.Palette.Surface),
-			s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Shadow(s.BoxShadow{Y: 3, Blur: 12, Color: s.RGBA(0, 0, 0, 0.15)}))
-		panel.Children(func() {
-			ui.Text(func() string {
-				i, items := preview.Get(), o.Items()
-				if i < 0 || i >= len(items) {
-					return ""
-				}
-				return o.Text(items[i])
-			}).Style(s.FontSize(FontSmall), s.TextColor(s.Palette.Text), s.MaxLines(4)).Unselectable()
-		})
 	})
 }
