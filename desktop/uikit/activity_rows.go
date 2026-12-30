@@ -21,6 +21,36 @@ func ActivityHeader(key any, label string, interactive bool) ui.Element {
 	return row.Key(key).Label(label).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(activityHeaderHeight), s.Gap(GapTight), s.Align(s.Center), s.Justify(s.Start))
 }
 
+// ActivityTreeMotion belongs to a mounted standalone row, outside its
+// replaceable content. A tree mounted from history needs no motion.
+type ActivityTreeMotion struct {
+	offset, fade *ui.Animated
+}
+
+func NewActivityTreeMotion() *ActivityTreeMotion {
+	// Give the original row time to clear the title before it fades in.
+	fade := ShortGlide()
+	fade.Delay = fade.Duration / 2
+	fade.Duration -= fade.Delay
+	return &ActivityTreeMotion{
+		offset: ui.NewAnimated(-(activityHeaderHeight + GapTight), ShortGlide()),
+		fade:   ui.NewAnimated(0, fade),
+	}
+}
+
+// Promote moves the entire scroll viewport so its clip follows the first
+// branch. Only the new header and additional branches should use added.
+func (m *ActivityTreeMotion) Promote() (viewport, added s.Attr) {
+	if m == nil {
+		return
+	}
+	if m.fade.Target() == 0 {
+		m.offset.Set(0)
+		m.fade.Set(1)
+	}
+	return ui.LivePose(ui.AnimatedPose{Y: m.offset}), ui.LiveOpacity(m.fade)
+}
+
 // ActivityBranchHeader keeps standalone titles full height. Indented rows
 // leave room for the sibling gap in ActivityTreeStyle instead of padding twice.
 func ActivityBranchHeader(key any, label string, inset, trailing, gap float32) ui.Element {

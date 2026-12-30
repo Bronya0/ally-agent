@@ -45,7 +45,7 @@ func renderToolCards(a *desktop, conv *conversation) *ui.Tester {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(20)).Children(func() {
 			rows := conv.cachedTranscriptRows()
 			for i := range conv.Messages {
-				a.messageRow(conv, i, rows)
+				a.messageRow(conv, i, rows, nil)
 			}
 		})
 	}, 700, 600)

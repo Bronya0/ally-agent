@@ -149,7 +149,7 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
 			rows := conv.cachedTranscriptRows()
 			for i := range conv.Messages {
-				a.messageRow(conv, i, rows)
+				a.messageRow(conv, i, rows, nil)
 			}
 		})
 	}, 680, 480)

@@ -69,12 +69,13 @@ func commandRunDetailKey(t *conversation, index int, m map[string]any) string {
 	return key
 }
 
-func (a *desktop) commandRunTree(t *conversation, index int, rows *transcriptRows) {
+func (a *desktop) commandRunTree(t *conversation, index int, rows *transcriptRows, motion *uikit.ActivityTreeMotion) {
 	group := rows.commandGroups[index]
 	if group.count == 1 {
-		a.commandRunBranch(t, index, "")
+		a.commandRunBranch(t, index, "", s.Attr{})
 		return
 	}
+	slide, added := motion.Promote()
 	key := fmt.Sprintf("%s-explore-%d", t.ID, index)
 	label := locales.Text("工具分组 ") + key
 	tree := ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight))
@@ -87,7 +88,7 @@ func (a *desktop) commandRunTree(t *conversation, index int, rows *transcriptRow
 		return a.toolTitleInk()
 	}
 	tree.Children(func() {
-		header := uikit.ActivityHeader(key+"-header", label, true).Description(toolStatusLabel(state))
+		header := uikit.ActivityHeader(key+"-header", label, true).Style(added).Description(toolStatusLabel(state))
 		header.Children(func() {
 			disclosureIcon("search", headerInk)
 			ui.Text("Explore").Style(s.FontSize(fsTool), s.TextColor(a.toolTitleInk()), s.LineHeight(1.4), s.NoShrink(true), s.NoWrap(true))
@@ -114,11 +115,13 @@ func (a *desktop) commandRunTree(t *conversation, index int, rows *transcriptRow
 		})
 		ui.Show(func() bool { return !collapsed.Get() }, func() {
 			ui.ScrollView().Key(key+"-entries").TrackScroll(t.uiState().commandPanelScroll(key, group.count)).
-				Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(commandTreeMaxHeight), s.NoShrink(true)).Children(func() {
+				Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(commandTreeMaxHeight), s.NoShrink(true), slide).Children(func() {
 				ui.Column().Key(key+"-branches").Style(uikit.ActivityTreeStyle(), s.Padding(0, 0, 0, toolTreeInset)).Children(func() {
+					var enter s.Attr
 					for i := index; i < group.end; i++ {
 						if _, ok := rows.commandGroups[i]; ok {
-							a.commandRunBranch(t, i, uikit.BranchPrefix(i == group.end-1))
+							a.commandRunBranch(t, i, uikit.BranchPrefix(i == group.end-1), enter)
+							enter = added
 						}
 					}
 				})
@@ -127,7 +130,7 @@ func (a *desktop) commandRunTree(t *conversation, index int, rows *transcriptRow
 	})
 }
 
-func (a *desktop) commandRunBranch(t *conversation, index int, prefix string) {
+func (a *desktop) commandRunBranch(t *conversation, index int, prefix string, enter s.Attr) {
 	m := t.Messages[index]
 	kind := readGrepGroupName(m)
 	local := kind == "command"
@@ -136,7 +139,7 @@ func (a *desktop) commandRunBranch(t *conversation, index int, prefix string) {
 	key := commandRunDetailKey(t, index, m)
 	title, icon := commandRunTitle(kind)
 	ink := a.secondaryInk()
-	row := ui.Row().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight))
+	row := ui.Row().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight), enter)
 	commandText := func() string {
 		if cmd := toolArgSummary(kind, toolCardArgs(kind, m, false)); cmd != "" {
 			return cmd

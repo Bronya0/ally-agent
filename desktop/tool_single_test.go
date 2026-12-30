@@ -4,8 +4,51 @@ package desktop
 import (
 	"testing"
 
+	"ally-dev/desktop/uikit"
+
 	"github.com/egoist/mygo/ui"
 )
+
+func TestSingleToolGlidesIntoGroup(t *testing.T) {
+	a := &desktop{}
+	conv := &conversation{ID: "glide"}
+	emit := func(id, args string) {
+		a.applyToolEvent(conv, "tool:update", map[string]any{"toolCallId": id, "name": "command", "args": args, "argsStreaming": true})
+	}
+	emit("one", `{"purpose":"first","command":"echo"}`)
+	tt := ui.NewTester(func() { a.chatMessages(conv, 800) }, 800, 500)
+	defer tt.Close()
+	firstY := func() float32 {
+		t.Helper()
+		r, ok := tt.Find("命令结果 one")
+		if !ok || r.H <= 0 {
+			t.Fatal("first command disappeared")
+		}
+		return r.Y
+	}
+	before := firstY()
+	emit("two", `{"purpose":"second",`)
+	tt.Frame()
+	tt.Advance(uikit.OverlayDuration / 3)
+	mid := firstY()
+	emit("two", `{"purpose":"second","command":"ec`)
+	tt.Frame()
+	afterUpdate := firstY()
+	tt.SetReduceMotion(true)
+	tt.Frame()
+	still := firstY()
+	tt.Advance(uikit.OverlayDuration)
+	end := firstY()
+	if still != end {
+		t.Fatal("first command kept moving with reduced motion enabled")
+	}
+	if !(before < mid && mid <= afterUpdate && afterUpdate < end) {
+		t.Fatalf("expected continuous movement into the group across streaming updates: %v → %v → %v → %v", before, mid, afterUpdate, end)
+	}
+	if second, ok := tt.Find("命令结果 two"); !ok || second.Y <= end {
+		t.Fatal("second command not visible below first")
+	}
+}
 
 func TestSingleToolJoinsGroupKeepsDetail(t *testing.T) {
 	for _, tc := range []struct {

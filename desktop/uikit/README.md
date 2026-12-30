@@ -358,6 +358,7 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 | 应用内模态框 | 面板和遮罩同步淡入淡出，不位移、不缩放；内容更新不重播。原生警告框和系统对话框沿用平台行为 | 180ms |
 | 全局悬浮通知 | 淡入淡出、4 DIP 位移，连续通知的位置平滑过渡 | 180ms |
 | 折叠内容 | 小面板可用 Reveal；虚拟列表、长内容不做高度过渡，箭头可用 DisclosureTurn 转向 | 200ms |
+| 活动单行转树 | `NewActivityTreeMotion` 随已挂载的单行保留；`Promote` 平移分支滚动区，只淡入标题和新增分支。首行不淡出，列表按最终高度布局；流式刷新、历史重挂不重播 | 180ms |
 | 搜索栏、详情面板 | FadeIn 首帧即占最终尺寸，移除不覆盖回流内容；绝对定位的悬浮按钮可同时淡出 | 180ms |
 | 主动短距离导航 | ShortGlide 只用于已知一屏内的滚动；跨屏跳转、未测量目标、恢复和精确查找直接定位 | 180ms |
 

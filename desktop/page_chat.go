@@ -143,14 +143,19 @@ func (a *desktop) chatRowView(t *conversation, row chatRow, contentCap func() fl
 			a.askRowView(t)
 			return
 		}
+		var motion *uikit.ActivityTreeMotion
 		render := func() {
 			if row.epoch == t.historyEpoch && row.message >= 0 && row.message < len(t.Messages) {
-				a.messageRow(t, row.message, t.cachedTranscriptRows())
+				a.messageRow(t, row.message, t.cachedTranscriptRows(), motion)
 			}
 		}
 		if row.message < len(t.Messages) {
 			m := t.Messages[row.message]
-			if isToolRecord(m) || str(m, "role") == "subagent" || str(m, "role") == "user" {
+			tool := isToolRecord(m)
+			if tool || str(m, "role") == "subagent" || str(m, "role") == "user" {
+				if tool && t.cachedTranscriptRows().commandGroups[row.message].count == 1 {
+					motion = uikit.NewActivityTreeMotion()
+				}
 				st.Timeline.Fragment(row, render)
 				return
 			}
@@ -159,7 +164,7 @@ func (a *desktop) chatRowView(t *conversation, row chatRow, contentCap func() fl
 	})
 }
 
-func (a *desktop) messageRow(t *conversation, i int, rows *transcriptRows) {
+func (a *desktop) messageRow(t *conversation, i int, rows *transcriptRows, motion *uikit.ActivityTreeMotion) {
 	m := t.Messages[i]
 	kind := rows.kindAt(i)
 	if kind == rowSkipped {
@@ -172,7 +177,7 @@ func (a *desktop) messageRow(t *conversation, i int, rows *transcriptRows) {
 	uikit.TranscriptRow(t.transcriptKey("message", i), func(showStats func() bool) {
 		switch kind {
 		case rowRunGroup:
-			a.commandRunTree(t, i, rows)
+			a.commandRunTree(t, i, rows, motion)
 		default:
 			a.messageBody(t, i, m, role)
 		}
