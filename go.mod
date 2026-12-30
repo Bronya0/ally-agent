@@ -10,7 +10,7 @@ require (
 	github.com/andybalholm/brotli v1.3.0
 	github.com/anthropics/anthropic-sdk-go v1.80.0 // Keep before v1.81.0: no built-in OpenTelemetry.
 	github.com/coreos/go-oidc/v3 v3.22.0
-	github.com/egoist/mygo v1.0.0-beta.18
+	github.com/egoist/mygo v1.0.0-beta.19
 	github.com/expr-lang/expr v1.18.2
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/go-jose/go-jose/v4 v4.1.9

@@ -4,6 +4,7 @@ package desktop
 import (
 	"fmt"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -138,6 +139,40 @@ func TestChatSearchOptionChangesResetAndRevealTheCurrentHit(t *testing.T) {
 	}
 	if !st.Search.WholeWord {
 		t.Fatalf("whole-word toggle did not request a fresh jump: %+v", st.Search)
+	}
+}
+
+func TestChatSearchNativeNavigationAndRefocus(t *testing.T) {
+	conv := searchTranscript(searchMessage("assistant", "查找 查找 查找"))
+	conv.Workspace = t.TempDir()
+	// A preview without its own find bar leaves both Find and Find Next to chat.
+	a := &desktop{ready: true, page: "chat", explorer: true, prefs: defaultPrefs(), tabs: []*conversation{conv},
+		workspaceFiles: map[string]*workspaceFile{editorScopeForTab(conv).key(): {Path: "shot.png", PreviewPath: "shot.png"}}}
+	s := &conv.uiState().Search
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		a.globalShortcuts()
+		ui.Show(s.Open.Get, func() { a.chatSearchBar(conv) })
+	}, 900, 200)
+	t.Cleanup(tt.Close)
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("查找")
+	key, mods := ui.Key(ui.KeyF3), ui.Modifiers(0)
+	if runtime.GOOS == "darwin" {
+		key, mods = ui.KeyG, ui.Cmd
+	}
+	tt.Key(mods|ui.Shift, key)
+	if s.Current != 2 {
+		t.Fatalf("previous did not wrap: %d", s.Current)
+	}
+	tt.Key(mods, key)
+	if s.Current != 0 {
+		t.Fatalf("next did not wrap: %d", s.Current)
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("新词")
+	if s.Query != "新词" {
+		t.Fatalf("find again did not select the old query: %q", s.Query)
 	}
 }
 
@@ -390,6 +425,16 @@ func TestChatSearchStateWithoutQueryOrRegexp(t *testing.T) {
 
 // A block that holds a hit is drawn by the bar as highlighted text; a block
 // without one, and a code block, keep the Markdown renderer's own layout.
+func TestChatSearchHighlightsShellVariablePath(t *testing.T) {
+	const src = "目录 $HOME/$USER 下的文件"
+	s := &chatSearch{Open: newViewValue(true), Query: "$HOME/$USER"}
+	s.cache = chatSearchCompute(searchTranscript(searchMessage("assistant", src)), s)
+	text, spans, base, ok := chatSearchBlockSpans(parser.Parse(src), 1, 0, s)
+	if !ok || len(spans) != 1 || text[spans[0][0]:spans[0][1]] != s.Query || base+spans[0][0] != strings.Index(src, s.Query) {
+		t.Fatalf("shell path highlight = %q spans=%v base=%d", text, spans, base)
+	}
+}
+
 func TestChatSearchHighlightsMatchedBlocks(t *testing.T) {
 	src := "plain paragraph\n\n# a needle heading\n\n```go\nneedle := 1\n```\n"
 	doc := parser.Parse(src)

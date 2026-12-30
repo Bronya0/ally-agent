@@ -6,6 +6,7 @@ import (
 	"ally-dev/locales"
 	"fmt"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -25,6 +26,7 @@ import (
 // text; formatted inline content retains the Markdown renderer's layout.
 type chatSearch struct {
 	Open      viewValue[bool]
+	refocus   viewValue[uint64]
 	Query     string
 	MatchCase bool
 	WholeWord bool
@@ -131,6 +133,7 @@ func (a *desktop) openChatSearch(t *conversation) {
 	a.publishComposerPickers(t)
 	st.Search.Open.Set(true)
 	a.focusValue().Set(t.ID + "-search-query")
+	st.Search.refocus.Set(st.Search.refocus.Peek() + 1)
 	a.updateChatSearch(t, true)
 }
 
@@ -721,12 +724,35 @@ func (a *desktop) chatSearchBar(t *conversation) {
 		value, commit := uikit.Bind(on)
 		return uikit.FindFlag{Label: label, Hint: tip, Value: value, OnChange: func() { commit(); refresh() }}
 	}
+	// Match the native find bar while leaving document shortcuts to the editor.
+	ui.Show(func() bool {
+		if a.route != nil {
+			a.route.Get()
+		}
+		a.watchEditorSelection()
+		return s.Open.Get() && a.current() == t && a.page == "chat" && a.mermaidFullscreen == nil && a.findDocument() == nil
+	}, func() {
+		key, mods := ui.Key(ui.KeyF3), ui.Modifiers(0)
+		if runtime.GOOS == "darwin" {
+			key, mods = ui.KeyG, ui.Cmd
+		}
+		ui.Shortcut(mods, key, func() { a.chatSearchStep(t, 1) })
+		ui.Shortcut(mods|ui.Shift, key, func() { a.chatSearchStep(t, -1) })
+	})
 	uikit.FindBar(uikit.FindBarOptions{
 		Key: t.ID + "-search-bar", QueryKey: t.ID + "-search-query",
 		Label: locales.Text("对话查找"), Placeholder: locales.Text("在对话中查找"),
 		Query: query, Ink: a.secondaryInk(),
-		ConfigureInput: func(field *ui.TextInputElement) { field.FocusBind(a.focusValue(), t.ID+"-search-query") },
-		OnChange:       func() { commit(); refresh() },
+		ConfigureInput: func(field *ui.TextInputElement) {
+			key := t.ID + "-search-query"
+			field.FocusBind(a.focusValue(), key)
+			ui.Watch(s.refocus.Get, func(n, _ uint64) {
+				if n != 0 && a.focusValue().Peek() == key {
+					field.SetTextSelection(0, utf8.RuneCountInString(query.Peek()))
+				}
+			})
+		},
+		OnChange: func() { commit(); refresh() },
 		Flags: []uikit.FindFlag{
 			flag(&s.MatchCase, "Aa", locales.Text("区分大小写")),
 			flag(&s.WholeWord, "ab", locales.Text("全词匹配")),

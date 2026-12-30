@@ -3,10 +3,25 @@ package uikit
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+func TestTimeInputFocusCommitsHour(t *testing.T) {
+	start := time.Date(2026, 12, 30, 9, 15, 0, 0, time.UTC)
+	value := start
+	var input *ui.TimeInputElement
+	tt := ui.NewTester(func() { input = TimeInput(&value) }, 320, 80)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	input.Focus()
+	tt.Key(0, ui.KeyUp)
+	if value != start.Add(time.Hour) {
+		t.Fatalf("focused hour edit wrote %v", value)
+	}
+}
 
 func TestSelectAndTabs(t *testing.T) {
 	value := "API Key"

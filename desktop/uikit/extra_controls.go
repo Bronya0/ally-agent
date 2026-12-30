@@ -31,9 +31,11 @@ func DateInput(value *time.Time) ui.Element {
 	return ui.DateInput(v).OnChange(commit).Style(s.FontSize(FontBody))
 }
 
-func TimeInput(value *time.Time) ui.Element {
+func TimeInput(value *time.Time) *ui.TimeInputElement {
 	v, commit := Bind(value)
-	return ui.TimeInput(v).OnChange(commit).Style(s.FontSize(FontBody))
+	input := ui.TimeInput(v)
+	input.OnChange(commit)
+	return input.SegmentStyle(s.FontSize(FontBody), s.FontFeatures("tnum")).SeparatorStyle(s.FontSize(FontBody))
 }
 
 func TokenField(values *[]string, suggestions []string) ui.Element {

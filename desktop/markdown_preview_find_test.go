@@ -2,6 +2,7 @@
 package desktop
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -68,41 +69,41 @@ func TestMarkdownPreviewFindIsolatedAcrossFileTabs(t *testing.T) {
 		}
 		tt.Frame()
 	}
-	wantText := func(text string) {
+	firstFind := a.fileMarkdownFind(editorScope{root: root}, 0, first)
+	secondFind := a.fileMarkdownFind(editorScope{root: root}, 0, second)
+	wantMatch := func(st *markdownPreviewFind, pos, total int) {
 		t.Helper()
-		if !tt.HasExactText(text) {
-			t.Fatalf("missing %q", text)
+		if !st.open.Peek() || st.bar == nil || st.current.Peek()+1 != pos || st.total != total {
+			t.Fatalf("mounted=%t match=%d/%d, want %d/%d", st.bar != nil, st.current.Peek()+1, st.total, pos, total)
 		}
 	}
 	selectTab(first.Path)
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("needle")
-	wantText("1/2")
+	wantMatch(firstFind, 1, 2)
 	if conv.uiState().Search.Open.Peek() {
 		t.Fatal("Markdown find opened transcript find instead")
 	}
 	tt.Key(0, ui.KeyEnter)
 	tt.Advance(time.Second)
-	wantText("2/2")
+	wantMatch(firstFind, 2, 2)
 	spot, found := tt.Find("Second needle.")
 	if !found || spot.Y < 0 || spot.Y+spot.H > 650 || a.fileMarkdownFind(editorScope{root: root}, 0, first).scroll.Y() <= 0 {
 		t.Fatalf("matched paragraph did not scroll into view: %+v, found=%t", spot, found)
 	}
 
 	selectTab(second.Path)
-	if tt.HasExactText("2/2") {
+	if secondFind.open.Peek() || firstFind.bar != nil {
 		t.Fatal("second tab inherited the first tab's search")
 	}
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("haystack")
-	wantText("1/3")
+	wantMatch(secondFind, 1, 3)
 	tt.Key(ui.Shift, ui.KeyEnter)
-	wantText("3/3")
+	wantMatch(secondFind, 3, 3)
 
 	selectTab(first.Path)
-	wantText("2/2")
-	firstFind := a.fileMarkdownFind(editorScope{root: root}, 0, first)
-	secondFind := a.fileMarkdownFind(editorScope{root: root}, 0, second)
+	wantMatch(firstFind, 2, 2)
 	if firstFind.query.Peek() != "needle" || secondFind.query.Peek() != "haystack" {
 		t.Fatal("tab switch changed a retained query")
 	}
@@ -114,12 +115,18 @@ func TestMarkdownPreviewFindIsolatedAcrossFileTabs(t *testing.T) {
 		t.Fatalf("Escape must close only the selected tab's search: first=%t, second=%t", firstFind.open.Peek(), secondFind.open.Peek())
 	}
 	selectTab(second.Path)
-	wantText("3/3")
+	wantMatch(secondFind, 3, 3)
 	selectTab(first.Path)
 	tt.Key(ui.Cmd, ui.KeyF)
-	wantText("2/2")
+	wantMatch(firstFind, 2, 2)
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("Second")
+	wantMatch(firstFind, 1, 1)
+	if firstFind.query.Peek() != "Second" {
+		t.Fatal("repeated find did not select the existing query")
+	}
 	tt.Key(0, ui.KeyEscape)
-	if firstFind.open.Peek() || !secondFind.open.Peek() {
+	if firstFind.open.Peek() || firstFind.blocks != nil || !secondFind.open.Peek() {
 		t.Fatal("Escape in the search input must close only that input")
 	}
 }
@@ -146,6 +153,23 @@ func TestMarkdownPreviewFindSameFileInTwoPanes(t *testing.T) {
 		rightFind.query.Peek() != "Distant match" || rightFind.scroll.Y() <= 0 {
 		t.Fatalf("two copies shared search or scroll: left %v/%v, right %v/%v",
 			leftFind.query.Peek(), leftFind.scroll.Y(), rightFind.query.Peek(), rightFind.scroll.Y())
+	}
+	a.selectEditorDocument(editorScope{root: root}, file.Path, 0, false)
+	tt.Frame()
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Type("Spacer")
+	if runtime.GOOS == "darwin" {
+		tt.Key(ui.Cmd, ui.KeyG)
+	} else {
+		tt.Key(0, ui.KeyF3)
+	}
+	if leftFind.current.Peek() != 1 || rightFind.bar != nil || rightFind.query.Peek() != "Distant match" {
+		t.Fatal("find next must follow the active pane without replacing the other query")
+	}
+	a.selectEditorDocument(editorScope{root: root}, file.Path, right, false)
+	tt.Frame()
+	if rightFind.bar == nil || rightFind.total != 1 || leftFind.bar != nil {
+		t.Fatal("switching panes did not restore the active search")
 	}
 	a.closeEditorTab(editorScope{root: root}, file.Path, 0)
 	if a.editorDocument(editorScope{root: root}, file.Path) != file || a.fileMarkdownFind(editorScope{root: root}, right, file) != rightFind {

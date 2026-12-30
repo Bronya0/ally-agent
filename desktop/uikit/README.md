@@ -146,7 +146,8 @@ of repeating card, border, scrollbar, hover or caption styles in a page.
 | `MenuFixedGroup`, `MenuScrollingRows`, `HorizontalScroller`, `ScrollableTabStrip`, `ScrollTabs`, `ScrollTabsSignal`, `ScrollToolbar`, `PaneToolbar`, `PaneBar`, `PanelPage`, `PageScroll` | Bounded scroll, wheel handoff, fixed actions, clipping | Caller-owned scroll state and contents |
 | `CollapsibleCard` | Framed disclosure that mounts its body only while open and visible | Open/hidden signal and body content |
 | `TabbedCard` | Framed tabs that mount only the selected pane while open | Stable tab keys, selected index, open signal, header and body slots |
-| `FindBar`, `FindExcerpt` | Search control, flags, count, previous/next and close shortcuts | Search results, focus integration, navigation callbacks |
+| `FindBar`, `FindExcerpt` | Extended search toolbar with flags, IME-aware Enter/Escape, custom status and excerpts. Use native `ui.FindBar` for plain search | Search results, focus integration, navigation callbacks. Mount native shortcuts only in the active pane |
+| `TimeInput` | Native time segments and separator with shared typography | Bind a persistent time value. The returned `*ui.TimeInputElement` supports focus and segment styling |
 | `NavItem`, `CaptionButton`, `NavRailToggle`, `RowActions`, `HoverAction`, `QuietTree`, `IndentedTreeRow` | Native navigation and tree row presentation | Current selection, icons, item identity and action callbacks |
 | `ChoiceChipOn`, `SelectionRow`, `ChoiceCard`, `StatusDot`, `StatusInk`, `IndicatorInk`, `FooterBadge` | Consistent state / selection presentation | Tone mapping, label, value, enabled state |
 | `EllipsisText`, `PropertyRow`, `PropertySection`, `AttachmentChip`, `CompactNotice`, `CodePreview` | Bounded content display, tooltip, optional actions | Text/image and its resource lifetime |

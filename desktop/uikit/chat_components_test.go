@@ -8,75 +8,68 @@ import (
 )
 
 func TestFindBarUsesHostSignalsAndCallbacks(t *testing.T) {
-	for _, mode := range []struct {
-		name    string
-		compact bool
-	}{{"framed", false}, {"compact", true}} {
-		t.Run(mode.name, func(t *testing.T) {
-			query, flag := ui.NewSignal("initial"), ui.NewSignal(false)
-			var changes int
-			var steps []int
-			var closed bool
-			tt := ui.NewTester(func() {
-				ui.Current().DisableAnimations()
-				FindBar(FindBarOptions{
-					Key: "find", Placeholder: "Query", Query: query, Compact: mode.compact,
-					Ink: s.Palette.Text, Flags: []FindFlag{{Label: "Aa", Hint: "Case", Value: flag, OnChange: func() { changes++ }}},
-					Status: func() string { return query.Get() }, PrevLabel: "Previous", NextLabel: "Next", CloseLabel: "Close",
-					OnChange: func() { changes++ }, OnStep: func(n int) { steps = append(steps, n) }, OnClose: func() { closed = true },
-				})
-			}, 900, 200)
-			t.Cleanup(tt.Close)
-			tt.Frame()
-			for _, glyph := range []string{"↑", "↓", "×"} {
-				if bounds, ok := tt.Find(glyph); !ok || bounds.W <= 0 || bounds.H <= 0 {
-					t.Fatalf("missing visible fallback %q: %+v", glyph, bounds)
-				}
-			}
-			if err := tt.Click("Query"); err != nil {
-				t.Fatal(err)
-			}
-			tt.Key(ui.Cmd, ui.KeyA)
-			tt.Type("needle")
-			if query.Peek() != "needle" || changes == 0 {
-				t.Fatalf("query=%q changes=%d", query.Peek(), changes)
-			}
-			tt.Key(0, ui.KeyEnter)
-			tt.Key(ui.Shift, ui.KeyEnter)
-			if len(steps) != 2 || steps[0] != 1 || steps[1] != -1 {
-				t.Fatalf("steps=%v", steps)
-			}
-			if err := tt.Click("Case"); err != nil {
-				t.Fatal(err)
-			}
-			if !flag.Peek() {
-				t.Fatal("toggle did not update host state")
-			}
-			if err := tt.Click("Next"); err != nil {
-				t.Fatal(err)
-			}
-			if got := steps[len(steps)-1]; got != 1 {
-				t.Fatalf("next step=%v", got)
-			}
-			if err := tt.Click("Previous"); err != nil {
-				t.Fatal(err)
-			}
-			if got := steps[len(steps)-1]; got != -1 {
-				t.Fatalf("previous step=%v", got)
-			}
-			// Option toggles and navigation leave focus with the query.
-			if q, ok := tt.AccessByRole(ui.RoleTextField, "Query"); !ok || !q.Focused {
-				t.Fatalf("search actions lost input focus: %+v", q)
-			}
-			tt.Type("!")
-			if query.Peek() != "needle!" {
-				t.Fatalf("typing after navigation: %q", query.Peek())
-			}
-			tt.Key(0, ui.KeyEscape)
-			if !closed {
-				t.Fatal("Esc did not request close")
-			}
+	query, flag := ui.NewSignal("initial"), ui.NewSignal(false)
+	var changes int
+	var steps []int
+	var closed bool
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		FindBar(FindBarOptions{
+			Key: "find", Placeholder: "Query", Query: query,
+			Ink: s.Palette.Text, Flags: []FindFlag{{Label: "Aa", Hint: "Case", Value: flag, OnChange: func() { changes++ }}},
+			Status: func() string { return query.Get() }, PrevLabel: "Previous", NextLabel: "Next", CloseLabel: "Close",
+			OnChange: func() { changes++ }, OnStep: func(n int) { steps = append(steps, n) }, OnClose: func() { closed = true },
 		})
+	}, 900, 200)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	for _, glyph := range []string{"↑", "↓", "×"} {
+		if bounds, ok := tt.Find(glyph); !ok || bounds.W <= 0 || bounds.H <= 0 {
+			t.Fatalf("missing visible fallback %q: %+v", glyph, bounds)
+		}
+	}
+	if err := tt.Click("Query"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("needle")
+	if query.Peek() != "needle" || changes == 0 {
+		t.Fatalf("query=%q changes=%d", query.Peek(), changes)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Key(ui.Shift, ui.KeyEnter)
+	if len(steps) != 2 || steps[0] != 1 || steps[1] != -1 {
+		t.Fatalf("steps=%v", steps)
+	}
+	if err := tt.Click("Case"); err != nil {
+		t.Fatal(err)
+	}
+	if !flag.Peek() {
+		t.Fatal("toggle did not update host state")
+	}
+	if err := tt.Click("Next"); err != nil {
+		t.Fatal(err)
+	}
+	if got := steps[len(steps)-1]; got != 1 {
+		t.Fatalf("next step=%v", got)
+	}
+	if err := tt.Click("Previous"); err != nil {
+		t.Fatal(err)
+	}
+	if got := steps[len(steps)-1]; got != -1 {
+		t.Fatalf("previous step=%v", got)
+	}
+	// Option toggles and navigation leave focus with the query.
+	if q, ok := tt.AccessByRole(ui.RoleTextField, "Query"); !ok || !q.Focused {
+		t.Fatalf("search actions lost input focus: %+v", q)
+	}
+	tt.Type("!")
+	if query.Peek() != "needle!" {
+		t.Fatalf("typing after navigation: %q", query.Peek())
+	}
+	tt.Key(0, ui.KeyEscape)
+	if !closed {
+		t.Fatal("Esc did not request close")
 	}
 }
 

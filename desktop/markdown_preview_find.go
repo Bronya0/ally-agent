@@ -2,14 +2,12 @@
 package desktop
 
 import (
-	"fmt"
 	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
 	"ally-dev/desktop/uikit"
-	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -31,7 +29,8 @@ type markdownFindHit struct {
 }
 
 type markdownPreviewFind struct {
-	scroll  *ui.ScrollState // reading position is local to this copy of the tab
+	bar     *ui.FindBarElement // only while the active pane is mounted
+	scroll  *ui.ScrollState    // reading position is local to this copy of the tab
 	open    *ui.Signal[bool]
 	query   *ui.Signal[string]
 	current *ui.Signal[int]
@@ -66,22 +65,12 @@ func (a *desktop) fileMarkdownFind(scope editorScope, group int, file *workspace
 	return st
 }
 
-func markdownFindFocus(scope editorScope, group int, file *workspaceFile) string {
-	return "markdown-search-" + panePreviewKey(scope, group, file)
-}
-
 func (a *desktop) openMarkdownFind(scope editorScope, group int, file *workspaceFile) {
 	if st := a.fileMarkdownFind(scope, group, file); st != nil {
 		st.open.Set(true)
-		a.focusValue().Set(markdownFindFocus(scope, group, file))
-	}
-}
-
-func (a *desktop) closeMarkdownFind(scope editorScope, group int, file *workspaceFile, st *markdownPreviewFind) {
-	st.open.Set(false)
-	st.source, st.needle, st.blocks, st.hits, st.total = "", "", nil, nil, 0
-	if key := markdownFindFocus(scope, group, file); a.focusValue().Peek() == key {
-		a.focusValue().Set("")
+		if st.bar != nil {
+			st.bar.Focus()
+		}
 	}
 }
 
@@ -219,47 +208,58 @@ func (st *markdownPreviewFind) findExcerpt(current int) (string, string, string)
 }
 
 func (a *desktop) markdownFindBar(st *markdownPreviewFind, file *workspaceFile, scope editorScope, group int, view *markdown.ViewElement) {
-	ui.Show(st.open.Get, func() {
+	// FindBar installs window-wide navigation shortcuts. Only the active
+	// pane may own them, even when both panes show the same document.
+	ui.Show(func() bool {
+		a.watchEditorSelection()
+		return st.open.Get() && a.editorSelected() && a.editorGroupIndex(scope) == group && a.activeFile() == file
+	}, func() {
 		source := markdownPreviewSource(file)
-		step := func(delta int) {
-			st.match(source, st.query.Peek(), file.MD.Extensions)
-			if st.total == 0 {
+		count := ui.NewMemo(func() int {
+			st.match(source, st.query.Get(), file.MD.Extensions)
+			return st.total
+		})
+		bar := ui.FindBar(st.open, st.query, count.Get, st.current)
+		st.bar = bar
+		ui.OnCleanup(func() {
+			if st.bar == bar {
+				st.bar = nil
+				st.source, st.needle, st.blocks, st.hits, st.total = "", "", nil, nil, 0
+			}
+		})
+		// Remounting a tab must preserve both its match and reading position.
+		initial := true
+		type selection struct {
+			query string
+			index int
+		}
+		ui.Watch(func() selection {
+			return selection{st.query.Get(), st.current.Get()}
+		}, func(sel, prev selection) {
+			if initial {
+				initial = false
+				return
+			}
+			i := sel.index
+			if sel.query != prev.query && i != 0 {
 				st.current.Set(0)
 				return
 			}
-			i := 0
-			if delta != 0 {
-				i = (min(st.current.Peek(), st.total-1) + delta + st.total) % st.total
+			if i < 0 || i >= count.Peek() {
+				return
 			}
-			st.current.Set(i)
 			block := st.hits[sort.Search(len(st.hits), func(j int) bool { return st.hits[j].end > i })].block
 			// Only this synchronous jump may resolve the synthetic anchor;
 			// normal document links still use the renderer's real anchors.
 			file.mdFindJump = block
 			view.ScrollToAnchor(markdownFindAnchor)
 			file.mdFindJump = 0
-		}
-		closeFind := func() { a.closeMarkdownFind(scope, group, file, st) }
-		count := func() string {
-			st.match(source, st.query.Get(), file.MD.Extensions)
-			n := st.total
-			if n == 0 {
-				return "0/0"
-			}
-			return fmt.Sprintf("%d/%d", min(st.current.Get()+1, n), n)
-		}
-		uikit.FindBar(uikit.FindBarOptions{
-			Key: "markdown-find-bar", QueryKey: "markdown-find-query",
-			Placeholder: locales.Text("搜索"), Query: st.query, Compact: true, Ink: a.secondaryInk(),
-			ConfigureInput: func(input *ui.TextInputElement) {
-				input.FocusBind(a.focusValue(), markdownFindFocus(scope, group, file))
-			},
-			Status: count, OnChange: func() { step(0) }, OnStep: step, OnClose: closeFind,
-			PrevLabel: locales.Text("上一个"), NextLabel: locales.Text("下一个"),
-			CloseKey: "markdown-find-close", CloseLabel: locales.Text("关闭"), CloseIcon: iconImage("close"),
 		})
 		ui.Dynamic(func() {
-			st.match(source, st.query.Get(), file.MD.Extensions)
+			if count.Get() == 0 {
+				return
+			}
+			_ = st.query.Get() // Equal counts can still have different excerpts.
 			before, match, after := st.findExcerpt(st.current.Get())
 			if match == "" {
 				return

@@ -14,9 +14,8 @@ type FindFlag struct {
 }
 
 // FindBarOptions configures search chrome without depending on any search
-// engine. Compact uses a small inline layout; the normal layout wraps in a
-// framed surface. Callers may associate the mounted input with their focus
-// model and populate the optional suffix slot.
+// engine. For simple searches use ui.FindBar directly. Callers may
+// associate the input with their focus model and add a suffix.
 type FindBarOptions struct {
 	Key, QueryKey, PrevKey, NextKey, CloseKey            string
 	Label, Placeholder, PrevLabel, NextLabel, CloseLabel string
@@ -24,7 +23,6 @@ type FindBarOptions struct {
 	Status                                               func() string
 	Flags                                                []FindFlag
 	PrevIcon, NextIcon, CloseIcon                        *ui.SVG
-	Compact                                              bool
 	Ink                                                  s.Color
 	ConfigureInput                                       func(*ui.TextInputElement)
 	OnChange                                             func()
@@ -47,27 +45,17 @@ func FindBar(o FindBarOptions) ui.Element {
 		o.CloseKey = "close"
 	}
 	th := ui.Untrack(ui.Current().Theme)
-	bar := ui.Row().Key(o.Key).Style(s.Align(s.Center), s.NoShrink(true))
+	bar := ui.Row().Key(o.Key).Role(ui.RoleToolbar).Style(s.Align(s.Center), s.NoShrink(true))
 	if o.Label != "" {
 		bar.Label(o.Label)
 	}
-	if o.Compact {
-		bar.Style(s.Gap(4), s.Padding(3, 8), s.Width(s.Fill))
-	} else {
-		bar.Style(s.Gap(th.Space(1)), s.Wrap(true), s.Padding(th.Space(1.5)),
-			s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(th.Radius),
-			s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, 0.18)}))
-	}
+	bar.Style(s.Gap(th.Space(1)), s.Wrap(true), s.Padding(th.Space(1.5)),
+		s.Background(s.Palette.Surface), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(th.Radius),
+		s.Shadow(s.BoxShadow{Y: 2, Blur: 8, Color: s.RGBA(0, 0, 0, 0.18)}))
 	return bar.Children(func() {
-		var input *ui.TextInputElement
-		if o.Compact {
-			input = InputSignal(o.Query).Placeholder(o.Placeholder)
-			input.Style(s.MinWidth(0), s.Grow(1), s.Height(26))
-		} else {
-			input = ui.TextInputBase(o.Query).Placeholder(o.Placeholder)
-			input.Style(s.Width(th.Space(50)), s.MaxWidth(s.Percent(100)), s.MinWidth(80), s.Padding(th.Space(1), th.Space(2)),
-				s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(th.Radius-2), s.FontSize(th.FontSize-1))
-		}
+		input := ui.TextInputBase(o.Query).Placeholder(o.Placeholder)
+		input.Style(s.Width(th.Space(50)), s.MaxWidth(s.Percent(100)), s.MinWidth(80), s.Padding(th.Space(1), th.Space(2)),
+			s.Background(s.Palette.Background), s.BorderWidth(1), s.BorderColor(s.Palette.Border), s.Radius(th.Radius-2), s.FontSize(th.FontSize-1))
 		input.Key(o.QueryKey).Label(o.Placeholder)
 		if o.ConfigureInput != nil {
 			o.ConfigureInput(input)
@@ -76,6 +64,9 @@ func FindBar(o FindBarOptions) ui.Element {
 			input.OnChange(o.OnChange)
 		}
 		input.OnTextKey(func(k ui.TextKey) bool {
+			if input.Composing() {
+				return false
+			}
 			switch k.Key {
 			case ui.KeyEscape:
 				if o.OnClose != nil {
@@ -109,11 +100,7 @@ func FindBar(o FindBarOptions) ui.Element {
 		}
 		if o.Status != nil {
 			stat := ui.Text(o.Status)
-			if o.Compact {
-				stat.Style(s.FontSize(FontTiny), s.NoShrink(true))
-			} else {
-				stat.Style(s.FontSize(th.FontSize-2), s.TextColor(o.Ink), s.FontFeatures("tnum"), s.MinWidth(th.Space(16))).Role(ui.RoleStatus)
-			}
+			stat.Style(s.FontSize(th.FontSize-2), s.TextColor(o.Ink), s.FontFeatures("tnum"), s.MinWidth(th.Space(16))).Role(ui.RoleStatus)
 		}
 		if o.OnStep != nil {
 			for _, step := range []struct {
@@ -125,24 +112,11 @@ func FindBar(o FindBarOptions) ui.Element {
 				{o.NextKey, o.NextLabel, "↓", o.NextIcon, 1},
 			} {
 				act := func() { o.OnStep(step.direction) }
-				if o.Compact && step.icon == nil {
-					btn, _ := Button(step.key, step.text, ButtonSecondary, false, nil)
-					label := step.label
-					if label == "" {
-						label = step.text
-					}
-					btn.Label(label).KeepFocus().OnClick(act)
-				} else {
-					findBarIconButton(step.key, step.label, step.text, step.icon, 24, IconQuiet, act).KeepFocus()
-				}
+				findBarIconButton(step.key, step.label, step.text, step.icon, act).KeepFocus()
 			}
 		}
 		if o.OnClose != nil {
-			size, tone := float32(24), IconQuiet
-			if o.Compact {
-				size, tone = 22, IconNormal
-			}
-			findBarIconButton(o.CloseKey, o.CloseLabel, "×", o.CloseIcon, size, tone, o.OnClose)
+			findBarIconButton(o.CloseKey, o.CloseLabel, "×", o.CloseIcon, o.OnClose)
 		}
 		if o.Suffix != nil {
 			o.Suffix()
@@ -153,11 +127,11 @@ func FindBar(o FindBarOptions) ui.Element {
 // Preserve the normal button's size and focus behavior when a host does not
 // provide an icon set. The accessible label belongs to the action, not to
 // the fallback visual glyph.
-func findBarIconButton(key, label, fallback string, icon *ui.SVG, size float32, tone IconTone, action func()) ui.Element {
+func findBarIconButton(key, label, fallback string, icon *ui.SVG, action func()) ui.Element {
 	if label == "" {
 		label = fallback
 	}
-	b := IconButton(key, label, icon, size, tone, action).Style(s.NoShrink(true))
+	b := IconButton(key, label, icon, 24, IconQuiet, action).Style(s.NoShrink(true))
 	if icon == nil {
 		b.Children(func() { ui.Text(fallback).Style(s.FontSize(FontBody)).Unselectable() })
 	}

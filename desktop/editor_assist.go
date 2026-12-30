@@ -20,6 +20,7 @@ const (
 	maxAssistIndexBytes = 2 << 20
 	maxGoParseBytes     = 512 << 10
 	maxAssistWords      = 600
+	maxAssistWordBytes  = 96
 )
 
 type editorAssistIndex struct {
@@ -138,7 +139,7 @@ func compactAssistText(s string, limit int) string {
 func collectAssistWords(path, source string) []editor.Completion {
 	words := make(map[string]editor.Completion, 128)
 	add := func(name string, kind editor.CompletionKind) {
-		if len(name) < 2 || len(name) > 96 || len(words) >= maxAssistWords {
+		if len(name) < 2 || len(name) > maxAssistWordBytes || len(words) >= maxAssistWords {
 			return
 		}
 		if _, exists := words[name]; !exists {
@@ -162,7 +163,10 @@ func collectAssistWords(path, source string) []editor.Completion {
 	if lang != nil && lang.Tokenizer != nil {
 		state := uint64(0)
 		var tokens []editor.Token
-		for _, line := range strings.Split(source, "\n") {
+		for line := range strings.SplitSeq(source, "\n") {
+			if len(words) >= maxAssistWords {
+				break
+			}
 			tokens, state = lang.Tokenizer.Tokenize(line, state, tokens[:0])
 			start := 0
 			for _, tok := range tokens {
@@ -175,33 +179,13 @@ func collectAssistWords(path, source string) []editor.Completion {
 			}
 		}
 	} else {
-		for start := 0; start < len(source) && len(words) < maxAssistWords; {
-			r, size := utf8.DecodeRuneInString(source[start:])
-			if !isAssistIdentStart(r) {
-				start += max(1, size)
-				continue
-			}
-			end := start + size
-			for end < len(source) {
-				next, n := utf8.DecodeRuneInString(source[end:])
-				if !isAssistIdentContinue(next) {
-					break
-				}
-				end += n
-			}
-			add(source[start:end], editor.CompletionVariable)
-			start = end
-		}
+		addAssistIdentifiers(words, source, maxAssistWords)
 	}
 
-	labels := make([]string, 0, len(words))
-	for label := range words {
-		labels = append(labels, label)
-	}
-	sort.Strings(labels)
-	out := make([]editor.Completion, 0, len(labels))
-	for _, label := range labels {
-		out = append(out, words[label])
+	// Sort only the final merged list presented to the editor.
+	out := make([]editor.Completion, 0, len(words))
+	for _, item := range words {
+		out = append(out, item)
 	}
 	return out
 }
@@ -289,16 +273,37 @@ func (a *desktop) configureEditorAssist(scope editorScope, file *workspaceFile) 
 				}
 			}
 		}
-		local := collectLocalAssistWords(snapshot, snapshot.LineOf(req.Offset))
-		for _, item := range local {
-			items[item.Label] = item
+		// Nearby identifiers fill gaps in the index without overwriting
+		// signatures, documentation or keyword kinds.
+		line := snapshot.LineOf(req.Offset)
+		limit := len(items) + maxAssistWords
+		addAssistIdentifiers(items, snapshot.Line(line), limit)
+		for d := 1; d <= 80 && (line >= d || line+d < snapshot.LineCount()) && len(items) < limit; d++ {
+			if line >= d {
+				addAssistIdentifiers(items, snapshot.Line(line-d), limit)
+			}
+			if line+d < snapshot.LineCount() {
+				addAssistIdentifiers(items, snapshot.Line(line+d), limit)
+			}
 		}
+		start := req.Offset - len(req.Prefix)
+		// Only consume a suffix already supplied by this candidate. Other
+		// choices retain the editor's default insertion at the caret.
+		var suffix string
+		if req.Prefix != "" {
+			tail := snapshot.Slice(req.Offset, min(snapshot.Len(), req.Offset+maxAssistWordBytes+utf8.UTFMax))
+			suffix = tail[:assistIdentEnd(tail)]
+		}
+		replace := editor.Range{Start: start, End: req.Offset + len(suffix)}
 		completions := make([]editor.Completion, 0, len(items))
 		for _, item := range items {
+			if suffix != "" && len(item.Label) >= len(req.Prefix)+len(suffix) && strings.HasSuffix(item.Label, suffix) {
+				item.Range = &replace
+			}
 			completions = append(completions, item)
 		}
 		sort.Slice(completions, func(i, j int) bool { return completions[i].Label < completions[j].Label })
-		st.ShowCompletions(req.Offset-len(req.Prefix), completions)
+		st.ShowCompletions(start, completions)
 	}
 	st.OnHover = func(req editor.HoverRequest) {
 		if !a.workspaceFileCurrent(scope, file) {
@@ -346,37 +351,33 @@ func (a *desktop) configureEditorAssist(scope editorScope, file *workspaceFile) 
 	}
 }
 
-func collectLocalAssistWords(snapshot editor.Snapshot, currentLine int) []editor.Completion {
-	out := make(map[string]editor.Completion)
-	first, last := max(0, currentLine-80), min(snapshot.LineCount(), currentLine+81)
-	for lineNumber := first; lineNumber < last; lineNumber++ {
-		line := snapshot.Line(lineNumber)
-		for start := 0; start < len(line); {
-			r, size := utf8.DecodeRuneInString(line[start:])
-			if !isAssistIdentStart(r) {
-				start += max(1, size)
-				continue
-			}
-			end := start + size
-			for end < len(line) {
-				next, n := utf8.DecodeRuneInString(line[end:])
-				if !isAssistIdentContinue(next) {
-					break
-				}
-				end += n
-			}
-			name := strings.Clone(line[start:end])
-			if len(name) >= 2 && len(name) <= 96 {
-				out[name] = editor.Completion{Label: name, Kind: editor.CompletionVariable}
-			}
-			start = end
+func assistIdentEnd(text string) int {
+	for i, r := range text {
+		if !isAssistIdentContinue(r) {
+			return i
 		}
 	}
-	items := make([]editor.Completion, 0, len(out))
-	for _, item := range out {
-		items = append(items, item)
+	return len(text)
+}
+
+func addAssistIdentifiers(items map[string]editor.Completion, text string, limit int) {
+	for len(text) > 0 && len(items) < limit {
+		r, size := utf8.DecodeRuneInString(text)
+		if !isAssistIdentStart(r) {
+			text = text[size:]
+			continue
+		}
+		end := assistIdentEnd(text)
+		name := text[:end]
+		text = text[end:]
+		if len(name) < 2 || len(name) > maxAssistWordBytes {
+			continue
+		}
+		if _, exists := items[name]; !exists {
+			name = strings.Clone(name)
+			items[name] = editor.Completion{Label: name, Kind: editor.CompletionVariable}
+		}
 	}
-	return items
 }
 
 var goBuiltinHoverText = map[string]string{

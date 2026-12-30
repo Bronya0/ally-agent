@@ -240,6 +240,21 @@ func (a *desktop) editorSelected() bool {
 	return (state == nil || !state.ChatOnly) && a.hasEditorFiles(editorScopeForTab(t))
 }
 
+// findDocument returns the pane that owns Find and Find Next. Previews
+// without a search implementation leave both shortcuts to the transcript.
+func (a *desktop) findDocument() *workspaceFile {
+	if !a.editorSelected() {
+		return nil
+	}
+	scope := editorScopeForTab(a.current())
+	a.viewRevision(editorGroupRegion(scope, a.editorGroupIndex(scope))).Get()
+	file := a.activeFile()
+	if (editorShown(file) && file.Editor != nil) || markdownFindAvailable(file) {
+		return file
+	}
+	return nil
+}
+
 func (a *desktop) globalShortcuts() {
 	if !a.ready || a.closing {
 		return
@@ -277,45 +292,39 @@ func (a *desktop) globalShortcuts() {
 			if a.page != "chat" {
 				return
 			}
-			if f := a.activeFile(); a.editorSelected() {
-				if editorShown(f) && f.Editor != nil {
-					f.Editor.Run(editor.Find)
-					return
-				}
-				if markdownFindAvailable(f) {
-					scope := editorScopeForTab(a.current())
-					a.openMarkdownFind(scope, a.editorGroupIndex(scope), f)
-					return
-				}
+			f := a.findDocument()
+			switch {
+			case f == nil:
+				a.openChatSearch(a.current())
+			case editorShown(f):
+				f.Editor.Run(editor.Find)
+			default:
+				scope := editorScopeForTab(a.current())
+				a.openMarkdownFind(scope, a.editorGroupIndex(scope), f)
 			}
-			a.openChatSearch(a.current())
 		})
 	// Keep one Escape registration: source editors own the key; the
 	// selected Markdown find bar or transcript handles it elsewhere.
-	markdownFindTarget := func() (editorScope, int, *workspaceFile, *markdownPreviewFind) {
+	markdownFindTarget := func() *markdownPreviewFind {
 		t := a.current()
 		if t == nil || !a.editorSelected() {
-			return editorScope{}, 0, nil, nil
+			return nil
 		}
 		scope := editorScopeForTab(t)
 		group := a.editorGroupIndex(scope)
 		a.viewRevision(editorGroupRegion(scope, group)).Get()
-		pane := a.editorState(scope).Groups[group]
-		if pane == nil {
-			return editorScope{}, 0, nil, nil
-		}
-		file := a.editorDocument(scope, pane.Active)
+		file := a.activeFile()
 		if !markdownFindAvailable(file) {
-			return editorScope{}, 0, nil, nil
+			return nil
 		}
-		return scope, group, file, a.fileMarkdownFind(scope, group, file)
+		return a.fileMarkdownFind(scope, group, file)
 	}
 	ui.Show(func() bool {
 		if a.route != nil {
 			a.route.Get()
 		}
 		a.watchEditorSelection()
-		_, _, _, st := markdownFindTarget()
+		st := markdownFindTarget()
 		return !a.editorSelected() || (st != nil && st.open.Get())
 	}, func() {
 		ui.Shortcut(0, ui.KeyEscape, func() {
@@ -324,8 +333,8 @@ func (a *desktop) globalShortcuts() {
 				return
 			}
 			if a.editorSelected() {
-				if scope, group, file, st := markdownFindTarget(); st != nil && st.open.Peek() {
-					a.closeMarkdownFind(scope, group, file, st)
+				if st := markdownFindTarget(); st != nil && st.open.Peek() {
+					st.open.Set(false)
 				}
 				return
 			}
