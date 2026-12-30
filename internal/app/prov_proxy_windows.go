@@ -22,12 +22,16 @@ func detectPlatformProxy() ProxyStatus {
 		return ProxyStatus{Source: "windows", Error: err.Error()}
 	}
 	defer key.Close()
-	enabled, _, _ := key.GetIntegerValue("ProxyEnable")
+	enabled, _, err := key.GetIntegerValue("ProxyEnable")
+	if err != nil && err != registry.ErrNotExist {
+		return ProxyStatus{Source: "windows", Error: err.Error()}
+	}
 	server, _, _ := key.GetStringValue("ProxyServer")
 	override, _, _ := key.GetStringValue("ProxyOverride")
 	pacURL, _, _ := key.GetStringValue("AutoConfigURL")
 	status := ProxyStatus{Source: "windows", NoProxy: override, PACURL: pacURL, PACUnsupported: pacURL != ""}
-	if enabled == 0 || strings.TrimSpace(server) == "" {
+	if enabled == 0 {
+		status.direct = true
 		return status
 	}
 	for _, item := range strings.Split(server, ";") {

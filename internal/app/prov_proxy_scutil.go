@@ -79,6 +79,8 @@ func parseScutilProxyOutput(output string) ProxyStatus {
 	status.HTTPSProxy = httpsProxy
 	status.NoProxy = strings.Join(exceptions, ",")
 	status.Enabled = httpProxy != "" || httpsProxy != ""
+	status.direct = strings.HasPrefix(strings.TrimSpace(output), "<dictionary> {") && strings.HasSuffix(strings.TrimSpace(output), "}") &&
+		!scutilBool(values["HTTPEnable"]) && !scutilBool(values["HTTPSEnable"]) && !scutilBool(values["SOCKSEnable"])
 	status.PACURL = values["ProxyAutoConfigURLString"]
 	status.PACUnsupported = status.PACURL != "" ||
 		scutilBool(values["ProxyAutoConfigEnable"]) ||

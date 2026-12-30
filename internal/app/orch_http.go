@@ -596,7 +596,7 @@ func validateHTTPTargetAccess(target *url.URL, allowPrivate bool, cfg ConfigStat
 	return nil
 }
 
-func httpTransport(cfg ConfigState, allowPrivate bool, insecure bool) *http.Transport {
+func httpTransport(cfg ConfigState, allowPrivate bool, insecure bool) http.RoundTripper {
 	if insecure {
 		// Insecure requests must not share the cached proxy transport: the
 		// shared instance keeps strict certificate verification for all other
@@ -605,7 +605,7 @@ func httpTransport(cfg ConfigState, allowPrivate bool, insecure bool) *http.Tran
 		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
 		return transport
 	}
-	return proxyHTTPTransport(cfg, allowPrivate)
+	return proxyHTTPClient(cfg, allowPrivate, 0).Transport
 }
 
 type httpDecodedReadCloser struct {

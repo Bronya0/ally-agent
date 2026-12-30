@@ -121,6 +121,86 @@ func TestLongLivedClientRefreshesProxyTransport(t *testing.T) {
 	}
 }
 
+func TestSystemProxyRefreshAfterDialFailure(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		fmt.Fprintf(w, "%t:%s", r.URL.IsAbs(), body)
+	}))
+	defer server.Close()
+	for _, tc := range []struct {
+		name string
+		next ProxyStatus
+		want string
+	}{
+		{"disabled", ProxyStatus{Source: "windows", direct: true}, "false:message"},
+		{"moved", ProxyStatus{Source: "windows", Enabled: true, HTTPProxy: server.URL}, "true:message"},
+		{"unchanged", ProxyStatus{Source: "windows", Enabled: true, HTTPProxy: "http://127.0.0.1:7890"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			invalidateProxyTransportCache()
+			t.Cleanup(invalidateProxyTransportCache)
+			proxyTransportCache.Lock()
+			gen := proxyTransportCache.generation
+			proxyTransportCache.Unlock()
+			initial := ProxyStatus{Source: "windows", Enabled: true, HTTPProxy: "http://127.0.0.1:7890"}
+			systemProxyCache.get(gen, func() ProxyStatus { return initial })
+			revision := systemProxyCache.revision.Load()
+			cfg := ConfigState{ProxyMode: proxyModeSystem}
+			old := proxyHTTPTransport(cfg, true)
+			var failed atomic.Int32
+			old.DialContext = func(context.Context, string, string) (net.Conn, error) {
+				failed.Add(1)
+				return nil, fmt.Errorf("proxy stopped")
+			}
+			client := proxyHTTPClient(cfg, true, time.Second)
+			rt := client.Transport.(*refreshingProxyTransport)
+			current := rt.current
+			checks := 0
+			rt.current = func() *http.Transport {
+				// Supply isolated OS settings only when the shared snapshot expires.
+				refreshed := false
+				systemProxyCache.get(gen, func() ProxyStatus {
+					checks++
+					refreshed = true
+					return tc.next
+				})
+				tr := current()
+				if refreshed && tc.next.direct {
+					// Map the fictitious origin to the local fixture on direct dials.
+					tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+						if addr != "model.invalid:80" {
+							return nil, fmt.Errorf("unexpected destination: %s", addr)
+						}
+						return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+					}
+				}
+				return tr
+			}
+			for range 3 {
+				resp, err := client.Post("http://model.invalid", "text/plain", strings.NewReader("message"))
+				if tc.want == "" && asProxyFailure(err) != nil {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, _ := io.ReadAll(resp.Body)
+				resp.Body.Close()
+				if string(body) != tc.want {
+					t.Fatalf("route and body: %q, want %q", body, tc.want)
+				}
+			}
+			if checks != 1 || failed.Load() != 1 || cachedSystemProxyStatus() != tc.next {
+				t.Fatalf("rechecks=%d, old dials=%d; want one each", checks, failed.Load())
+			}
+			systemProxyCache.expire(revision)
+			if cachedSystemProxyStatus() != tc.next {
+				t.Fatal("late failure invalidated the new route")
+			}
+		})
+	}
+}
+
 func TestProviderRedirectProtectsCustomCredentials(t *testing.T) {
 	var leaked atomic.Int32
 	destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {

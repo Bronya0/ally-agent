@@ -316,6 +316,7 @@ type llmErrorKind int
 
 const (
 	llmErrorKindUnknown          llmErrorKind = iota
+	llmErrorKindProxy                         // 请求未通过代理，重试或更换模型密钥无效
 	llmErrorKindRateLimited                   // 429/限流:瞬时,重试同一 key 意义有限但无害
 	llmErrorKindAuth                          // 401/403/认证类:重试同一 key 无意义
 	llmErrorKindBilling                       // 402/配额耗尽:需人工处理,key 级长冷却
@@ -355,10 +356,13 @@ func (e *upstreamError) Unwrap() error { return e.inner }
 
 // markUpstreamError 幂等地给发往上游的调用返回的错误打标记。nil、以及调用层
 // 控制流的取消/超时(context.Canceled/DeadlineExceeded，用户主动停止不是上游
-// 故障)一律原样返回。
+// 故障)一律原样返回。代理故障单独提示，不归因于模型服务。
 func markUpstreamError(err error) error {
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, errModelRetryInputChanged) {
 		return err
+	}
+	if failure := asProxyFailure(err); failure != nil {
+		return failure
 	}
 	var marked *upstreamError
 	if errors.As(err, &marked) {
@@ -462,6 +466,9 @@ func hasModelRetry(ctx context.Context) bool {
 func classifyLLMError(err error) llmErrorKind {
 	if err == nil {
 		return llmErrorKindUnknown
+	}
+	if asProxyFailure(err) != nil {
+		return llmErrorKindProxy
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return llmErrorKindUnknown
@@ -634,7 +641,7 @@ func shouldRetryLLMError(err error) bool {
 		return !llmErrorTextMatchesAny(msg, llmAbortTextMarkers)
 	case llmErrorKindRateLimited, llmErrorKindAuth, llmErrorKindBilling, llmErrorKindModelNotFound, llmErrorKindDeterministic400:
 		return true
-	case llmErrorKindContextTooLong:
+	case llmErrorKindProxy, llmErrorKindContextTooLong:
 		return false
 	}
 	return false

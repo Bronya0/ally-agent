@@ -18,6 +18,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/http/httpproxy"
@@ -27,6 +28,8 @@ const (
 	proxyModeOff    = "off"
 	proxyModeSystem = "system"
 	proxyModeManual = "manual"
+
+	proxyAuthRequired = "代理要求身份验证（HTTP 407）"
 )
 
 type ProxyStatus struct {
@@ -39,6 +42,7 @@ type ProxyStatus struct {
 	PACURL         string `json:"pacUrl,omitempty"`
 	PACUnsupported bool   `json:"pacUnsupported,omitempty"`
 	Error          string `json:"error,omitempty"`
+	direct         bool   // Platform confirmed proxying is off, not a detection failure.
 }
 
 type ProxyTestRequest struct {
@@ -62,6 +66,55 @@ type resolvedProxy struct {
 	windowsBypass string // Native Windows patterns have different semantics from NO_PROXY.
 }
 
+// proxyFailure identifies failures before the model endpoint is reached. Keep
+// the cause for errors.As, but don't show proxy credentials or response bodies.
+type proxyFailure struct {
+	reason string
+	cause  error
+}
+
+func (e *proxyFailure) Error() string {
+	return e.reason + "。请确认代理服务已启动，或在「设置 → 网络」检查代理配置。"
+}
+
+func (e *proxyFailure) Unwrap() error { return e.cause }
+
+func asProxyFailure(err error) *proxyFailure {
+	var failure *proxyFailure
+	if errors.As(err, &failure) {
+		return failure
+	}
+	var op *net.OpError
+	if errors.As(err, &op) {
+		switch op.Op {
+		case "proxyconnect":
+			reason := "无法连接代理"
+			var dial *net.OpError
+			if errors.As(op.Err, &dial) && dial.Addr != nil {
+				reason += " " + dial.Addr.String()
+			}
+			return &proxyFailure{reason: reason, cause: err}
+		case "socks connect":
+			return &proxyFailure{reason: "SOCKS 代理未能建立连接", cause: err}
+		}
+	}
+	if status, ok := providerHTTPStatusCode(err); ok && status == http.StatusProxyAuthRequired {
+		return &proxyFailure{reason: proxyAuthRequired, cause: err}
+	}
+	return nil
+}
+
+// net/http otherwise discards the CONNECT status and returns just its text.
+func checkProxyConnectResponse(_ context.Context, _ *url.URL, _ *http.Request, resp *http.Response) error {
+	if resp.StatusCode == http.StatusOK {
+		return nil
+	}
+	if resp.StatusCode == http.StatusProxyAuthRequired {
+		return &proxyFailure{reason: proxyAuthRequired}
+	}
+	return &proxyFailure{reason: fmt.Sprintf("代理未能建立连接（HTTP %d）", resp.StatusCode)}
+}
+
 func normalizeProxyMode(value string) string {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case proxyModeSystem:
@@ -73,16 +126,17 @@ func normalizeProxyMode(value string) string {
 	}
 }
 
-func detectSystemProxyStatus() ProxyStatus {
-	status := detectPlatformProxy()
-	if !status.Enabled && status.PACURL == "" && !status.PACUnsupported {
-		status = detectEnvironmentProxy()
-	}
+func cachedSystemProxyStatus() ProxyStatus {
+	proxyTransportCache.Lock()
+	generation := proxyTransportCache.generation
+	proxyTransportCache.Unlock()
+	status, _ := systemProxyCache.get(generation, detectPlatformProxy)
 	return status
 }
 
 func (a *App) DetectSystemProxy() ProxyStatus {
-	status := detectSystemProxyStatus()
+	systemProxyCache.expire(systemProxyCache.revision.Load())
+	status := cachedSystemProxyStatus()
 	status.Mode = proxyModeSystem
 	return sanitizeProxyStatus(status)
 }
@@ -103,6 +157,9 @@ func (a *App) TestProxy(req ProxyTestRequest) ProxyTestResult {
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return ProxyTestResult{TargetURL: target, Error: "invalid target URL"}
 	}
+	if cfg.ProxyMode == proxyModeSystem {
+		systemProxyCache.expire(systemProxyCache.revision.Load())
+	}
 	client := proxyHTTPClient(cfg, true, 15*time.Second)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -114,12 +171,19 @@ func (a *App) TestProxy(req ProxyTestRequest) ProxyTestResult {
 		result.Proxy = redactProxyURL(proxyURL.String())
 	}
 	if err != nil {
+		if failure := asProxyFailure(err); failure != nil {
+			err = failure
+		}
 		result.Error = err.Error()
 		return result
 	}
 	defer resp.Body.Close()
-	result.OK = true
 	result.StatusCode = resp.StatusCode
+	if resp.StatusCode == http.StatusProxyAuthRequired {
+		result.Error = proxyAuthRequired
+		return result
+	}
+	result.OK = true
 	return result
 }
 
@@ -139,7 +203,7 @@ func resolveProxy(cfg ConfigState) resolvedProxy {
 		status.HTTPSProxy = proxyURL
 		status.NoProxy = cfg.ProxyNoProxy
 	case proxyModeSystem:
-		return resolveDetectedSystemProxy(detectSystemProxyStatus(), cfg.ProxyNoProxy)
+		return resolveDetectedSystemProxy(cachedSystemProxyStatus(), cfg.ProxyNoProxy)
 	}
 	return resolvedProxy{status: status}
 }
@@ -159,6 +223,8 @@ func resolveDetectedSystemProxy(status ProxyStatus, extraNoProxy string) resolve
 	if !status.Enabled {
 		if status.PACURL != "" || status.PACUnsupported {
 			resolved.status.Error = "PAC/WPAD proxy detected but automatic PAC evaluation is not supported yet"
+		} else if status.Error == "" && status.direct {
+			resolved.status.Mode = proxyModeOff
 		} else if status.Error == "" {
 			resolved.status.Error = "no fixed system proxy was detected"
 		}
@@ -186,7 +252,7 @@ func proxyMatcher(resolved resolvedProxy) func(*url.URL) (*url.URL, error) {
 			return nil, nil
 		}
 		if resolved.status.Error != "" || !resolved.status.Enabled {
-			return nil, errors.New(resolved.status.Error)
+			return nil, &proxyFailure{reason: "代理配置不可用：" + resolved.status.Error}
 		}
 		if matchesWindowsProxyBypass(target.Hostname(), resolved.windowsBypass) {
 			return nil, nil
@@ -221,7 +287,41 @@ type refreshingProxyTransport struct {
 }
 
 func (t *refreshingProxyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	return t.current().RoundTrip(req)
+	current := t.current()
+	revision := systemProxyCache.revision.Load()
+	resp, err := current.RoundTrip(req)
+	// Only proxy setup failures prove that no application request was sent.
+	// Never replay a received response, a stream failure or a canceled request.
+	if err == nil || resp != nil || req.Context().Err() != nil || asProxyFailure(err) == nil {
+		return resp, err
+	}
+	systemProxyCache.expire(revision)
+	next := t.current()
+	if next == current || req.Context().Err() != nil {
+		return nil, err
+	}
+	before, beforeErr := current.Proxy(req)
+	after, afterErr := next.Proxy(req)
+	if afterErr != nil {
+		return nil, afterErr
+	}
+	// An unrelated bypass rule or a change for the other scheme is not a
+	// reason to try the same failed proxy again.
+	if beforeErr == nil && (before == after || (before != nil && after != nil && before.String() == after.String())) {
+		return nil, err
+	}
+	retry := req.Clone(req.Context())
+	if req.Body != nil && req.Body != http.NoBody {
+		if req.GetBody == nil {
+			return nil, err
+		}
+		body, bodyErr := req.GetBody()
+		if bodyErr != nil {
+			return nil, err
+		}
+		retry.Body = body
+	}
+	return next.RoundTrip(retry)
 }
 
 func (t *refreshingProxyTransport) CloseIdleConnections() {
@@ -508,7 +608,7 @@ func (t *modelHeadersTransport) RoundTrip(req *http.Request) (*http.Response, er
 // Cache both the proxy snapshot and its transport. Routing and dial exemptions
 // must use the same snapshot when the system proxy changes.
 const maxProxyTransports = 8
-const systemProxyRefreshInterval = 5 * time.Second
+const systemProxyRefreshInterval = time.Minute
 
 type proxyTransportEntry struct {
 	transport *http.Transport
@@ -525,12 +625,22 @@ var proxyTransportCache = struct {
 
 type systemProxySnapshot struct {
 	sync.Mutex
+	revision   atomic.Uint64
 	status     ProxyStatus
 	checked    time.Time
 	generation uint64
 }
 
 var systemProxyCache systemProxySnapshot
+
+// Don't expire a newer detection published while a failed dial was in flight.
+func (s *systemProxySnapshot) expire(revision uint64) {
+	s.Lock()
+	defer s.Unlock()
+	if s.revision.Load() == revision {
+		s.checked = time.Time{}
+	}
+}
 
 // Coalesce platform detection across transport keys. macOS may invoke scutil,
 // so this lock must never be acquired while the transport pool is locked.
@@ -542,6 +652,7 @@ func (s *systemProxySnapshot) get(generation uint64, detect func() ProxyStatus) 
 		s.status = detect()
 		s.checked = time.Now()
 		s.generation = generation
+		s.revision.Add(1)
 	}
 	return s.status, s.checked
 }
@@ -564,7 +675,8 @@ func proxyHTTPTransportWithHeaderTimeout(cfg ConfigState, allowPrivate bool, hea
 		proxyTransportCache.Lock()
 		now := time.Now()
 		entry, exists := proxyTransportCache.entries[key]
-		if exists && (key.mode != proxyModeSystem || now.Sub(entry.checked) < systemProxyRefreshInterval) {
+		// System transports must see forced refreshes from other clients too.
+		if exists && key.mode != proxyModeSystem {
 			entry.used = now
 			proxyTransportCache.entries[key] = entry
 			proxyTransportCache.Unlock()
@@ -576,7 +688,7 @@ func proxyHTTPTransportWithHeaderTimeout(cfg ConfigState, allowPrivate bool, hea
 		var resolved resolvedProxy
 		checked := time.Now()
 		if key.mode == proxyModeSystem {
-			status, at := systemProxyCache.get(generation, detectSystemProxyStatus)
+			status, at := systemProxyCache.get(generation, detectPlatformProxy)
 			checked = at
 			resolved = resolveDetectedSystemProxy(status, cfg.ProxyNoProxy)
 		} else {
@@ -652,14 +764,15 @@ func newResolvedProxyHTTPTransportWithHeaderTimeout(resolved resolvedProxy, allo
 	dialer := &net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
 	match := proxyMatcher(resolved)
 	transport := &http.Transport{
-		Proxy:                 func(req *http.Request) (*url.URL, error) { return match(req.URL) },
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          100,
-		MaxIdleConnsPerHost:   10,
-		IdleConnTimeout:       90 * time.Second,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ExpectContinueTimeout: time.Second,
-		ResponseHeaderTimeout: headerTimeout,
+		Proxy:                  func(req *http.Request) (*url.URL, error) { return match(req.URL) },
+		OnProxyConnectResponse: checkProxyConnectResponse,
+		ForceAttemptHTTP2:      true,
+		MaxIdleConns:           100,
+		MaxIdleConnsPerHost:    10,
+		IdleConnTimeout:        90 * time.Second,
+		TLSHandshakeTimeout:    10 * time.Second,
+		ExpectContinueTimeout:  time.Second,
+		ResponseHeaderTimeout:  headerTimeout,
 	}
 	// Apply the private-network guard on every dial path, including the
 	// NO_PROXY direct-connection path when a proxy is configured. Without
@@ -766,9 +879,12 @@ func removeEnvKeys(env []string, keys ...string) []string {
 }
 
 func detectEnvironmentProxy() ProxyStatus {
-	httpProxy := normalizeProxyURL(firstEnv("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"), "http")
-	httpsProxy := normalizeProxyURL(firstEnv("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"), "http")
+	rawHTTP := firstEnv("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy")
+	rawHTTPS := firstEnv("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy")
+	httpProxy := normalizeProxyURL(rawHTTP, "http")
+	httpsProxy := normalizeProxyURL(rawHTTPS, "http")
 	status := ProxyStatus{Source: "environment", HTTPProxy: httpProxy, HTTPSProxy: httpsProxy, NoProxy: firstEnv("NO_PROXY", "no_proxy")}
+	status.direct = rawHTTP == "" && rawHTTPS == ""
 	status.Enabled = httpProxy != "" || httpsProxy != ""
 	return status
 }

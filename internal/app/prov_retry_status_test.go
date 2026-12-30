@@ -5,8 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,6 +40,70 @@ func TestRetryEventCarriesHTTPStatus(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestProxyFailureStopsModelRetries(t *testing.T) {
+	var calls atomic.Int32
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusProxyAuthRequired)
+	}))
+	defer proxy.Close()
+	for _, format := range []string{apiFormatOpenAIChat, apiFormatOpenAIResponses, apiFormatAnthropicMessages} {
+		for _, scheme := range []string{"https", "http"} {
+			t.Run(format+"/"+scheme, func(t *testing.T) {
+				calls.Store(0)
+				a := newModelTestApp(t)
+				a.retryWait = func(context.Context, time.Duration) error { return nil }
+				cfg := ConfigState{APIFormat: format, BaseURL: scheme + "://model.invalid", ProxyMode: proxyModeManual, ProxyURL: proxy.URL, LLMRetries: 2}
+				for _, keys := range [][]string{{"one"}, {"one", "two"}} {
+					cfg.APIKeys = keys
+					before := calls.Load()
+					_, err := a.streamModelResponse(context.Background(), cfg, "test-model", []openai.ChatCompletionMessage{{Role: "user", Content: "hi"}}, nil, func(e modelStreamEvent) {
+						if e.Retry != nil {
+							t.Errorf("unexpected proxy retry: %+v", e.Retry)
+						}
+					})
+					if err == nil || isUpstreamError(err) || calls.Load()-before != 1 || a.isKeyCoolingDown(cfg, keys[0]) {
+						t.Fatalf("keys=%d: calls=%d, err=%v; want one proxy failure without key cooldown", len(keys), calls.Load()-before, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestProxyCheckRejectsAuthChallenge(t *testing.T) {
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusProxyAuthRequired)
+	}))
+	defer proxy.Close()
+	a := newModelTestApp(t)
+	for _, target := range []string{"http://model.invalid", "https://model.invalid"} {
+		result := a.TestProxy(ProxyTestRequest{Mode: proxyModeManual, URL: proxy.URL, TargetURL: target})
+		if result.OK || result.Error == "" || result.Proxy != proxy.URL {
+			t.Errorf("expected proxy authentication failure, got %+v", result)
+		}
+	}
+}
+
+func TestProxyDialFailureDoesNotRetryDirectDialStillRetries(t *testing.T) {
+	target, _ := url.Parse("https://model.invalid")
+	_, missing := proxyForResolved(resolveDetectedSystemProxy(ProxyStatus{}, ""), target)
+	dial := &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+	for _, cause := range []error{
+		missing,
+		&net.OpError{Op: "proxyconnect", Net: "tcp", Err: dial},
+		&net.OpError{Op: "socks connect", Net: "tcp", Err: dial},
+	} {
+		err := &url.Error{Op: "Post", URL: target.String(), Err: cause}
+		if shouldFailoverKey(err) || retryModelTurn(err, true) || isUpstreamError(markUpstreamError(err)) {
+			t.Errorf("proxy failure treated as provider failure: %v", err)
+		}
+	}
+	if !shouldRetryLLMError(dial) {
+		t.Fatal("direct dial failure must keep the model retry policy")
 	}
 }
 
