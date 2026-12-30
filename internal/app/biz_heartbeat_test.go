@@ -54,11 +54,17 @@ func TestHeartbeatRound(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.heartbeatRound(context.Background())
+	if err := a.SaveHeartbeat(24*60, []string{good, bad}); err != nil {
+		t.Fatal(err)
+	}
 	b := newAppState(a.dataDir)
 	b.config = a.config
 	b.loadHeartbeat()
-	b.heartbeatRound(context.Background())
-	_, health := b.HeartbeatSnapshot()
+	delay := b.heartbeatRound(context.Background())
+	minutes, health := b.HeartbeatSnapshot()
+	if minutes != 24*60 || delay < 24*time.Hour-time.Minute || delay > 24*time.Hour {
+		t.Fatalf("daily probe after reload: minutes=%d delay=%v", minutes, delay)
+	}
 	if calls.Load() != 2 || !health[good].OK || health[bad].OK || health[bad].Total != 1 || len(health) != 2 {
 		t.Fatalf("calls=%d success=%d failure=%d", calls.Load(), health[good].Good, health[bad].Total)
 	}

@@ -147,7 +147,11 @@ func (a *desktop) heartbeatDialog() {
 					var options []uikit.Option
 					for _, v := range backend.HeartbeatIntervals() {
 						n := strconv.Itoa(v)
-						options = append(options, uikit.Option{Label: n + " min", Value: n})
+						label := n + " min"
+						if v%60 == 0 {
+							label = strconv.Itoa(v/60) + " h"
+						}
+						options = append(options, uikit.Option{Label: label, Value: n})
 					}
 					uikit.SelectField(&h.interval, options).Key("heartbeat-interval")
 				})

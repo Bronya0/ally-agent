@@ -262,6 +262,11 @@ func TestHeartbeatDialogChoices(t *testing.T) {
 	if a.heartbeat.interval != "30" {
 		t.Fatal("interval not committed")
 	}
+	clickModelControl(t, tt, "30 min")
+	clickModelControl(t, tt, "2 h")
+	if a.heartbeat.interval != "120" {
+		t.Fatal("hour interval not converted to minutes")
+	}
 	a.heartbeat.health.set(map[string]backend.HeartbeatHealth{a.heartbeat.choices[0].key: {Good: 3, Total: 4, OK: true, Millis: 250}})
 	tt.Frame()
 	if !strings.Contains(strings.Join(tt.Texts(), " "), "75.0%") || len(a.heartbeat.choices) != 1 {

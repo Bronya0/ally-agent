@@ -20,7 +20,10 @@ import (
 const heartbeatHours = 72
 const heartbeatLimit = heartbeatHours * 60 / 5
 
-func HeartbeatIntervals() [5]int { return [5]int{5, 10, 15, 30, 60} }
+// HeartbeatIntervals returns the supported probe intervals in minutes.
+func HeartbeatIntervals() []int {
+	return []int{5, 10, 15, 30, 60, 90, 120, 180, 240, 360, 480, 720, 1440}
+}
 
 // Include the endpoint even if editing the preset kept its ID. Never persist
 // credentials, URLs, upstream errors or generated content in the monitor.
@@ -156,8 +159,7 @@ func (a *App) writeHeartbeat(state heartbeatFile) error {
 }
 
 func (a *App) SaveHeartbeat(minutes int, keys []string) error {
-	intervals := HeartbeatIntervals()
-	if !slices.Contains(intervals[:], minutes) {
+	if !slices.Contains(HeartbeatIntervals(), minutes) {
 		return errors.New("invalid heartbeat interval")
 	}
 	h := &a.heartbeat
@@ -244,8 +246,7 @@ func (a *App) loadHeartbeat() {
 	h.wake = make(chan struct{}, 1)
 	var state heartbeatFile
 	data, err := os.ReadFile(filepath.Join(a.dataDir, "heartbeat.json"))
-	intervals := HeartbeatIntervals()
-	if err == nil && json.Unmarshal(data, &state) == nil && slices.Contains(intervals[:], state.Minutes) {
+	if err == nil && json.Unmarshal(data, &state) == nil && slices.Contains(HeartbeatIntervals(), state.Minutes) {
 		h.state = state
 	}
 }
