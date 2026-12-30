@@ -76,8 +76,8 @@ V2 数据按 Chat Completions API 根地址（完整规范化端点）聚合为�
 | 请求字段 | 普通 API-key / 兼容端点 | ChatGPT 登录订阅 |
 |---|---|---|
 | `model` | 当前模型 ID | 同左 |
-| `input` | 输入数组，包含所需历史 | 必须为数组，携带完整所需上下文 |
-| `instructions` | 仅映射首条 `system` 的非空内容；自动加载资料和用户提问仍是独立的 `user` 输入条目 | 同左 |
+| `input` | GPT-6.2 及以上将非空首条 `system` 映射为首个 `developer` 条目。所有模型都保留独立的自动资料和用户提问 `user` 条目及所需历史 | 同左，必须为数组 |
+| `instructions` | GPT-6.2 及以上省略。其他模型沿用非空首条 `system` 的内容 | 同左 |
 | `stream:true` | 发送 | 强制发送 |
 | `max_output_tokens` | 默认发送经下限校正的配置输出上限，高级设置 omit 时不发送 | 兼容层删除，不发送 |
 | `reasoning.effort` | 统一映射非空时发送；auto 省略 | 同左 |
@@ -87,6 +87,8 @@ V2 数据按 Chat Completions API 根地址（完整规范化端点）聚合为�
 | `store:false` | 仅官方 OpenAI 端点发送 | 强制发送 |
 | `include:["reasoning.encrypted_content"]` | 仅官方 OpenAI 端点发送，保留旧模型/路由兼容提示 | 保留 |
 | `prompt_cache_key` | 按[缓存键规则](#cache)发送 | 同一规则，不按认证方式另改会话身份 |
+
+[OpenAI 缓存说明](https://developers.openai.com/api/docs/guides/prompt-caching)指出，GPT-6.2 起顶层 `instructions` 排在所有缓存断点之后，每次均按未缓存输入计费。将固定规则放在 `input` 开头可让它参与隐式缓存。此转换只发生在 Responses 请求构造时，不改会话快照和历史。兼容端点的实际命中以其返回的用量为准。
 
 当前公共构造器 **不发送**：
 
@@ -134,6 +136,7 @@ V2 数据按 Chat Completions API 根地址（完整规范化端点）聚合为�
 | 官方 OpenAI 全部模型（含 GPT-6.1 Sol、登录订阅） | 有会话键则发 | 有会话键则发 |
 | 兼容 Kimi / Moonshot 模型族 | 有会话键则发 | 有会话键则发 |
 | 兼容 GLM、MiniMax 模型族 | 不发 | 有会话键则发 |
+| 星驰试用（供应商名含「星驰」或 `xingchi`，模型为 `gpt-6.3-astra`，忽略大小写） | 不发 | 有会话键则发 |
 | 其余兼容端点 | 不发 | 不发 |
 
 2026-10-25 按用户要求恢复官方端点的会话缓存键，不再按 GPT 版本省略。兼容供应商继续沿用 `promptCacheKeyVendors`。

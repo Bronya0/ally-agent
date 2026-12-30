@@ -94,8 +94,14 @@ CacheHitRate = Σ CacheHitTokens / Σ (CacheHitTokens + CacheMissTokens)
 5. 对相同账号/端点做控制变量实验。每组分别预热、重复、追加完整原生输出；记录时间、返回模型、effort、service tier 及原始计数。
 6. 对请求被接受、字段被省略、前缀未变、缓存确实命中分别下结论，不能相互替代。
 
-## 6. 参考
+## 6. 新模型发布后如何复查 Responses 缓存
 
-- [OpenAI Docs：Prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
-- [OpenAI Docs：Prompt cache diagnostics](https://developers.openai.com/api/docs/guides/prompt-caching/diagnostics)
+1. 在 [OpenAI API 更新日志](https://developers.openai.com/api/docs/changelog) 搜索新模型名，查看发布说明和迁移指南。
+2. 打开 [Prompt caching · How prefix matching works](https://developers.openai.com/api/docs/guides/prompt-caching#how-prefix-matching-works)，页内搜索 `instructions`、`developer` 和 `breakpoint`，核对固定指令的位置、缓存范围与计费。GPT-6.2 起顶层 `instructions` 的计费变化就记录在这里。对照 [Ally 的 Responses 字段映射](model-protocol-fields.md#responses) 和 `responsesUseDeveloperPrefix` 检查是否需要调整。
+3. 若实际命中偏低，参照 [Prompt cache diagnostics](https://developers.openai.com/api/docs/guides/prompt-caching/diagnostics) 比较相邻请求，检查 `usage.input_tokens_details.cached_tokens`。兼容端点可能不支持官方诊断参数。
+
+站外检索可用 `site:developers.openai.com "模型名" "prompt caching"`，将“模型名”替换为实际模型 ID。
+
+## 7. 其他参考
+
 - [Anthropic：Prompt caching](https://platform.claude.com/docs/en/build-with-claude/prompt-caching)

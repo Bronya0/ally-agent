@@ -17,6 +17,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"ally-dev/internal/tools/schemautil"
@@ -545,21 +546,50 @@ func openAIResponsesPromptCacheKey(sessionID string) string {
 	return fmt.Sprintf("ally:%x", sum[:16])
 }
 
+// Starting with GPT-6.2, top-level instructions follow input and fall outside
+// all cache breakpoints. An initial developer message is eligible for reuse.
+func responsesUseDeveloperPrefix(model string) bool {
+	version, ok := strings.CutPrefix(baseModelName(model), "gpt-")
+	if !ok {
+		return false
+	}
+	digits, tail := leadingDigits(version)
+	major, err := strconv.Atoi(digits)
+	if err != nil || !modelIDBoundary(tail) {
+		return false
+	}
+	if major != 6 {
+		return major > 6
+	}
+	minorVersion, ok := strings.CutPrefix(tail, ".")
+	if !ok {
+		return false
+	}
+	digits, tail = leadingDigits(minorVersion)
+	minor, err := strconv.Atoi(digits)
+	return err == nil && minor >= 2 && modelIDBoundary(tail)
+}
+
 func buildOpenAIResponsesRequest(cfg ConfigState, model string, messages []legacyopenai.ChatCompletionMessage, tools []legacyopenai.Tool, replay *sessionReasoningPayload) legacyopenai.CreateResponseRequest {
 	instructions, inputItems := buildOpenAIResponsesInput(messages, replay)
 	cacheKey := promptCacheKeyForRequest(cfg, apiFormatOpenAIResponses, model)
-	body := legacyopenai.CreateResponseRequest{
-		Model: model,
-		Input: inputItems,
+	body := legacyopenai.CreateResponseRequest{Model: model}
+	if strings.TrimSpace(instructions) != "" {
+		if responsesUseDeveloperPrefix(model) {
+			prefix := legacyopenai.ResponseInputMessage{Type: "message", Role: "developer", Content: instructions}
+			inputItems = slices.Insert(inputItems, 0, any(prefix))
+		} else {
+			body.Instructions = instructions
+		}
 	}
+	body.Input = inputItems
 	if normalizeTokenField(cfg.TokenField) != "omit" {
 		body.MaxOutputTokens = clampResponsesMaxOutputTokens(cfg.MaxTokens)
 	}
 	// Keep the existing implicit-cache wire shape and provider-default retention.
 	// The tested ChatGPT subscription model rejects both prompt_cache_options
 	// and content-block prompt_cache_breakpoint, despite the public API model
-	// documentation. Keep the frozen prefix in instructions; model names alone
-	// are not evidence that this route accepts explicit-cache controls.
+	// documentation. A developer prefix works with implicit caching.
 	// Store and Include stay gated to official endpoints; compatible gateways
 	// may reject these fields. Tool selection and parallel calls use defaults.
 	if isOfficialOpenAIEndpoint(cfg) {
@@ -581,17 +611,9 @@ func buildOpenAIResponsesRequest(cfg ConfigState, model string, messages []legac
 	if reasoningWire.Effort != "" {
 		body.Reasoning = &legacyopenai.ResponseReasoning{Effort: reasoningWire.Effort}
 	}
-	if strings.TrimSpace(instructions) != "" {
-		body.Instructions = instructions
-	}
 	body.Tools = convertToolsToOpenAIResponses(tools)
-	// The session routing key travels to the endpoints that document it
-	// (promptCacheKeyForRequest): the official API and 智谱 / Kimi / MiniMax, whose
-	// Responses docs each declare prompt_cache_key — 用于集群路由，以提高缓存命中率 /
-	// 同会话使用相同取值提升缓存命中率 / Prompt 缓存路由标识. A relay of another vendor
-	// has no such field (DeepSeek answers 不支持), and an unknown top-level key can
-	// come back as a 400 while omitting it only costs the sticky route; routing a
-	// gateway does document travels in its own header instead (sessionAffinityHeaders).
+	// promptCacheKeyForRequest gates the body field independently of session headers.
+	// Sending it unconditionally can cause a 400 on incompatible gateways.
 	if cacheKey != "" {
 		body.PromptCacheKey = cacheKey
 	}

@@ -17,13 +17,19 @@ func TestResponsesImplicitCacheCompatibility(t *testing.T) {
 	const rules, preload, question = "agent rules", "frozen workspace", "read a file"
 	for _, tc := range []struct {
 		name, model, base, auth string
+		developerPrefix         bool
 	}{
-		{"subscription-sol", "gpt-6.1-sol", openAIOfficialAPIBaseURL, authChatGPTOAuth},
-		{"subscription-luna", "gpt-6-luna", openAIOfficialAPIBaseURL, authChatGPTOAuth},
-		{"official-api", "gpt-6.1-sol", openAIOfficialAPIBaseURL, ""},
-		{"older-gpt", "gpt-5.5", openAIOfficialAPIBaseURL, ""},
-		{"unknown-model", "account-model", openAIOfficialAPIBaseURL, authChatGPTOAuth},
-		{"relay", "gpt-6.1-sol", "https://relay.example.test/v1", ""},
+		{"subscription-sol", "gpt-6.1-sol", openAIOfficialAPIBaseURL, authChatGPTOAuth, false},
+		{"subscription-luna", "gpt-6-luna", openAIOfficialAPIBaseURL, authChatGPTOAuth, false},
+		{"official-api", "gpt-6.1-sol", openAIOfficialAPIBaseURL, "", false},
+		{"older-gpt", "gpt-5.5", openAIOfficialAPIBaseURL, "", false},
+		{"unknown-model", "account-model", openAIOfficialAPIBaseURL, authChatGPTOAuth, false},
+		{"relay", "gpt-6.1-sol", "https://relay.example.test/v1", "", false},
+		{"subscription-astra", "gpt-6.2-astra", openAIOfficialAPIBaseURL, authChatGPTOAuth, true},
+		{"astra-relay", "gpt-6.3-astra", "https://relay.example.test/v1", "", true},
+		{"routed-sol", "openai/GPT-6.10-sol@eu", openAIOfficialAPIBaseURL, "", true},
+		{"next-major", "gpt-7", openAIOfficialAPIBaseURL, "", true},
+		{"unrelated", "glm-6.3", "https://relay.example.test/v1", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := ConfigState{APIFormat: apiFormatOpenAIResponses, BaseURL: tc.base, AuthType: tc.auth, ReasoningEffort: "high", responsesPromptCacheKey: "ally:test-prefix"}
@@ -45,18 +51,24 @@ func TestResponsesImplicitCacheCompatibility(t *testing.T) {
 			}
 			first := wire(messages)
 			raw, _ := json.Marshal(first)
-			if first["instructions"] != rules || strings.Contains(string(raw), "prompt_cache_breakpoint") || first["prompt_cache_options"] != nil {
+			if strings.Contains(string(raw), "prompt_cache_breakpoint") || first["prompt_cache_options"] != nil {
 				t.Fatalf("implicit-cache request changed shape: %s", raw)
 			}
-			input, ok := first["input"].([]any)
-			if !ok || len(input) != 2 {
-				t.Fatalf("expected separate user items for the automatic context and question: %s", raw)
+			input, _ := first["input"].([]any)
+			wantInput := []any{
+				map[string]any{"type": "message", "role": "user", "content": preload},
+				map[string]any{"type": "message", "role": "user", "content": question},
 			}
-			for i, want := range []string{preload, question} {
-				item, ok := input[i].(map[string]any)
-				if !ok || item["role"] != "user" || item["content"] != want {
-					t.Fatalf("input[%d] = %#v, want a user item containing only %q", i, input[i], want)
+			if tc.developerPrefix {
+				if _, present := first["instructions"]; present {
+					t.Fatal("reusable rules sent as uncached top-level instructions")
 				}
+				wantInput = append([]any{map[string]any{"type": "message", "role": "developer", "content": rules}}, wantInput...)
+			} else if first["instructions"] != rules {
+				t.Fatal("missing top-level instructions")
+			}
+			if !reflect.DeepEqual(input, wantInput) {
+				t.Fatalf("unexpected request prefix: %s", raw)
 			}
 			second := wire(append(messages,
 				openai.ChatCompletionMessage{Role: "assistant", ToolCalls: []openai.ToolCall{{ID: "call_one", Type: "function", Function: openai.FunctionCall{Name: "read", Arguments: `{}`}}}},

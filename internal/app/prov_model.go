@@ -1554,7 +1554,7 @@ func vendorDocumentsPromptCacheKey(model, apiFormat string) bool {
 // promptCacheKeyForRequest returns the session-sticky prompt_cache_key for a request
 // on one of the OpenAI protocols, or "" when the field must not be sent. Both adapters
 // ask this one predicate, because the rule belongs to the field and not to the adapter:
-// the official API and the vendors in vendorProtocolRules receive the key.
+// the official API, documented vendors and the scoped Xingchi trial receive the key.
 // The value is the hashed session key, so no raw
 // session id leaves the client. Sticky routing for a gateway that documents a header of
 // its own travels in sessionAffinityHeaders instead.
@@ -1565,6 +1565,13 @@ func promptCacheKeyForRequest(cfg ConfigState, apiFormat, model string) string {
 	}
 	if isOfficialOpenAIEndpoint(cfg) || vendorDocumentsPromptCacheKey(model, apiFormat) {
 		return key
+	}
+	// Limit the relay trial to this preset family; other gateways may reject the field.
+	if normalizeAPIFormat(apiFormat) == apiFormatOpenAIResponses && strings.EqualFold(strings.TrimSpace(model), "gpt-6.3-astra") {
+		provider := strings.ToLower(cfg.ProviderName)
+		if strings.Contains(provider, "星驰") || strings.Contains(provider, "xingchi") {
+			return key
+		}
 	}
 	return ""
 }

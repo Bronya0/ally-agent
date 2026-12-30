@@ -215,6 +215,22 @@ func TestOpenAIResponsesPromptCacheFields(t *testing.T) {
 			wantKey: true,
 		},
 		{
+			name:    "Xingchi Astra relay sends the session key",
+			cfg:     ConfigState{ProviderName: "星驰", APIFormat: apiFormatOpenAIResponses, BaseURL: "https://relay.example.test/v1", responsesPromptCacheKey: cacheKey},
+			model:   "gpt-6.3-astra",
+			wantKey: true,
+		},
+		{
+			name:  "other relays serving Astra remain unchanged",
+			cfg:   ConfigState{ProviderName: "Other", APIFormat: apiFormatOpenAIResponses, BaseURL: "https://relay.example.test/v1", responsesPromptCacheKey: cacheKey},
+			model: "gpt-6.3-astra",
+		},
+		{
+			name:  "other Xingchi models remain unchanged",
+			cfg:   ConfigState{ProviderName: "星驰", APIFormat: apiFormatOpenAIResponses, BaseURL: "https://relay.example.test/v1", responsesPromptCacheKey: cacheKey},
+			model: "gpt-5.6",
+		},
+		{
 			name:  "no session key for a vendor that does not document it",
 			cfg:   ConfigState{APIFormat: apiFormatOpenAIResponses, BaseURL: "https://api.deepseek.com/v1", responsesPromptCacheKey: cacheKey},
 			model: "deepseek-v4-pro",
@@ -2890,6 +2906,11 @@ func TestPromptCacheKeyFollowsTheVendorTable(t *testing.T) {
 				t.Fatalf("key = %q, want %q", got, tc.want)
 			}
 		})
+	}
+
+	relay.ProviderName = "XingChi"
+	if promptCacheKeyForRequest(relay, apiFormatOpenAIResponses, "gpt-6.3-astra") != key || promptCacheKeyForRequest(relay, apiFormatOpenAIChat, "gpt-6.3-astra") != "" {
+		t.Fatal("Xingchi Astra trial must be limited to Responses")
 	}
 
 	// store:false travels with the official key alone: it is an OpenAI request field
