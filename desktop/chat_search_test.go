@@ -171,12 +171,24 @@ func TestChatSearchNativeNavigationAndRefocus(t *testing.T) {
 	}
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("新词")
+	tt.Advance(150 * time.Millisecond)
 	if s.Query != "新词" {
 		t.Fatalf("find again did not select the old query: %q", s.Query)
 	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("查找")
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if s.Open.Peek() || s.Query != "查找" || s.cacheKey != "" {
+		t.Fatal("closing during debounce lost the query or restarted the search")
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	if got := len(a.chatSearchMatches(conv)); got != 3 {
+		t.Fatalf("reopen: got %d matches, want 3", got)
+	}
 }
 
-func TestChatSearchQueryChangeRefreshesSameFrameResults(t *testing.T) {
+func TestChatSearchQueryDebouncesAndEnterFlushes(t *testing.T) {
 	conv := searchTranscript(searchMessage("assistant", "needle and NEEDLE"))
 	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}}
 	s := &conv.uiState().Search
@@ -189,6 +201,7 @@ func TestChatSearchQueryChangeRefreshesSameFrameResults(t *testing.T) {
 		a.chatSearchMatches(conv)
 		a.chatSearchBar(conv)
 	}, 900, 200)
+	t.Cleanup(tester.Close)
 	tester.Frame()
 	if got := a.chatSearchStatus(conv); got != "1 of 2" {
 		t.Fatalf("initial status = %q, want 1 of 2", got)
@@ -197,12 +210,35 @@ func TestChatSearchQueryChangeRefreshesSameFrameResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	tester.Key(ui.Cmd, ui.KeyA)
-	tester.Type("notthere")
+	tester.Type("not")
+	tester.Advance(100 * time.Millisecond)
+	tester.Type("there")
+	tester.Advance(100 * time.Millisecond)
+	if got := a.chatSearchStatus(conv); got != "1 of 2" || s.Query != "needle" {
+		t.Fatalf("rescanned during typing: %q, %q", s.Query, got)
+	}
+	tester.Advance(50 * time.Millisecond)
 	if s.Query != "notthere" {
 		t.Fatalf("query = %q, want replacement text", s.Query)
 	}
 	if got := a.chatSearchStatus(conv); got != "无结果" {
 		t.Fatalf("status after query change = %q, want freshly computed no result; frameKey=%q cacheKey=%q lastQuery=%q queryKey=%q matches=%+v", got, s.frameKey, s.cacheKey, s.lastQuery, chatSearchQueryKey(s), s.cache)
+	}
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Type("needle")
+	tester.Key(0, ui.KeyEnter)
+	if got := a.chatSearchStatus(conv); got != "1 of 2" {
+		t.Fatalf("Enter skipped first hit: %q", got)
+	}
+	tester.Key(0, ui.KeyEnter)
+	tester.Advance(time.Second)
+	if got := a.chatSearchStatus(conv); got != "2 of 2" {
+		t.Fatalf("delayed refresh reset selection: %q", got)
+	}
+	tester.Key(ui.Cmd, ui.KeyA)
+	tester.Key(0, ui.KeyBackspace)
+	if s.Query != "" || len(a.chatSearchMatches(conv)) != 0 {
+		t.Fatal("clearing the input did not remove the hits immediately")
 	}
 }
 

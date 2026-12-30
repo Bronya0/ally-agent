@@ -34,7 +34,7 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
-const skillListCacheTTL = 30 * time.Second
+const skillListCacheTTL = time.Minute
 
 // agentsSkillsSubdir is the Ally-native skill directory ("<root>/.agents/skills").
 // It is listed first in every scan list — so a name conflict resolves in its

@@ -232,7 +232,7 @@ func (a *desktop) chatSearchMatches(t *conversation) []chatSearchMatch {
 	if key == s.cacheKey {
 		return s.cache
 	}
-	// A query the user is editing is searched at once; a reply still streaming
+	// A committed query is searched at once; a reply still streaming
 	// changes the transcript every frame, and rescanning all of it each frame
 	// spent the whole frame budget on the bar.
 	if s.cacheKey != "" && s.lastQuery == chatSearchQueryKey(s) && time.Since(s.lastCompute) < chatSearchRestream {
@@ -714,10 +714,49 @@ func (a *desktop) chatSearchStatus(t *conversation) string {
 // chatSearchBar draws the bar above the transcript.
 func (a *desktop) chatSearchBar(t *conversation) {
 	s := &t.uiState().Search
+	// Keep editing in the field's signal. Until the pause, even a streaming
+	// transcript or a repaint should see only the previous search term.
 	query, commit := uikit.Bind(&s.Query)
-	refresh := func() {
+	c := ui.Current()
+	var cancel func()
+	flush := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		commit()
 		s.Current = 0
 		s.frameKey = ""
+	}
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			flush() // Preserve the typed text on reopen without scanning a hidden tab.
+		}
+	})
+	refresh := func() {
+		flush()
+		a.updateChatSearch(t, true)
+	}
+	onInput := func() {
+		if strings.TrimSpace(query.Peek()) == "" {
+			refresh()
+			return
+		}
+		if cancel != nil {
+			cancel()
+		}
+		cancel = c.After(150*time.Millisecond, refresh)
+	}
+	step := func(delta int) {
+		if cancel == nil {
+			a.chatSearchStep(t, delta)
+			return
+		}
+		// Accept the new query at its first (or last) hit, without skipping one.
+		flush()
+		if delta < 0 {
+			s.Current = max(0, len(a.chatSearchMatches(t))-1)
+		}
 		a.updateChatSearch(t, true)
 	}
 	flag := func(on *bool, label, tip string) uikit.FindFlag {
@@ -736,8 +775,8 @@ func (a *desktop) chatSearchBar(t *conversation) {
 		if runtime.GOOS == "darwin" {
 			key, mods = ui.KeyG, ui.Cmd
 		}
-		ui.Shortcut(mods, key, func() { a.chatSearchStep(t, 1) })
-		ui.Shortcut(mods|ui.Shift, key, func() { a.chatSearchStep(t, -1) })
+		ui.Shortcut(mods, key, func() { step(1) })
+		ui.Shortcut(mods|ui.Shift, key, func() { step(-1) })
 	})
 	uikit.FindBar(uikit.FindBarOptions{
 		Key: t.ID + "-search-bar", QueryKey: t.ID + "-search-query",
@@ -752,7 +791,7 @@ func (a *desktop) chatSearchBar(t *conversation) {
 				}
 			})
 		},
-		OnChange: func() { commit(); refresh() },
+		OnChange: onInput,
 		Flags: []uikit.FindFlag{
 			flag(&s.MatchCase, "Aa", locales.Text("区分大小写")),
 			flag(&s.WholeWord, "ab", locales.Text("全词匹配")),
@@ -762,7 +801,7 @@ func (a *desktop) chatSearchBar(t *conversation) {
 		PrevKey: t.ID + "-search-prev", PrevLabel: locales.Text("上一个匹配"), PrevIcon: iconImage("arrowup"),
 		NextKey: t.ID + "-search-next", NextLabel: locales.Text("下一个匹配"), NextIcon: iconImage("arrowdown"),
 		CloseKey: t.ID + "-search-close", CloseLabel: locales.Text("关闭查找（Esc）"), CloseIcon: iconImage("close"),
-		OnStep: func(delta int) { a.chatSearchStep(t, delta) }, OnClose: func() { a.closeChatSearch(t) },
+		OnStep: step, OnClose: func() { a.closeChatSearch(t) },
 		Suffix: func() {
 			ui.DynamicOn(s.changedValue().Get, func(uint64) {
 				if hit, ok := a.chatSearchCurrent(t); ok && hit.Message >= 0 && hit.Message < len(t.Messages) {

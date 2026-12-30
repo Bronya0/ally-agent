@@ -324,6 +324,7 @@ type chatUI struct {
 	supersededRunIDs    []string // Recent runs whose terminal events may still be queued.
 	Git                 backend.GitStatus
 	GitLoaded           bool
+	gitRefresh          gitRefreshState
 	Usage               backend.WorkspaceTokenUsage
 	Breakdown           backend.ContextBreakdown
 	FooterLoaded        bool

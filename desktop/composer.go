@@ -449,7 +449,7 @@ func (a *desktop) searchMentions(t *conversation, query string) {
 	st.Mention.Entries, st.Mention.Index, st.Mention.Meta = nil, 0, ""
 	ctx, cancel := context.WithCancel(context.Background())
 	st.Mention.Cancel = cancel
-	time.AfterFunc(90*time.Millisecond, func() {
+	time.AfterFunc(150*time.Millisecond, func() {
 		a.win.Update(func() {
 			if st.Mention.Seq != seq || a.closing || ctx.Err() != nil {
 				cancel()

@@ -26,11 +26,9 @@ import (
 	"ally-dev/internal/tools/git"
 )
 
-// gitStatusCacheTTL is how long a cached GetGitStatus result is served
-// without re-spawning git. Short enough that file edits made via the agent
-// are reflected promptly, long enough to collapse the init → watch → run:done
-// burst that would otherwise spawn 3×2 git processes in <1s.
-const gitStatusCacheTTL = 2 * time.Second
+// Reuse status on repeated tab switches. Ally edits and run completion
+// invalidate it immediately; the TTL bounds reuse after external edits.
+const gitStatusCacheTTL = time.Minute
 
 // GetGitStatus returns the Git status of a workspace. An empty workspace keeps
 // the previous behavior (the active config workspace); callers pass an explicit
@@ -144,7 +142,7 @@ func (a *App) discoverGitRepos(ctx context.Context, workspace string) []gitRepoC
 	a.gitStatusCacheMu.Lock()
 	cached, ok := a.gitRepoDiscovery[workspace]
 	a.gitStatusCacheMu.Unlock()
-	if ok && time.Since(cached.generatedAt) < 30*time.Second && cached.modTime.Equal(info.ModTime()) {
+	if ok && time.Since(cached.generatedAt) < time.Minute && cached.modTime.Equal(info.ModTime()) {
 		return cached.candidates
 	}
 	candidates := discoverSubRepos(ctx, workspace)

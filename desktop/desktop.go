@@ -1742,7 +1742,7 @@ func (a *desktop) discardBlankTab(t *conversation) {
 // events.go so the chat, task and update streams stay together.
 func (a *desktop) onEvent(name string, payload any) { a.dispatchEvent(name, payload) }
 func (a *desktop) refreshFiles(manual ...bool) {
-	if a.core == nil || a.win == nil {
+	if !a.explorer || a.core == nil || a.win == nil {
 		return
 	}
 	t := a.current()

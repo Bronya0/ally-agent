@@ -1208,7 +1208,7 @@ func explorerFolderListPath(path string) string {
 
 // loadFolderChildren lists one directory into fileChildren.
 func (a *desktop) loadFolderChildren(path string, manual ...bool) {
-	if a.core == nil || a.fileLoading[path] != nil || a.filesF.Search.Query != "" {
+	if !a.explorer || a.core == nil || a.fileLoading[path] != nil || a.filesF.Search.Query != "" {
 		return
 	}
 	t := a.current()

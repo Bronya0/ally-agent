@@ -88,7 +88,7 @@ const (
 	defaultHTTPUA                   = "AllyAgent/1.0 (+user-controlled desktop app)"
 	workspaceMapDepth               = 3
 	workspaceMapLimit               = 320
-	workspaceMapTTL                 = 30 * time.Second
+	workspaceMapTTL                 = time.Minute
 	workspacePathSearchDefaultLimit = 30
 	workspacePathSearchMaxLimit     = 80
 	memoryIndexLimit                = 200

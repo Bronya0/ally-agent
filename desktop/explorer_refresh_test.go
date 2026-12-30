@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/egoist/mygo"
 )
 
 func TestExplorerKeepsLiteralBackslashInNativeListingAndSearch(t *testing.T) {
@@ -60,6 +62,28 @@ func TestExplorerFolderRequestListsWhitespaceDirectoryNotRoot(t *testing.T) {
 	}
 	if explorerFolderListPath("") != "" || explorerFolderListPath(" dir ") != " dir " {
 		t.Fatal("root request or nonblank path changed")
+	}
+}
+
+func TestExplorerRefreshOnlyWhileOpen(t *testing.T) {
+	// An empty workspace still prepares the tree but launches no disk worker.
+	a := &desktop{
+		core: &backend.App{}, win: &mygo.Window{}, tabs: []*conversation{{ID: "chat"}},
+		mainWindowHidden: true, // No native window loop for resuming document previews.
+	}
+	a.refreshFiles()
+	if a.fileEpoch != 0 || a.fileLoading != nil {
+		t.Fatal("hidden explorer started a refresh")
+	}
+	a.setExplorerOpen(true)
+	if a.fileLoading == nil {
+		t.Fatal("opening the explorer did not prepare a fresh tree")
+	}
+	a.setExplorerOpen(false)
+	epoch := a.fileEpoch
+	a.refreshFiles()
+	if a.fileEpoch != epoch || a.fileLoading != nil {
+		t.Fatal("refresh restarted after closing the explorer")
 	}
 }
 

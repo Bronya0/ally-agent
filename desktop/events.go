@@ -255,8 +255,13 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	case "ssh:clusters-changed":
 		a.refreshSSH()
 	case "git:changed":
-		if t := a.current(); t != nil && sameWorkspace(str(p, "workspace"), t.Workspace) {
-			a.refreshGit(t)
+		workspace := str(p, "workspace")
+		if t := a.current(); t != nil && a.win != nil && sameWorkspace(workspace, t.Workspace) {
+			t.uiState().gitRefresh.schedule(a.win.Update, func() {
+				if !a.closing && t == a.current() && sameWorkspace(workspace, t.Workspace) {
+					a.refreshGit(t)
+				}
+			})
 		}
 	case "scheduled:update", "scheduled:run_start", "scheduled:run_done", "scheduled:run_error":
 		a.applyScheduledUpdate(p)
@@ -612,9 +617,14 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		}
 		a.persist(t)
 		a.refreshSessionFooter(t)
-		if t == a.current() {
+		current := a.current()
+		if t == current {
 			a.refreshFiles()
-			a.refreshGit(t)
+		}
+		// Run finalization has already invalidated the backend cache. Flush
+		// immediately, including when another tab shows the same workspace.
+		if current != nil && sameWorkspace(current.Workspace, t.Workspace) {
+			a.refreshGit(current)
 		}
 	}
 }
@@ -1271,16 +1281,44 @@ func (a *desktop) completeSessionFooter(t *conversation, sid, workspace string, 
 	a.refreshDirtyDraftFooter()
 }
 
+type gitRefreshState struct {
+	timer   *time.Timer
+	version uint64
+}
+
+// Stop cannot withdraw a callback already queued on the window thread.
+func (s *gitRefreshState) supersede() uint64 {
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
+	s.version++
+	return s.version
+}
+
+func (s *gitRefreshState) schedule(post func(func()), refresh func()) {
+	version := s.supersede()
+	s.timer = time.AfterFunc(500*time.Millisecond, func() {
+		post(func() {
+			if version == s.version {
+				s.timer = nil
+				refresh()
+			}
+		})
+	})
+}
+
 func (a *desktop) refreshGit(t *conversation) {
 	if t == nil || t.Workspace == "" || a.core == nil || a.win == nil {
 		return
 	}
 	workspace := t.Workspace
 	ui := t.uiState()
+	version := ui.gitRefresh.supersede()
 	backend.GoSafe("git status refresh", func() {
 		status := a.core.GetGitStatus(workspace)
 		a.win.Update(func() {
-			if !sameWorkspace(t.Workspace, workspace) {
+			if a.closing || version != ui.gitRefresh.version || !sameWorkspace(t.Workspace, workspace) {
 				return
 			}
 			ui.Git = status
