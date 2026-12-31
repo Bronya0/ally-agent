@@ -59,16 +59,8 @@ const (
 	maxCodeGraphPromptBytes = 8 * 1024
 	// modelToolHeadBytes / modelToolTailBytes 是 maxModelToolOutput 被突破时保留的
 	// 头尾：开头有命令回显与构建起点，结尾有退出前真正的报错。
-	modelToolHeadBytes  = 4 * 1024
-	modelToolTailBytes  = 8 * 1024
-	maxModelGrepMatches = 200
-	// Paths have their own rendered-byte budget, including repeated flat rows.
-	// One oversized path is retained intact to guarantee pagination progress.
-	maxModelGrepPathBytes = 16 * 1024
-	// maxModelGrepTextBytes bounds the combined size of per-line text
-	// previews in grep lines mode (on top of the per-line 500-char cap from
-	// the grep tool), so worst-case minified hits cannot flood model context.
-	maxModelGrepTextBytes = 32 * 1024
+	modelToolHeadBytes = 4 * 1024
+	modelToolTailBytes = 8 * 1024
 	// runInputBufferSize is the per-run capacity of the injected-message queue
 	// (InjectRunMessage). The buffered channel plus non-blocking drain keeps
 	// injection off the chat hot path; a full queue fails the call instead of
@@ -240,7 +232,7 @@ type App struct {
 	historiesDir         string
 	sessionsDir          string
 	histories            map[string][]openai.ChatCompletionMessage
-	liveCommandContext   map[string]map[string]string // model projection only, while tools/run are in flight
+	liveToolContext      map[string]map[string]string // model projection only, while tools/run are in flight
 	sessionMutations     map[string]bool              // guarded by mu, present during API admission, true while releasing
 	sessionMu            sync.Mutex
 	sessionIndexRevision uint64 // guarded by sessionMu; rejects stale background repairs
@@ -1129,17 +1121,6 @@ type HTTPRequestToolResult struct {
 	SavedPath     string            `json:"savedPath,omitempty"`
 }
 
-type WebFetchRequest struct {
-	URL                 string            `json:"url"`
-	Format              string            `json:"format,omitempty"`
-	Headers             map[string]string `json:"headers,omitempty"`
-	Timeout             int               `json:"timeout,omitempty"`
-	MaxBytes            int               `json:"maxBytes,omitempty"`
-	MaxChars            int               `json:"maxChars,omitempty"`
-	AllowPrivateNetwork *bool             `json:"allowPrivateNetwork,omitempty"`
-	InsecureSkipVerify  *bool             `json:"insecureSkipVerify,omitempty"`
-}
-
 type WebFetchLink struct {
 	Text string `json:"text"`
 	URL  string `json:"url"`
@@ -1896,7 +1877,7 @@ func (a *App) finishRun(f runFinish, messages []openai.ChatCompletionMessage, ou
 	// Publish idle and the result in one critical section before notifying.
 	a.mu.Lock()
 	a.sessionRunOutcomes[f.sessionID] = result
-	delete(a.liveCommandContext, f.sessionID)
+	delete(a.liveToolContext, f.sessionID)
 	cancel := a.releaseRunLocked(f.runID)
 	a.mu.Unlock()
 	if cancel != nil {
@@ -2118,7 +2099,7 @@ func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observe
 	}
 	defer a.endSessionMutation(sessionID)
 	delete(a.histories, sessionID)
-	delete(a.liveCommandContext, sessionID)
+	delete(a.liveToolContext, sessionID)
 	delete(a.historyCacheStates, sessionID)
 	delete(a.plans, sessionID)
 	delete(a.planRevisions, sessionID)
@@ -2469,14 +2450,14 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 	toolSchemaEstimate := estimateToolSchemas(tools)
 	breakdownAcc := newLiveBreakdownAccumulator(messages)
 
-	a.syncCommandContext(sessionID, messages)
+	a.syncToolContext(sessionID, messages)
 	handoffAvailable := func() bool {
 		_, err := os.Stat(a.sessionHandoffPath(sessionID))
 		return err == nil
 	}
 	syncBreakdown := func(msgs []openai.ChatCompletionMessage, resetAcc bool) ContextBreakdown {
 		if resetAcc {
-			a.syncCommandContext(sessionID, msgs)
+			a.syncToolContext(sessionID, msgs)
 			breakdownAcc.reset(msgs)
 			if handoff != "" && !handoffAvailable() {
 				handoff = ""
@@ -3833,7 +3814,7 @@ func decodeToolArguments(name string, args []byte, v any) (error, []string) {
 		// be mislabeled as truncation, making small oldText/legacy oldString
 		// calls look as if they had exhausted max_tokens.
 		if isIncompleteStreamJSON(err) {
-			if name == "edit" || name == "replace_exact" || name == "replace_lines" || name == "remote_edit" {
+			if name == "edit" || name == "remote_edit" {
 				return fmt.Errorf("tool arguments JSON was truncated (output cut off or stream interrupted). Resend complete JSON with focused oldText/newText changes; include enough source context to make each target unique: %w", err), nil
 			}
 			return fmt.Errorf("tool arguments JSON was truncated (output cut off or stream interrupted): %w", err), nil

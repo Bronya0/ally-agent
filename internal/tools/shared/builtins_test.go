@@ -422,7 +422,7 @@ func TestFetchInventoryAndLegacyDisabledMigration(t *testing.T) {
 		if len(disabled) != 1 || disabled[0] != "fetch" {
 			t.Fatalf("%s migration: %v", legacy, disabled)
 		}
-		for _, tool := range FilterTools(Builtins(), []string{legacy}) {
+		for _, tool := range FilterTools(Builtins(), disabled) {
 			if tool.Function != nil && tool.Function.Name == "fetch" {
 				t.Fatalf("%s disabled setting exposed merged tool", legacy)
 			}

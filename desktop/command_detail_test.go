@@ -32,6 +32,60 @@ func TestLocalCommandEventRetainsMetadataOnly(t *testing.T) {
 	}
 }
 
+func TestMCPContextDetailLoadsOnlyAfterOpenAndCompletion(t *testing.T) {
+	for _, early := range []bool{false, true} {
+		a := &desktop{}
+		conv := &conversation{ID: "session"}
+		st := conv.uiState()
+		const key = "mcp-call"
+		a.applyToolEvent(conv, "tool:start", map[string]any{"toolCallId": key, "name": "ToolExec"})
+		if early {
+			a.setContextDetailOpen(conv, 0, key, true)
+			if len(st.CommandDetails) != 0 {
+				t.Fatal("requested a result before completion")
+			}
+		}
+		a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": key, "name": "ToolExec", "result": map[string]any{"outcome": "succeeded"}})
+		if !early {
+			if len(st.CommandDetails) != 0 {
+				t.Fatal("closed card fetched a result")
+			}
+			a.setContextDetailOpen(conv, 0, key, true)
+		}
+		detail := st.CommandDetails[key]
+		if detail == nil || !detail.MCP {
+			t.Fatal("no MCP request after both click and result")
+		}
+		const body = `{"data":{"output":"MCP_DETAIL_MARKER"},"more":"two"}`
+		if !publishCommandDetail(conv, conv.ID, key, detail, "// mcp | id=t1\n\n"+body, nil) || detail.Text != body || detail.Error != "" {
+			t.Fatal("response lost MCP fields or remained in the error state")
+		}
+		if data, err := json.Marshal(snapshot(conv)); err != nil || strings.Contains(string(data), "MCP_DETAIL_MARKER") {
+			t.Fatalf("opened detail must stay out of the snapshot: %v", err)
+		}
+		a.setContextDetailOpen(conv, 0, key, false)
+		if st.ToolOpen[key] || st.CommandDetails[key] != nil {
+			t.Fatal("folded MCP card retained output")
+		}
+		a.setContextDetailOpen(conv, 0, key, true)
+		if st.CommandDetails[key] == nil || publishCommandDetail(conv, conv.ID, key, detail, "late", nil) {
+			t.Fatal("a previous request can overwrite a reopened card")
+		}
+		conv.releaseCommandDetailsForRow(0)
+		if st.ToolOpen[key] || st.CommandDetails[key] != nil {
+			t.Fatal("unmounted row retained MCP output")
+		}
+	}
+}
+
+func TestMCPDetailPreservesDiagnostics(t *testing.T) {
+	for _, content := range []string{"// mcp | truncated | id=t1\n\npartial", "// toolexec | outcome=failed\n\ndenied", "plain\n\ntext"} {
+		if got := mcpDetailText(content); got != content {
+			t.Fatalf("changed MCP result: %q", got)
+		}
+	}
+}
+
 func TestCommandDetailUsesContextAndDropsLateResponse(t *testing.T) {
 	conv := &conversation{ID: "context"}
 	st := conv.uiState()
@@ -52,12 +106,10 @@ func TestCommandDetailUsesContextAndDropsLateResponse(t *testing.T) {
 	}
 }
 
-func TestLocalReadSearchListChipsAreEmpty(t *testing.T) {
-	result := map[string]any{"totalLines": 100, "count": 50, "nextStartLine": 11, "matches": []any{"hit"}, "truncated": true}
-	for _, kind := range []string{"read", "batch_read", "grep", "list"} {
-		if chips := toolChips(kind, "success", nil, result); len(chips) != 0 {
-			t.Fatalf("%s retained badges: %v", kind, chips)
-		}
+func TestLocalReadChipsAreEmpty(t *testing.T) {
+	result := map[string]any{"totalLines": 100, "nextStartLine": 11, "truncated": true}
+	if chips := toolChips("read", "success", nil, result); len(chips) != 0 {
+		t.Fatalf("read retained badges: %v", chips)
 	}
 }
 
@@ -86,7 +138,7 @@ func TestCommandGroupCollapseReleasesChildResults(t *testing.T) {
 }
 
 func TestCommandEventProjectionDoesNotQueueOrMutateFullPayload(t *testing.T) {
-	original := map[string]any{"name": "Bash", "result": `{"ok":true,"data":{"output":"DO_NOT_QUEUE","exitCode":0}}`}
+	original := map[string]any{"name": "Command", "result": `{"ok":true,"data":{"output":"DO_NOT_QUEUE","exitCode":0}}`}
 	displayed := toolEventForDisplay("tool:result", original)
 	encoded, _ := json.Marshal(displayed)
 	if strings.Contains(string(encoded), "DO_NOT_QUEUE") {

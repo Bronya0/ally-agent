@@ -50,7 +50,7 @@ func TestCommandGroupsIncludeRemoteAndStopAtProse(t *testing.T) {
 		{"role": "assistant", "content": "分隔正文"},
 	} {
 		a := &desktop{}
-		conv := &conversation{ID: "boundaries", Messages: []map[string]any{groupCommand("first", "Bash", "success"), mid, groupCommand("last", "command", "error")}}
+		conv := &conversation{ID: "boundaries", Messages: []map[string]any{groupCommand("first", "Command", "success"), mid, groupCommand("last", "command", "error")}}
 		tt := ui.NewTester(func() {
 			c := ui.Current()
 			c.SetTheme(a.theme())
@@ -110,7 +110,7 @@ func TestCommandGroupStaysOpenThroughoutExecution(t *testing.T) {
 			t.Fatalf("single command changed disclosure during %s: %v", state, tt.Texts())
 		}
 	}
-	conv.Messages = append(conv.Messages, groupCommand("next", "Bash", "running"))
+	conv.Messages = append(conv.Messages, groupCommand("next", "Command", "running"))
 	conv.markHistoryAt(1)
 	conv.refreshTranscriptTool(0, -1)
 	tt.Frame()

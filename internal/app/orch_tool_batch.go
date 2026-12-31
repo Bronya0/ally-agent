@@ -86,15 +86,26 @@ func (a *App) emitMainToolOutcome(runID, sessionID, batchID, args string, o tool
 		"toolCallIndex": o.index, "toolCallId": o.callID, "name": o.name, "durationMs": o.duration,
 	}, mcpExecEventMeta(o.name, args))
 	if o.result.OK {
-		payload["result"] = o.json
+		payload["result"] = a.toolEventResult(o)
 		a.emit("tool:result", payload)
 	} else {
 		a.emitToolError("tool:error", payload, o.result)
 	}
 }
 
+// Only cards with on-demand details need a reference to the model result
+// before the rest of their batch finishes.
+func usesToolContextDetail(name string) bool {
+	name = normalizeToolName(name)
+	return name == "command" || isMCPContextTool(name)
+}
+
+func isMCPContextTool(name string) bool {
+	return name == mcpExecName || name == mcpSearchName || isMcpToolFunctionName(name)
+}
+
 // The main agent's actual per-call event path. Ordinary UI results are sent
-// before model-only projection work and before any batch join. Command
+// before model-only projection work and before any batch join. On-demand
 // details must first register their bounded projection so a reader can open
 // the result immediately. Successful microcompact is the only exception:
 // its receipt is materialized after the live history rewrite in runChat.
@@ -118,15 +129,15 @@ func (a *App) executeMainToolBatch(ctx context.Context, cfg ConfigState, runID, 
 	publish := func(idx int, c openai.ToolCall, r toolResult, duration int64) {
 		raw, _ := json.Marshal(r)
 		o := toolOutcome{index: idx, callID: c.ID, name: c.Function.Name, result: r, json: string(raw), duration: duration}
-		command := normalizeToolName(c.Function.Name) == "command" || normalizeToolName(c.Function.Name) == "bash"
-		if command {
+		onDemand := usesToolContextDetail(c.Function.Name)
+		if onDemand {
 			o.modelJSON = compactToolResultForModel(c.Function.Name, r, o.json)
-			a.rememberCommandContext(sessionID, c.ID, o.modelJSON)
+			a.rememberToolContext(sessionID, c.ID, o.modelJSON)
 		}
 		if !isMicrocompactTool(c.Function.Name) || !r.OK {
 			a.emitMainToolOutcome(runID, sessionID, batchID, c.Function.Arguments, o)
 		}
-		if !command {
+		if !onDemand {
 			o.modelJSON = compactToolResultForModel(c.Function.Name, r, o.json)
 		}
 		outcomes[idx] = o

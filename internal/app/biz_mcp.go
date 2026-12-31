@@ -786,7 +786,7 @@ func (m *McpManager) newMcpClient(ctx context.Context, name string, cfg McpServe
 		if strings.TrimSpace(cfg.URL) == "" {
 			return nil, errors.New("sse MCP server requires url")
 		}
-		// 私网许可与 http_request / web_fetch 同一个开关：关掉 allowPrivateNetwork
+		// 私网许可与 fetch / http_request 同一个开关：关掉 allowPrivateNetwork
 		// 时 MCP 服务端也不该能把请求打到 localhost / 内网（旧实现写死放行，等于
 		// 绕过用户刚关掉的那道 SSRF 围栏）。
 		httpClient := proxyHTTPClientWithHeaderTimeout(networkCfg, allowPrivate, 0, 0)

@@ -11,7 +11,7 @@ func TestPlainResultsPreserveExternalBodies(t *testing.T) {
 	cases := map[string]toolResult{
 		"read":            {OK: true, Data: BatchReadResult{Files: []BatchReadResultItem{{Path: "a.md", Content: body}}}},
 		"command":         {OK: true, Data: CommandResult{Output: body, DurationMS: 123, Cancelled: true}},
-		"web_fetch":       {OK: true, Data: WebFetchResult{Text: body, Status: 200}},
+		"fetch":           {OK: true, Data: WebFetchResult{Text: body, Status: 200}},
 		"http_request":    {OK: true, Data: HTTPRequestToolResult{Body: body, Status: 200}},
 		"mcp__demo__read": {OK: true, Data: map[string]any{"output": body}},
 		"skill":           {OK: true, Data: map[string]any{"loaded": true, "content": body}},

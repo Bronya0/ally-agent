@@ -376,7 +376,7 @@ func TestLegacyFetchHistoryReplayedWithCurrentTools(t *testing.T) {
 	app.sessionsDir, app.historiesDir = t.TempDir(), t.TempDir()
 	history := []openai.ChatCompletionMessage{
 		{Role: openai.ChatMessageRoleUser, Content: "open page"},
-		{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{{ID: "legacy-call", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "web_fetch", Arguments: `{"url":"https://example.test","format":"raw"}`}}}},
+		{Role: openai.ChatMessageRoleAssistant, ToolCalls: []openai.ToolCall{{ID: "legacy-call", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "http_request", Arguments: `{"url":"https://example.test"}`}}}},
 		{Role: openai.ChatMessageRoleTool, ToolCallID: "legacy-call", Content: "old page"},
 		{Role: openai.ChatMessageRoleUser, Content: "continue"},
 	}
@@ -384,7 +384,7 @@ func TestLegacyFetchHistoryReplayedWithCurrentTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded := app.loadSessionHistoryCopy("legacy-fetch")
-	if len(loaded) != 4 || len(loaded[1].ToolCalls) != 1 || loaded[1].ToolCalls[0].Function.Name != "web_fetch" || loaded[2].ToolCallID != "legacy-call" {
+	if len(loaded) != 4 || len(loaded[1].ToolCalls) != 1 || loaded[1].ToolCalls[0].Function.Name != "http_request" || loaded[2].ToolCallID != "legacy-call" {
 		t.Fatalf("history: %#v", loaded)
 	}
 	request := buildOpenAIResponsesRequest(ConfigState{}, "model", loaded, builtinToolsForConfig(ConfigState{}), nil)
@@ -402,7 +402,7 @@ func TestLegacyFetchHistoryReplayedWithCurrentTools(t *testing.T) {
 		if !ok {
 			continue
 		}
-		if m["type"] == "function_call" && m["name"] == "web_fetch" && m["call_id"] == "legacy-call" {
+		if m["type"] == "function_call" && m["name"] == "http_request" && m["call_id"] == "legacy-call" {
 			call = true
 		}
 		if m["type"] == "function_call_output" && m["call_id"] == "legacy-call" {
@@ -436,7 +436,7 @@ func TestHistoryLoadDropsInvalidToolPairsButKeepsPrompt(t *testing.T) {
 	app.sessionsDir = t.TempDir()
 	app.historiesDir = t.TempDir()
 	for _, tc := range []struct{ id, name, args, result string }{
-		{"concatenated-name", "readlist_files", `{"files":[{"path":"a.txt"}]}`, "unknown tool: readlist_files"},
+		{"concatenated-name", "readcommand", `{"files":[{"path":"a.txt"}]}`, "unknown tool: readcommand"},
 		{"truncated-mcp", "mcp__web__global_search", `{"allyTruncatedArguments":true}`, "MCP call failed: query参数必须提供"},
 	} {
 		t.Run(tc.id, func(t *testing.T) {

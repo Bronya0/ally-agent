@@ -51,7 +51,7 @@ func retainMCPDisplaySummary(m map[string]any) bool {
 // A true return means result owns only detached maps/slices and scalar values;
 // the snapshot can transfer it directly instead of recursively cloning it again.
 func retainSnapshotToolSummary(m map[string]any) bool {
-	name := readGrepGroupName(m)
+	name := toolMessageKind(m)
 	if !toolshared.OmitToolResultOnDisk(name) {
 		return false
 	}
@@ -68,7 +68,7 @@ func retainSnapshotToolSummary(m map[string]any) bool {
 		delete(m, "content")
 		return true
 	}
-	summary := readCardSummary(name, toolResult(m), true)
+	summary := readCardSummary(toolResult(m), true)
 	summary["resultOmitted"] = true
 	m["result"] = summary
 	delete(m, "body")
@@ -83,7 +83,7 @@ func retainSnapshotToolSummary(m map[string]any) bool {
 // through the workspace editor. Retain that preview in UI arguments instead of
 // keeping another whole-file copy beside the backend's original tool call.
 func retainCreateDisplayPreview(m map[string]any) {
-	name := readGrepGroupName(m)
+	name := toolMessageKind(m)
 	if (name != "create" && name != "remote_create_file") || isMCPDisplayTool(m) {
 		return
 	}
@@ -177,10 +177,10 @@ func detachToolResultEnvelope(m map[string]any) {
 
 // Display projection applies even when a read card is shown independently.
 func isReadDisplayTool(m map[string]any) bool {
-	return isFoldableReadTool(m) || readGrepGroupName(m) == "remote_read"
+	return isReadKind(toolMessageKind(m))
 }
 
-// Read/search/list cards only display this metadata. Share their projection
+// Read cards only display this metadata. Share their projection
 // with disk snapshots, keeping live UI errors complete and explicit compaction
 // excerpts intact. The backend's model history is outside this UI copy.
 func retainReadDisplaySummary(m map[string]any) {
@@ -200,37 +200,22 @@ func retainReadDisplaySummary(m map[string]any) {
 	}
 	detachToolResultEnvelope(m)
 	normalizeToolMessage(m)
-	m["result"] = readCardSummary(readGrepGroupName(m), toolResult(m), false)
+	m["result"] = readCardSummary(toolResult(m), false)
 	delete(m, "body")
 	delete(m, "content")
 }
 
-func readCardSummary(name string, result map[string]any, forDisk bool) map[string]any {
+func readCardSummary(result map[string]any, forDisk bool) map[string]any {
 	summary := readCardMetadata(result, forDisk)
-	switch name {
-	case "read", "remote_read", "batch_read":
-		for _, key := range []string{"files", "missing"} {
-			if files := list(result, key); len(files) > 0 {
-				kept := make([]any, 0, len(files))
-				for _, raw := range files {
-					if file, ok := raw.(map[string]any); ok {
-						kept = append(kept, readCardMetadata(file, forDisk))
-					}
+	for _, key := range []string{"files", "missing"} {
+		if files := list(result, key); len(files) > 0 {
+			kept := make([]any, 0, len(files))
+			for _, raw := range files {
+				if file, ok := raw.(map[string]any); ok {
+					kept = append(kept, readCardMetadata(file, forDisk))
 				}
-				summary[key] = kept
 			}
-		}
-	case "grep":
-		if hits := toolGroupGrepHits(result); hits >= 0 {
-			summary["hits"] = hits
-		}
-	case "list":
-		if _, exists := summary["count"]; !exists {
-			count := len(list(result, "entries"))
-			if count == 0 {
-				count = len(list(result, "matches"))
-			}
-			summary["count"] = count
+			summary[key] = kept
 		}
 	}
 	return summary
@@ -238,7 +223,7 @@ func readCardSummary(name string, result map[string]any, forDisk bool) map[strin
 
 func readCardMetadata(result map[string]any, forDisk bool) map[string]any {
 	kept := make(map[string]any)
-	for _, key := range []string{"outcome", "ok", "cancelled", "errorCode", "path", "startLine", "endLine", "totalLines", "emptyRange", "count", "hits", "truncated", "durationMs"} {
+	for _, key := range []string{"outcome", "ok", "cancelled", "errorCode", "path", "startLine", "endLine", "totalLines", "emptyRange", "truncated", "durationMs"} {
 		switch value := result[key].(type) {
 		case string, bool, int, int64, float32, float64:
 			kept[key] = value

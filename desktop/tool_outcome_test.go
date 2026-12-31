@@ -207,7 +207,7 @@ func TestBuiltinToolsKeepPresentationWithProviderSpelling(t *testing.T) {
 	})
 	t.Run("known aliases and opaque names", func(t *testing.T) {
 		for input, expected := range map[string]string{
-			" Bash ": "command", " LIST_FILES ": "list", "MicroCompact": "micro_compact",
+			" Command ": "command", "MicroCompact": "micro_compact",
 			" ToolExec ": mcpExecToolKind, " ToolSearch ": mcpSearchToolKind,
 			"mcp__MixedCaseServer__SomeTool": "mcp__MixedCaseServer__SomeTool", " Custom ": " Custom ",
 		} {

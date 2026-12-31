@@ -248,16 +248,6 @@ func execFetch(a *App, call toolCall) (any, []string, error) {
 	return data, warnings, err
 }
 
-func execWebFetch(a *App, call toolCall) (any, []string, error) {
-	var req WebFetchRequest
-	err, warnings := decodeToolArguments(call.name, call.args, &req)
-	if err != nil {
-		return nil, warnings, err
-	}
-	data, err := a.webFetchToolWithConfig(call.ctx, call.cfg, req)
-	return data, warnings, err
-}
-
 func execSSHCluster(a *App, call toolCall) (any, []string, error) {
 	var req SSHClusterRequest
 	err, warnings := decodeToolArguments(call.name, call.args, &req)

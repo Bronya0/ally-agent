@@ -10,12 +10,12 @@ import (
 )
 
 func TestToolElapsedPolicy(t *testing.T) {
-	for _, name := range []string{"command", "bash", "remote_read", "remote_edit", "remote_create_file", "remote_delete_path", "remote_run_command", "remote_transfer", "fetch", "http_request", "web_fetch", "run_code", "toolexec", "mcp__lookup", "image_generate", "image_edit", "wait"} {
+	for _, name := range []string{"command", "remote_read", "remote_edit", "remote_create_file", "remote_delete_path", "remote_run_command", "remote_transfer", "fetch", "http_request", "run_code", "toolexec", "mcp__lookup", "image_generate", "image_edit", "wait"} {
 		if got := toolElapsedText(name, false, 37); got != "1s" {
 			t.Errorf("%s: useful sub-second timing missing: %q", name, got)
 		}
 	}
-	for _, name := range []string{"read", "edit", "create", "delete", "calculate", "grep", "list", "plan", "skill", "service", "scheduled_task", "ssh_cluster", "toolsearch", "render_html", "screenshot", "micro_compact"} {
+	for _, name := range []string{"read", "edit", "create", "delete", "calculate", "plan", "skill", "service", "scheduled_task", "ssh_cluster", "toolsearch", "render_html", "screenshot", "micro_compact"} {
 		if got := toolElapsedText(name, false, 37); got != "" {
 			t.Errorf("%s: unnecessary fast timing %q", name, got)
 		}
@@ -127,7 +127,7 @@ func TestLongRunningToolsUseUnifiedLiveTiming(t *testing.T) {
 		name string
 		live bool
 	}{
-		{"fetch", true}, {"http_request", true}, {"web_fetch", true}, {"toolexec", true}, {"mcp__lookup", true}, {"image_generate", true}, {"image_edit", true}, {"remote_transfer", true}, {"remote_read", true}, {"read", false}, {"edit", false}, {"create", false}, {"calculate", false}, {"grep", false}, {"service", false}, {"scheduled_task", false}, {"ssh_cluster", false}, {"wait", false},
+		{"fetch", true}, {"http_request", true}, {"toolexec", true}, {"mcp__lookup", true}, {"image_generate", true}, {"image_edit", true}, {"remote_transfer", true}, {"remote_read", true}, {"read", false}, {"edit", false}, {"create", false}, {"calculate", false}, {"service", false}, {"scheduled_task", false}, {"ssh_cluster", false}, {"wait", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if toolShowsLiveElapsed(tc.name, false) != tc.live {

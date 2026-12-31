@@ -34,7 +34,7 @@ const (
 	// restored history remains a valid protocol sequence.
 	historyProfileDisk
 	// Protected storage keeps reasoning/native replay state, but omits images
-	// and raw observations from read/search/list/command tools like the disk profile.
+	// and raw observations from read/command tools like the disk profile.
 	historyProfileProtected
 )
 

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Project shell/read payloads before serializing/queueing a UI update, not just
+// Project shell, read and MCP payloads before queueing a UI update, not just
 // after ingestion. Leave the runtime's original event untouched for other hosts.
 func toolEventForDisplay(name string, payload any) any {
 	if !strings.HasPrefix(name, "tool:") {
@@ -30,9 +30,12 @@ func toolEventForDisplay(name string, payload any) any {
 	return copy
 }
 
+// Command and MCP cards share a single row-scoped request lifetime.
 type commandDetail struct {
 	Index   int
 	Loading bool
+	MCP     bool
+	Text    string
 	Result  map[string]any
 	Error   string
 }
@@ -88,15 +91,31 @@ func commandContextResult(content string) map[string]any {
 	return map[string]any{"_text": content}
 }
 
-func (a *desktop) loadCommandDetail(t *conversation, index int, key string) {
+func (a *desktop) setContextDetailOpen(t *conversation, index int, key string, open bool) {
 	st := t.uiState()
+	if !open {
+		delete(st.ToolOpen, key)
+		delete(st.CommandDetails, key)
+		return
+	}
+	st.ToolOpen[key] = true
+	a.loadOpenContextDetail(t, index, key)
+}
+
+// Either the click or the final event may arrive first. Only the second loads.
+func (a *desktop) loadOpenContextDetail(t *conversation, index int, key string) {
+	st := t.uiState()
+	if !st.ToolOpen[key] || st.CommandDetails[key] != nil {
+		return
+	}
+	m := t.Messages[index]
+	if state := toolState(m); state == "running" || state == "pending" {
+		return
+	}
 	if st.CommandDetails == nil {
 		st.CommandDetails = map[string]*commandDetail{}
 	}
-	if st.CommandDetails[key] != nil {
-		return
-	}
-	detail := &commandDetail{Index: index, Loading: true}
+	detail := &commandDetail{Index: index, Loading: true, MCP: isMCPDisplayTool(m)}
 	st.CommandDetails[key] = detail
 	if a.core == nil || a.win == nil {
 		detail.Loading = false
@@ -104,29 +123,33 @@ func (a *desktop) loadCommandDetail(t *conversation, index int, key string) {
 		return
 	}
 	sessionID := t.ID
+	read := a.core.GetCommandContextResult
+	if detail.MCP {
+		read = a.core.GetMCPContextResult
+	}
 	go func() {
-		content, err := a.core.GetCommandContextResult(sessionID, key)
+		content, err := read(sessionID, key)
 		a.win.Update(func() {
 			publishCommandDetail(t, sessionID, key, detail, content, err)
 		})
 	}()
 }
 
-func (a *desktop) commandDetailView(t *conversation, index int, key string, args, m map[string]any) {
-	// The command is still executing; no stored result exists to load yet.
+func (a *desktop) contextDetailView(t *conversation, index int, key string, m map[string]any) {
+	// The tool is still executing; no stored result exists to load yet.
 	state := toolState(m)
 	if state == "running" || state == "pending" {
 		return
 	}
 	detail := t.uiState().CommandDetails[key]
-	if detail == nil {
-		// A run can terminate before the command sends a result event.
-		// In that case there is no in-flight result retrieval to animate.
-		switch state {
-		case "cancelled":
+	if detail == nil || detail.Error != "" {
+		switch {
+		case state == "cancelled":
 			cancelledResult(a.secondaryInk())
-		case "error":
+		case state == "error" && toolDiagnostic(m, toolResult(m)) != "":
 			a.toolErrorNotice(m, toolResult(m))
+		case detail != nil:
+			fieldNote(detail.Error, a.secondaryInk())
 		default:
 			fieldNote(locales.Text("当前上下文暂不可用"), a.secondaryInk())
 		}
@@ -135,18 +158,19 @@ func (a *desktop) commandDetailView(t *conversation, index int, key string, args
 	if detail.Loading {
 		ui.Row().Style(s.Gap(gapField), s.Align(s.Center)).Children(func() {
 			ui.Spinner().Style(s.Width(12), s.Height(12))
-
 			ui.Text(locales.Text("正在读取上下文结果…")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
 		})
 		return
 	}
 
-	if detail.Error != "" {
-
-		ui.Text(detail.Error).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
+	if detail.MCP {
+		ui.ScrollView().Key(key+"-output").Label(locales.Text("工具输出 ")+key).
+			Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(240), s.Overflow(s.Scroll)).Children(func() {
+			ui.Text(detail.Text).Style(s.Width(s.Fill), s.MinWidth(0), s.FontSize(fsSmall), s.TextColor(a.secondaryInk())).Selectable()
+		})
 		return
 	}
-	a.toolBody(t, index, "command", args, detail.Result, m)
+	a.toolBody(t, index, "command", nil, detail.Result, m)
 }
 
 func publishCommandDetail(t *conversation, sessionID, key string, detail *commandDetail, content string, err error) bool {
@@ -155,12 +179,32 @@ func publishCommandDetail(t *conversation, sessionID, key string, detail *comman
 	}
 	defer t.refreshTranscriptTool(detail.Index, -1)
 	detail.Loading = false
+	detail.Error = ""
 	if err != nil {
 		detail.Error = err.Error()
 		return true
 	}
-	detail.Result = commandContextResult(content)
+	if detail.MCP {
+		// MCP JSON is user-visible data, not a command envelope. Keep every field.
+		detail.Text = mcpDetailText(content)
+	} else {
+		detail.Result = commandContextResult(content)
+	}
 	return true
+}
+
+func mcpDetailText(content string) string {
+	// Hide only a plain receipt. Truncation, error and warning headers matter.
+	header, body, _ := strings.Cut(content, "\n\n")
+	kind, fields, _ := strings.Cut(header, " | ")
+	plain := fields == "" || (strings.HasPrefix(fields, "id=") && !strings.Contains(fields, " | "))
+	if plain && (kind == "// mcp" || kind == "// toolsearch") {
+		content = body
+	}
+	if strings.TrimSpace(content) == "" {
+		return locales.Text("(没有输出)")
+	}
+	return content
 }
 
 func releaseCommandDetails(t *conversation) {
@@ -171,7 +215,7 @@ func releaseCommandDetails(t *conversation) {
 	st.CommandDetails = nil
 }
 
-// Command details are loaded on demand from the model history, never cached
+// Context details are loaded on demand from the model history, never cached
 // for every row a reader passed. Folded children share the visible card owner.
 func (t *conversation) releaseCommandDetailsForRow(owner int) {
 	st := t.uiState()

@@ -16,7 +16,7 @@ import (
 // TestEveryBuiltinToolDeclaresItsResultProjection 兜住：新增内置工具必须在这张表
 // 里落一条，哪怕结论是「用原始 JSON」。执行体在 tool_exec_specs.go。
 //
-// 表用小写工具名做键；历史别名（replace_exact、http_request）保留各自投影。
+// 表用小写工具名做键；http_request 沿用 fetch 的结果格式。
 type toolSpec struct {
 	execute func(a *App, call toolCall) (data any, warnings []string, err error)
 	model   func(name string, result *toolResult, fullJSON string) string
@@ -57,16 +57,10 @@ func init() {
 		"remote_delete_path": {execute: execRemoteDeletePath, model: modelBodyDelete, summary: summaryDelete},
 		"command":            {execute: execCommand, model: modelBodyCommand, summary: summaryCommand},
 		"remote_run_command": {execute: execRemoteRunCommand, model: modelBodyCommand, summary: summaryCommand},
-		"grep":               {model: modelBodyGrep, summary: summaryGrep},
-
-		// 旧名字的历史调用：本地编辑工具合并成 edit 之前的两种模式。
-		"replace_exact": {model: modelBodyEdit, summary: summaryEditResult},
-		"replace_lines": {model: modelBodyEdit, summary: summaryEditResult},
 
 		// 网络
 		"fetch":        {execute: execFetch, model: modelBodyFetch},
 		"http_request": {execute: execFetch, model: modelBodyFetch},
-		"web_fetch":    {execute: execWebFetch, model: modelBodyWebFetch},
 		"screenshot":   {execute: execScreenshot, model: modelBodyScreenshot, summary: summaryScreenshot},
 		"render_html":  {execute: execRenderHTML, model: modelBodyRenderHTML},
 
@@ -237,14 +231,6 @@ func modelBodyDelete(name string, result *toolResult, fullJSON string) string {
 	return renderDeleteResultForModel(r)
 }
 
-func modelBodyGrep(name string, result *toolResult, fullJSON string) string {
-	var r GrepResult
-	if !decodeToolData(result.Data, &r) {
-		return modelFallbackResult(name, result.Data, fullJSON)
-	}
-	return renderGrepResultForModel(r)
-}
-
 func modelBodyFetch(name string, result *toolResult, fullJSON string) string {
 	if r, ok := result.Data.(WebFetchResult); ok {
 		return renderWebFetchResultForModel(r)
@@ -254,14 +240,6 @@ func modelBodyFetch(name string, result *toolResult, fullJSON string) string {
 		return modelFallbackResult(name, result.Data, fullJSON)
 	}
 	return renderHTTPResultForModel(r)
-}
-
-func modelBodyWebFetch(name string, result *toolResult, fullJSON string) string {
-	var r WebFetchResult
-	if !decodeToolData(result.Data, &r) {
-		return modelFallbackResult(name, result.Data, fullJSON)
-	}
-	return renderWebFetchResultForModel(r)
 }
 
 func modelBodyCalculate(name string, result *toolResult, fullJSON string) string {
@@ -383,17 +361,6 @@ func summaryEditResult(result *toolResult) string {
 		parts = append(parts, "-"+strconv.Itoa(r.RemovedLines))
 	}
 	return strings.Join(parts, " ")
-}
-
-func summaryGrep(result *toolResult) string {
-	var r GrepResult
-	if !decodeToolData(result.Data, &r) {
-		return ""
-	}
-	if r.Hits > 0 && r.Hits != r.MatchedLines {
-		return fmt.Sprintf("%d hits in %d matching lines", r.Hits, r.MatchedLines)
-	}
-	return fmt.Sprintf("%d matches", r.MatchedLines)
 }
 
 func summaryCommand(result *toolResult) string {

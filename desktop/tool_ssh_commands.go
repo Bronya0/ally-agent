@@ -17,12 +17,9 @@ type commandRunGroup struct {
 }
 
 func sshCommandAlias(m map[string]any) string {
-	raw := str(m, "args")
-	for _, field := range []string{"alias", "target"} {
-		v := gjson.Get(raw, field)
-		if v.Type == gjson.String && gjson.Valid(v.Raw) && v.Str != "" {
-			return v.Str
-		}
+	v := gjson.Get(str(m, "args"), "alias")
+	if v.Type == gjson.String && gjson.Valid(v.Raw) {
+		return v.Str
 	}
 	return ""
 }
@@ -52,10 +49,6 @@ func commandRunTitle(kind string) (title, icon string) {
 		return "Ran", "terminal"
 	case "run_code":
 		return "PTC", toolIconName(kind)
-	case "grep":
-		return "Grep", toolIconName(kind)
-	case "list":
-		return "List", toolIconName(kind)
 	default:
 		return "Read", toolIconName(kind)
 	}
@@ -63,7 +56,7 @@ func commandRunTitle(kind string) (title, icon string) {
 
 func commandRunDetailKey(t *conversation, index int, m map[string]any) string {
 	key := toolCardKey(t, index, m)
-	if readGrepGroupName(m) == "remote_run_command" {
+	if toolMessageKind(m) == "remote_run_command" {
 		return "ssh-command-" + key
 	}
 	return key
@@ -132,14 +125,31 @@ func (a *desktop) commandRunTree(t *conversation, index int, rows *transcriptRow
 
 func (a *desktop) commandRunBranch(t *conversation, index int, prefix string, enter s.Attr) {
 	m := t.Messages[index]
-	kind := readGrepGroupName(m)
+	kind := toolMessageKind(m)
+	key := commandRunDetailKey(t, index, m)
+	row := ui.Row().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight), enter)
+	row.Children(func() {
+		if prefix != "" {
+			uikit.BranchMarker(prefix, monoFamily, a.secondaryInk()).Style(s.AlignSelf(s.Start), s.Padding(2, 0))
+		}
+		ui.Column().Key(key+"-body").Style(s.Grow(1), s.MinWidth(0), s.Gap(uikit.ActivityTreeGap)).Children(func() {
+			if kind == "plan" {
+				// The plan panel owns the steps; keep the same receipt inside and outside Explore.
+				a.toolCard(t, index, m)
+				return
+			}
+			a.commandRunDisclosure(t, index, key, kind, prefix)
+		})
+	})
+}
+
+func (a *desktop) commandRunDisclosure(t *conversation, index int, key, kind, prefix string) {
+	m := t.Messages[index]
 	local := kind == "command"
 	remote := kind == "remote_run_command"
 	command := isCommandKind(kind)
-	key := commandRunDetailKey(t, index, m)
 	title, icon := commandRunTitle(kind)
 	ink := a.secondaryInk()
-	row := ui.Row().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight), enter)
 	commandText := func() string {
 		if cmd := toolArgSummary(kind, toolCardArgs(kind, m, false)); cmd != "" {
 			return cmd
@@ -165,98 +175,87 @@ func (a *desktop) commandRunBranch(t *conversation, index int, prefix string, en
 	if command {
 		label = locales.Text("命令结果 ") + toolCardKey(t, index, m)
 	}
-	row.Children(func() {
-		if prefix != "" {
-			uikit.BranchMarker(prefix, monoFamily, ink).Style(s.AlignSelf(s.Start), s.Padding(2, 0))
-		}
-		ui.Column().Key(key+"-body").Style(s.Grow(1), s.MinWidth(0), s.Gap(uikit.ActivityTreeGap)).Children(func() {
-			button := ui.ButtonBase().Key(key+"-details").Label(label).Description(toolStatusLabel(state)).
-				Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(1, 0), s.Gap(gapInline), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
-			if prefix != "" {
-				button.Style(s.Height(commandBranchHeight))
-			}
-			button.Children(func() {
-				if prefix == "" {
-					disclosureIcon(icon, func() s.Color {
-						if state == "error" {
-							return s.Palette.Danger
-						}
-						return a.toolTitleInk()
-					})
-					uikit.ActivityTitle(title, a.toolTitleInk())
-				} else {
-					toolIcon(kind, callInk)
-				}
-				attrs := s.Of(uikit.ActivityDetailStyle(), s.SingleLine(true), s.Shrink(1))
-				if prefix == "" {
-					attrs = s.Of(attrs, s.FontSize(fsTool), s.LineHeight(1.4))
-				}
-				// Keep title and remote identity together; time and result state
-				// remain on the far right. Only the purpose receives the sweep.
-				ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(gapInline)).Children(func() {
-					uikit.ActivityLiveText(purpose, ink, t.uiState().toolShine(index, state), attrs).Key(key + "-summary").TooltipTruncated()
-					if alias != "" {
-						address := "· SSH " + alias
-						if prefix == "" {
-							address = "· " + alias
-						}
-						ui.Text(address).Style(s.FontSize(fsTool-2), s.TextColor(ink), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.MaxWidth(s.Percent(35)), s.NoShrink(true)).TooltipTruncated()
-					}
-				})
-				if boolOf(m, "fastCompacted") {
-					toolGroupCompactedChip(m)
-				}
-				a.commandRunOutcome(kind, m, result, state)
-			})
-
-			button.OnClick(func() {
-				open.Set(!open.Peek())
-				st := t.uiState()
-				st.ToolOpen[key] = open.Peek()
-				if local {
-					if open.Peek() && state != "pending" && state != "running" {
-						a.loadCommandDetail(t, index, key)
-					} else if !open.Peek() {
-						delete(st.CommandDetails, key)
-					}
-				}
-				a.holdTranscriptPlace()
-				if local {
-					t.refreshTranscriptStructure(index)
-				}
-			})
-			ui.Show(open, func() {
-				if !command {
-					a.activityReadDetail(t, index, key, kind, m, result, state)
-					return
-				}
-				if command := commandText(); command != "" {
-					toolCodeWindowHeight(key+"-source", command, true, "command.sh", 100, true, ink)
-				}
-				if local {
-					a.commandDetailView(t, index, key, toolCardArgs(kind, m, true), m)
-					return
-				}
-				if state == "running" || state == "pending" {
-					return
-				}
-				if warning := str(result, "outputWarning"); state != "cancelled" && warning != "" {
-					toolWarning(warning, ink)
-				}
+	button := ui.ButtonBase().Key(key+"-details").Label(label).Description(toolStatusLabel(state)).
+		Style(s.Width(s.Fill), s.MinWidth(0), s.Padding(1, 0), s.Gap(gapInline), s.Align(s.Center), s.Justify(s.Start), s.Cursor(s.CursorPointer))
+	if prefix != "" {
+		button.Style(s.Height(commandBranchHeight))
+	}
+	button.Children(func() {
+		if prefix == "" {
+			disclosureIcon(icon, func() s.Color {
 				if state == "error" {
-					for _, reason := range [...]string{str(result, "error"), str(m, "error"), str(m, "body")} {
-						if reason != "" {
-							uikit.ErrorText(reason, ink)
-							break
-						}
-					}
+					return s.Palette.Danger
 				}
-				a.toolBody(t, index, "remote_run_command", nil, result, m)
-				for _, warning := range list(result, "warnings") {
-					toolWarning(fmt.Sprint(warning), ink)
-				}
+				return a.toolTitleInk()
 			})
+			uikit.ActivityTitle(title, a.toolTitleInk())
+		} else {
+			toolIcon(kind, callInk)
+		}
+		attrs := s.Of(uikit.ActivityDetailStyle(), s.SingleLine(true), s.Shrink(1))
+		if prefix == "" {
+			attrs = s.Of(attrs, s.FontSize(fsTool), s.LineHeight(1.4))
+		}
+		// Keep title and remote identity together; time and result state
+		// remain on the far right. Only the purpose receives the sweep.
+		ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Align(s.Center), s.Gap(gapInline)).Children(func() {
+			uikit.ActivityLiveText(purpose, ink, t.uiState().toolShine(index, state), attrs).Key(key + "-summary").TooltipTruncated()
+			if alias != "" {
+				address := "· SSH " + alias
+				if prefix == "" {
+					address = "· " + alias
+				}
+				ui.Text(address).Style(s.FontSize(fsTool-2), s.TextColor(ink), s.LineHeight(1.4), s.SingleLine(true), s.MinWidth(0), s.MaxWidth(s.Percent(35)), s.NoShrink(true)).TooltipTruncated()
+			}
 		})
+		if boolOf(m, "fastCompacted") {
+			toolGroupCompactedChip(m)
+		}
+		a.commandRunOutcome(kind, m, result, state)
+	})
+
+	button.OnClick(func() {
+		open.Set(!open.Peek())
+		if local {
+			a.setContextDetailOpen(t, index, key, open.Peek())
+		} else {
+			t.uiState().ToolOpen[key] = open.Peek()
+		}
+		a.holdTranscriptPlace()
+		if local {
+			t.refreshTranscriptStructure(index)
+		}
+	})
+	ui.Show(open, func() {
+		if !command {
+			a.activityReadDetail(t, index, key, kind, m, result, state)
+			return
+		}
+		if command := commandText(); command != "" {
+			toolCodeWindowHeight(key+"-source", command, true, "command.sh", 100, true, ink)
+		}
+		if local {
+			a.contextDetailView(t, index, key, m)
+			return
+		}
+		if state == "running" || state == "pending" {
+			return
+		}
+		if warning := str(result, "outputWarning"); state != "cancelled" && warning != "" {
+			toolWarning(warning, ink)
+		}
+		if state == "error" {
+			for _, reason := range [...]string{str(result, "error"), str(m, "error"), str(m, "body")} {
+				if reason != "" {
+					uikit.ErrorText(reason, ink)
+					break
+				}
+			}
+		}
+		a.toolBody(t, index, "remote_run_command", nil, result, m)
+		for _, warning := range list(result, "warnings") {
+			toolWarning(fmt.Sprint(warning), ink)
+		}
 	})
 }
 
@@ -297,7 +296,7 @@ func activityTreeCallState(m, result map[string]any) string {
 	if state != "success" {
 		return state
 	}
-	kind := readGrepGroupName(m)
+	kind := toolMessageKind(m)
 	if isCommandKind(kind) && sshCommandIssue(result) != "" {
 		return "error"
 	}

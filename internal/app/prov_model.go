@@ -1700,7 +1700,7 @@ func collapseRepeatedName(name string) string {
 }
 
 // knownBuiltinToolNames 缓存 chatTools() 里的内置工具名集合，用于历史加载
-// 时识别由流式合并 bug 产生的未知工具名（如 "readlist_files"）。MCP 工具
+// 时识别由流式合并 bug 产生的未知工具名（如 "readcommand"）。MCP 工具
 // 名以 "mcp__" 开头，通过前缀检查识别，不需要在此集合中。
 var (
 	knownToolNamesOnce sync.Once
@@ -1710,10 +1710,8 @@ var (
 func knownBuiltinToolNames() map[string]bool {
 	knownToolNamesOnce.Do(func() {
 		tools := chatTools()
-		knownToolNamesSet = make(map[string]bool, len(tools)+3)
-		for _, legacy := range []string{"http_request", "web_fetch", "list_files"} {
-			knownToolNamesSet[legacy] = true
-		}
+		knownToolNamesSet = make(map[string]bool, len(tools)+1)
+		knownToolNamesSet["http_request"] = true
 		for _, tool := range tools {
 			if tool.Function != nil && tool.Function.Name != "" {
 				knownToolNamesSet[tool.Function.Name] = true
@@ -1741,7 +1739,7 @@ func isKnownToolName(name string) bool {
 }
 
 // isConcatenatedKnownToolNames 检测一个名字是否是两个已知工具名的拼接
-// （如 "readlist_files" = "read" + "list_files"）。这种名字由服务商对多个
+// （如 "readcommand" = "read" + "command"）。这种名字由服务商对多个
 // tool_calls 使用相同 Index 导致的流式合并 bug 产生，不会是真实工具名。
 func isConcatenatedKnownToolNames(name string) bool {
 	for i := 1; i < len(name); i++ {

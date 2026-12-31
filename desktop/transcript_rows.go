@@ -106,7 +106,7 @@ func (r *transcriptRows) attachTail(start int) {
 			r.attachToolGroup(i, m)
 			continue
 		}
-		r.groupTail = 0
+		// Nested activity belongs to its parent, not to the visible run here.
 		if r.nested == nil {
 			r.nested = map[int]string{}
 		}
@@ -162,9 +162,7 @@ func (r *transcriptRows) foldsInto(i int) bool {
 }
 
 // groupMembers lists the tool records the group headed by head draws, in
-// transcript order. Blank assistant rows between them draw nothing and do
-// not break the group; the only definition of blank is emptyAssistantRow
-// below, so callers never re-check it themselves.
+// transcript order. Hidden records inside the range are not members.
 func (r *transcriptRows) groupMembers(head int) []int {
 	group, ok := r.commandGroups[head]
 	if !ok || group.count == 0 {
@@ -187,12 +185,12 @@ func emptyAssistantRow(m map[string]any) bool {
 
 func (r *transcriptRows) attachToolGroup(i int, m map[string]any) {
 	role := str(m, "role")
-	if role == "assistant" && emptyAssistantRow(m) {
+	if hiddenSubagentRecord(m) || (role == "assistant" && emptyAssistantRow(m)) {
 		return
 	}
 	head := r.groupTail - 1
 	r.groupTail = 0
-	if role == "assistant" || role == "user" || role == "notice" || !isToolRecord(m) || hiddenSubagentRecord(m) {
+	if role == "assistant" || role == "user" || role == "notice" || !isToolRecord(m) {
 		return
 	}
 	// Compare the full conclusion, not the shortened text on the card. A
@@ -231,9 +229,9 @@ func (r *transcriptRows) attachToolGroup(i int, m map[string]any) {
 	r.groupTail = i + 1
 }
 
-// Child execution rows and retired waits are not operation receipts.
+// Child execution rows are not operation receipts.
 func hiddenSubagentRecord(m map[string]any) bool {
-	return str(m, "role") == "subagent" || boolOf(m, "legacySubagentWait")
+	return str(m, "role") == "subagent"
 }
 
 // kindAt reports how message i appears: a run of folded tool calls keeps one

@@ -817,7 +817,7 @@ func (a *App) PluginHTTPRequestContext(ctx context.Context, req PluginHTTPReques
 		// 函数第三个参数 true 只作用于传输层——不去拦已声明主机解析出的内网地址
 		// （公司 Jira 就是内网地址）；非声明主机在发出请求前就被拒了。
 		AllowedHosts: manifest.Permissions.HTTP,
-	}, false, true)
+	}, true)
 	if err != nil {
 		return HTTPRequestToolResult{}, err
 	}

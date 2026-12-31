@@ -46,16 +46,13 @@ var toolTable = map[string]toolDescriptor{
 	"remote_delete_path": {"Delete", true, true, "trash"},
 	"command":            {"Command", true, true, "terminal"},
 	"remote_run_command": {"Command", true, true, "ssh"},
-	"grep":               {"Grep", false, false, "search"},
-	"list":               {"List", true, false, "list"},
 	"fetch":              {"Fetch", false, true, "globe"},
 	"http_request":       {"Fetch", false, true, "globe"},
-	"web_fetch":          {"Web Fetch", false, true, "globe"},
 	"calculate":          {"Calculate", false, false, "calculator"},
 	"plan":               {"Plan", false, false, "tasks"},
 	"skill":              {"Load Skill", false, false, "skills"},
-	mcpSearchToolKind:    {"ToolSearch", false, false, "search"},
-	mcpExecToolKind:      {"MCP", false, true, "plugins"},
+	mcpSearchToolKind:    {"ToolSearch", true, false, "search"},
+	mcpExecToolKind:      {"MCP", true, true, "plugins"},
 	"ask":                {"Ask", false, false, "chat-bubble"},
 	"subagent":           {"Subagent", false, false, "robot"},
 	"ssh_cluster":        {"Cluster List", true, false, "server"},
@@ -80,33 +77,16 @@ func isSSHTool(name string) bool {
 	return false
 }
 
-func toolSSHAlias(args map[string]any) string {
-	if alias := str(args, "alias"); alias != "" {
-		return alias
-	}
-	return str(args, "target") // Historical calls use the old parameter.
-}
-
 func toolKind(name string) string {
 	// Execution normalizes builtin spellings; display must select the same
 	// card even if the provider's original spelling is stored in the event.
 	// Unknown names (including the case-sensitive MCP target) stay opaque.
 	kind := toolshared.NormalizeName(name)
 	switch kind {
-	case "list_files":
-		return "list"
-	case "bash":
-		return "command"
-	case "replace_exact", "replace_lines":
-		return "edit"
-	case "start_service", "stop_service", "list_services":
-		return "service"
 	// The tool shipped as `microcompact` first; sessions saved before the rename
 	// still carry that name, and every card rule keys on the current one.
 	case "microcompact":
 		return "micro_compact"
-	case "batch_read", "grep":
-		return kind // historical transcript kinds without dedicated cards
 	}
 	if _, ok := toolTable[kind]; ok {
 		return kind
@@ -130,9 +110,6 @@ func describeTool(name string) toolDescriptor {
 
 // toolIconName shares the operation's glyph across all transcript paths.
 func toolIconName(name string) string {
-	if toolKind(name) == "batch_read" {
-		return toolTable["read"].icon
-	}
 	return describeTool(name).icon
 }
 
@@ -253,7 +230,7 @@ func toolState(m map[string]any) string {
 		if ok, exists := result["ok"].(bool); exists && !ok {
 			return "error"
 		}
-		if readGrepGroupName(m) == "remote_read" && !isMCPDisplayTool(m) {
+		if toolMessageKind(m) == "remote_read" && !isMCPDisplayTool(m) {
 			if len(list(result, "missing")) > 0 {
 				return "error"
 			}
@@ -272,12 +249,6 @@ func toolState(m map[string]any) string {
 	return "pending"
 }
 
-// isFoldableReadTool reports whether a message joins main's read-grep-list
-// folding: consecutive read/grep/list tool calls collapse into one group row.
-// The backend sends `list` for directory listing; main also folds
-// `batch_read`, which arrives here as plain `read`. A locally trimmed card keeps
-// its membership: dropping it out of the run spreads one collapsed row into as
-// many rows as the run held, right after every compaction.
 // toolMessageName reads the tool name off a message. A streamed update may
 // carry only one of the two keys, and every caller needs the same fallback.
 func toolMessageName(m map[string]any) string {
@@ -297,26 +268,26 @@ func isCommandKind(name string) bool {
 
 func isReadKind(name string) bool {
 	kind := toolKind(name)
-	return kind == "read" || kind == "remote_read" || kind == "batch_read"
+	return kind == "read" || kind == "remote_read"
 }
 
 func isFoldableReadTool(m map[string]any) bool {
-	switch toolKind(toolMessageName(m)) {
-	case "read", "batch_read", "grep", "list":
-		return true
-	}
-	return false
+	return toolMessageKind(m) == "read"
 }
 
 func isFoldablePTC(m map[string]any) bool {
-	return readGrepGroupName(m) == "run_code" && !isMCPDisplayTool(m)
+	return toolMessageKind(m) == "run_code" && !isMCPDisplayTool(m)
 }
 
 func isFoldableToolGroupItem(m map[string]any) bool {
-	return isToolRecord(m) && str(m, "trimmedReason") == "" && !isMCPDisplayTool(m) && (isCommandKind(readGrepGroupName(m)) || isFoldableReadTool(m) || isFoldablePTC(m))
+	if !isToolRecord(m) || str(m, "trimmedReason") != "" || isMCPDisplayTool(m) {
+		return false
+	}
+	kind := toolMessageKind(m)
+	return kind == "plan" || kind == "run_code" || isCommandKind(kind) || isFoldableReadTool(m)
 }
 
-func readGrepGroupName(m map[string]any) string {
+func toolMessageKind(m map[string]any) string {
 	return toolKind(toolMessageName(m))
 }
 
@@ -347,55 +318,9 @@ func toolGroupReadSummary(result map[string]any) string {
 	return fmt.Sprintf("%d %s", readLines, unit)
 }
 
-func toolGroupGrepHits(result map[string]any) int {
-	hits := -1
-	if _, exists := result["hits"]; exists {
-		hits = int(num(result, "hits"))
-	} else if _, exists := result["count"]; exists {
-		hits = int(num(result, "count"))
-	} else if _, exists := result["matches"]; exists {
-		hits = 0
-		for _, raw := range list(result, "matches") {
-			if match, ok := raw.(map[string]any); ok {
-				hits += len(list(match, "lines"))
-			} else {
-				hits++
-			}
-		}
-	}
-	return hits
-}
-
-func toolGroupGrepSummary(result map[string]any) string {
-	if hits := toolGroupGrepHits(result); hits >= 0 {
-		return fmt.Sprintf("%d hits", hits)
-	}
-	return ""
-}
-
-func toolGroupListSummary(result map[string]any) string {
-	count, exists := result["count"]
-	if !exists || count == nil {
-		count = len(list(result, "entries"))
-		if count == 0 {
-			count = len(list(result, "matches"))
-		}
-	}
-	parts := []string{fmt.Sprintf(locales.Text("%v 项"), count)}
-	if boolOf(result, "truncated") {
-		parts = append(parts, locales.Text("已截断"))
-	}
-	return strings.Join(parts, "，")
-}
-
 func toolGroupResultSummary(name string, result map[string]any) string {
-	switch name {
-	case "read", "remote_read", "batch_read":
+	if isReadKind(name) {
 		return toolGroupReadSummary(result)
-	case "grep":
-		return toolGroupGrepSummary(result)
-	case "list":
-		return toolGroupListSummary(result)
 	}
 	return ""
 }
@@ -450,20 +375,22 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 	}
 	key := toolCardKey(t, index, m)
 	container := ui.Column().Key("tool-"+key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(2))
-	expandable := desc.expandable && !isMCPDisplayTool(m) && name != "screenshot" && name != "image_generate" && name != "image_edit"
+	mcp := isMCPDisplayTool(m)
+	contextDetail := mcp || name == "command"
+	expandable := contextDetail || (desc.expandable && name != "screenshot" && name != "image_generate" && name != "image_edit")
 	if name == "micro_compact" && strings.TrimSpace(str(m, "args")) == "" {
 		expandable = false
 	}
 	open, toggled := t.uiState().ToolOpen[key]
 	if !toggled {
-		open = name == "render_html" || name == "ssh_cluster" || isDelete
+		open = !mcp && (name == "render_html" || name == "ssh_cluster" || isDelete)
 	}
 	open = expandable && open
 	args := toolCardArgs(name, m, open && (name != "render_html" || state == "success"))
 	streaming := boolOf(m, "argsStreaming")
 	var summary string
 	switch name {
-	case "fetch", "http_request", "web_fetch":
+	case "fetch", "http_request":
 		if !streaming || str(args, "method") != "" {
 			summary = toolArgSummary(name, args)
 		}
@@ -522,7 +449,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			return toolExecTarget(args)
 		})
 	}
-	isMCP := name != mcpSearchToolKind && (target != "" || isMCPDisplayTool(m))
+	isMCP := name != mcpSearchToolKind && mcp
 	isSSH := isSSHTool(name) && !isMCP
 	if isMCP {
 		operation = target
@@ -682,7 +609,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 			}
 
 			if isSSH && name != "ssh_cluster" {
-				if alias := toolSSHAlias(args); alias != "" {
+				if alias := str(args, "alias"); alias != "" {
 
 					label := ui.Text(alias).Key(key+"-ssh-alias").Style(style.FontSize(fsTool-2), style.TextColor(ink), style.LineHeight(1.4), style.SingleLine(true), style.MinWidth(0), style.MaxWidth(style.Percent(24)), style.NoShrink(true))
 					label.TooltipTruncated()
@@ -724,7 +651,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				}
 			}
 
-			if name == "fetch" || name == "http_request" || name == "web_fetch" {
+			if name == "fetch" || name == "http_request" {
 				if status := int(num(result, "status")); status > 0 {
 
 					ui.Textf("%d", status).Style(style.FontSize(fsAux), style.TextColor(ink), style.NoShrink(true), style.NoWrap(true))
@@ -777,28 +704,25 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 					Style(style.FontSize(fsSmall), style.MaxWidth(style.Percent(45)), style.NoShrink(true))
 			}
 		})
-		if isMCP || name == mcpSearchToolKind || name == "subagent" {
+		if !mcp && name == "subagent" {
 			return // Only the operation line belongs in chat.
 		}
 
 		if expandable {
 			row.OnClick(func() {
-				t.uiState().ToolOpen[key] = !open
 				a.holdTranscriptPlace()
-				if name == "command" {
-					if open {
-						delete(t.uiState().CommandDetails, key)
-					} else if state != "pending" && state != "running" {
-						a.loadCommandDetail(t, index, key)
-					}
+				if contextDetail {
+					a.setContextDetailOpen(t, index, key, !open)
+				} else {
+					t.uiState().ToolOpen[key] = !open
 				}
 				t.refreshTranscriptStructure(index)
 			})
 		}
-		// Local command output (including failures) is entirely demand-loaded.
-		if name == "command" {
+		// Context-backed results never build a body until explicitly opened.
+		if contextDetail {
 			if open {
-				a.commandDetailView(t, index, key, args, m)
+				a.contextDetailView(t, index, key, m)
 			}
 			return
 		}
@@ -922,7 +846,7 @@ func (a *desktop) toolCard(t *conversation, index int, m map[string]any) {
 				a.toolResourceCards(key, name, result)
 			case name == "remote_transfer":
 				a.toolTransferBody(result)
-			case name == "fetch" || name == "http_request" || name == "web_fetch":
+			case name == "fetch" || name == "http_request":
 				// Network tool summaries stay on the header line.
 			case name == "render_html":
 				if state == "running" || state == "pending" {
@@ -1043,7 +967,7 @@ func toolCardArgs(name string, m map[string]any, open bool) map[string]any {
 	}
 	if open {
 		switch name {
-		case "render_html", "run_code", "read", "batch_read", "delete", "remote_delete_path":
+		case "render_html", "run_code", "read", "delete", "remote_delete_path":
 			return parseToolArgs(raw)
 		}
 	}
@@ -1056,17 +980,15 @@ func toolCardArgs(name string, m map[string]any, open bool) map[string]any {
 	case "ssh_cluster":
 		return nil
 	case "delete", "remote_delete_path":
-		fields = []string{"alias", "target", "path", "file_path", "file"}
+		fields = []string{"alias", "path", "file_path", "file"}
 	case "command", "remote_run_command":
-		fields = []string{"command", "cmd", "alias", "target"}
-	case "read", "batch_read", "grep":
+		fields = []string{"command", "cmd", "alias"}
+	case "read":
 		fields = []string{"path", "file_path", "file", "pattern"}
 	case "run_code":
 		fields = []string{"description"}
-	case "fetch", "http_request", "web_fetch":
+	case "fetch", "http_request":
 		fields = []string{"method", "url"}
-	case "list":
-		fields = []string{"path"}
 	default:
 		return parseToolArgs(raw)
 	}
@@ -1351,11 +1273,7 @@ func toolArgSummary(name string, args map[string]any) string {
 		default:
 			return fmt.Sprintf("%d paths", count)
 		}
-	case "grep":
-		return pick("pattern")
-	case "list":
-		return pick("path")
-	case "fetch", "http_request", "web_fetch":
+	case "fetch", "http_request":
 		method := strings.ToUpper(str(args, "method"))
 		if method == "" {
 			method = "GET"
@@ -1423,16 +1341,6 @@ func toolArgSummary(name string, args map[string]any) string {
 // normalizeToolMessage runs at ingestion, replacing the wire JSON with its
 // decoded value. Keep one representation rather than a raw string plus a cache.
 func normalizeToolMessage(m map[string]any) {
-	if toolKind(toolMessageName(m)) == "subagent" && !isMCPDisplayTool(m) {
-		// A retired wait receipt remains in stored history, but does not
-		// belong in the visible transcript. Derive once at ingestion.
-		raw := str(m, "args")
-		if strings.Contains(raw, "wait") && str(parseToolArgs(raw), "action") == "wait" {
-			m["legacySubagentWait"] = true
-		} else if raw != "" {
-			delete(m, "legacySubagentWait")
-		}
-	}
 	raw, ok := m["result"].(string)
 	if !ok {
 		if result, exists := m["result"].(map[string]any); exists {
@@ -1565,7 +1473,7 @@ func stripBlankLines(s string) string {
 
 func toolChips(name, state string, args, result map[string]any) []string {
 	var chips []string
-	if name == "read" || name == "batch_read" || name == "grep" || name == "list" {
+	if name == "read" {
 		return nil
 	}
 	switch name {
@@ -1658,8 +1566,6 @@ func (a *desktop) toolBody(t *conversation, index int, name string, args, result
 			}
 			toolCodeWindow(t.roundKey("tool-out", index), output, true, "", a.secondaryInk())
 		})
-	case "list":
-		a.toolListBody(index, result)
 	case "ask":
 
 		if qs := list(result, "questions"); len(qs) > 0 {
@@ -1742,38 +1648,6 @@ func transferFileStatus(file map[string]any, ink style.Color) (string, style.Col
 	default:
 		return "failed", style.Palette.Danger
 	}
-}
-
-func (a *desktop) toolListBody(index int, result map[string]any) {
-	entries := list(result, "entries")
-	if len(entries) == 0 {
-		fieldNote(resultText(result), a.secondaryInk())
-		return
-	}
-	ui.Column().Key(fmt.Sprintf("tool-list-%d", index)).Style(style.Gap(1)).Children(func() {
-
-		for _, item := range entries {
-			m, ok := item.(map[string]any)
-			if !ok {
-				continue
-			}
-			path := str(m, "path")
-			row := ui.Row().Style(style.Gap(gapField), style.Align(style.Center))
-			row.Children(func() {
-				glyph := "file"
-				if boolOf(m, "dir") {
-					glyph = "folder"
-				}
-
-				iconGlyph(glyph, 12).Style(style.TextColor(a.secondaryInk()))
-				ui.Text(path).Style(style.Font(monoFamily), style.FontSize(fsSmall))
-				if size := int64(num(m, "size")); size > 0 && !boolOf(m, "dir") {
-
-					uikit.ActivityMetadata(fmtBytes(size), fsTiny, a.secondaryInk())
-				}
-			})
-		}
-	})
 }
 
 func (a *desktop) exportHTML(name, html string) {

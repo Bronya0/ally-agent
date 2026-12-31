@@ -55,7 +55,7 @@ func TestSubagentLatestActivityTracksStartsNotOutcomes(t *testing.T) {
 	if !strings.Contains(first, "核对配置") {
 		t.Fatalf("the activity line lost the tool purpose: %q", first)
 	}
-	emit("sub:tool:start", map[string]any{"toolCallId": "new", "name": "grep"})
+	emit("sub:tool:start", map[string]any{"toolCallId": "new", "name": "command"})
 	latest := str(row, "latestTool")
 	if latest == "" || latest == first {
 		t.Fatalf("the latest call without a purpose must still replace the previous activity: %q", latest)

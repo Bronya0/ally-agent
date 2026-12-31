@@ -34,6 +34,15 @@ func (a *App) emit(name string, payload any) {
 	a.events.Emit(name, payload)
 }
 
+// The native transcript reads MCP output from context on click. Other hosts
+// still receive the complete wire result, including tool definitions.
+func (a *App) toolEventResult(o toolOutcome) any {
+	if _, native := a.events.(nativeEventSink); native && isMCPContextTool(normalizeToolName(o.name)) {
+		return map[string]any{"ok": o.result.OK, "outcome": string(o.result.outcome())}
+	}
+	return o.json
+}
+
 // Publish only the bounded log metadata, not arbitrary internal error details.
 func (a *App) emitToolError(name string, payload map[string]any, result toolResult) {
 	payload["error"] = result.Error

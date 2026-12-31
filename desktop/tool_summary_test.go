@@ -119,7 +119,7 @@ func TestToolMetadataStaysOnHeader(t *testing.T) {
 			t.Fatalf("image metadata is not compact: %v", tt.Texts())
 		}
 	}
-	for _, name := range []string{"fetch", "http_request", "web_fetch"} {
+	for _, name := range []string{"fetch", "http_request"} {
 		msg := map[string]any{"name": name, "toolCallId": "web", "status": "success", "args": `{"url":"https://example.com"}`, "result": map[string]any{"durationMs": 37, "status": 200}}
 		tt := compactToolView(&desktop{}, msg)
 		timing, ok := tt.Find("1s")

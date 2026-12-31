@@ -94,7 +94,7 @@ func (a *App) httpRequestToolWithConfig(ctx context.Context, cfg ConfigState, re
 	if req.AllowPrivateNetwork != nil && !*req.AllowPrivateNetwork {
 		allowPrivate = false
 	}
-	fetched, err := a.doHTTPRequest(ctx, cfg, req, false, allowPrivate)
+	fetched, err := a.doHTTPRequest(ctx, cfg, req, allowPrivate)
 	if err != nil {
 		return HTTPRequestToolResult{}, err
 	}
@@ -155,99 +155,7 @@ func httpSaveTarget(roots []string, req HTTPRequestToolRequest) (string, os.File
 	}
 }
 
-func (a *App) webFetchToolWithConfig(ctx context.Context, cfg ConfigState, req WebFetchRequest) (WebFetchResult, error) {
-	if strings.TrimSpace(req.URL) == "" {
-		return WebFetchResult{}, errors.New("url is required")
-	}
-	maxChars := req.MaxChars
-	if maxChars <= 0 {
-		maxChars = toolshared.DefaultWebFetchChars
-	}
-	if maxChars > toolshared.MaxWebFetchChars {
-		maxChars = toolshared.MaxWebFetchChars
-	}
-	format := strings.ToLower(strings.TrimSpace(req.Format))
-	if format == "" {
-		format = webFetchFormatReadable
-	}
-	if format != webFetchFormatReadable && format != webFetchFormatRaw {
-		return WebFetchResult{}, codedToolError("E_HTTP_BAD_FORMAT", fmt.Errorf("invalid format %q; use \"readable\" or \"raw\"", req.Format))
-	}
-	if req.MaxBytes <= 0 {
-		req.MaxBytes = defaultWebFetchBody
-	}
-	// Trusted callers may further restrict the configured network policy.
-	allowPrivate := cfg.allowPrivateNetworkEnabled()
-	if req.AllowPrivateNetwork != nil && !*req.AllowPrivateNetwork {
-		allowPrivate = false
-	}
-	fetched, err := a.doHTTPRequest(ctx, cfg, HTTPRequestToolRequest{
-		Method:             "GET",
-		URL:                req.URL,
-		Headers:            mergeStringMaps(map[string]string{"Accept": "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5"}, req.Headers),
-		Timeout:            req.Timeout,
-		MaxBytes:           req.MaxBytes,
-		FollowRedirects:    boolPtr(true),
-		InsecureSkipVerify: req.InsecureSkipVerify,
-	}, true, allowPrivate)
-	if err != nil {
-		return WebFetchResult{}, err
-	}
-
-	contentType := fetched.Result.ContentType
-	htmlData := fetched.Raw
-	if fetched.Result.BodyEncoding == "text" {
-		htmlData = []byte(fetched.Result.Body)
-	}
-
-	title := ""
-	text := ""
-	links := []WebFetchLink{}
-	switch {
-	case format == webFetchFormatRaw:
-		if fetched.Result.BodyEncoding != "text" {
-			return WebFetchResult{}, codedToolError("E_WEB_FETCH_NOT_TEXT", fmt.Errorf("web_fetch expected readable text/html, got %q", contentType))
-		}
-		text = fetched.Result.Body
-	case isHTMLContentType(contentType):
-		var extractErr error
-		title, text, links, extractErr = htmlExtractContent(htmlData, fetched.Result.FinalURL)
-		if extractErr != nil {
-			return WebFetchResult{}, codedToolError("E_WEB_FETCH_EXTRACT", fmt.Errorf("no readable article found on this page (HTTP status %d; %w); retry fetch with response format for the page source", fetched.Result.Status, extractErr))
-		}
-	case fetched.Result.BodyEncoding == "text":
-		text = fetched.Result.Body
-	default:
-		return WebFetchResult{}, codedToolError("E_WEB_FETCH_NOT_TEXT", fmt.Errorf("web_fetch expected readable text/html, got %q", contentType))
-	}
-
-	if format == webFetchFormatRaw && isHTMLContentType(contentType) {
-		baseURL, _ := url.Parse(fetched.Result.FinalURL)
-		title, links = collectHTMLTitleAndLinks(htmlData, baseURL)
-	}
-
-	truncated := fetched.Result.Truncated
-	if utf8.RuneCountInString(text) > maxChars {
-		text = truncateRunes(text, maxChars)
-		truncated = true
-	}
-
-	return WebFetchResult{
-		URL:         fetched.Result.URL,
-		FinalURL:    fetched.Result.FinalURL,
-		Status:      fetched.Result.Status,
-		StatusText:  fetched.Result.StatusText,
-		Title:       title,
-		Text:        text,
-		ContentType: contentType,
-		Links:       links,
-		BytesRead:   fetched.Result.BytesRead,
-		Truncated:   truncated,
-		DurationMS:  fetched.Result.DurationMS,
-	}, nil
-}
-
-func (a *App) doHTTPRequest(parent context.Context, cfg ConfigState, req HTTPRequestToolRequest, preferText bool, allowPrivateNetwork bool) (httpFetchResult, error) {
+func (a *App) doHTTPRequest(parent context.Context, cfg ConfigState, req HTTPRequestToolRequest, allowPrivateNetwork bool) (httpFetchResult, error) {
 	method := strings.ToUpper(strings.TrimSpace(req.Method))
 	if method == "" {
 		method = http.MethodGet
@@ -285,11 +193,7 @@ func (a *App) doHTTPRequest(parent context.Context, cfg ConfigState, req HTTPReq
 		headers["User-Agent"] = ua
 	}
 	if headerValue(headers, "Accept") == "" {
-		if preferText {
-			headers["Accept"] = "text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5"
-		} else {
-			headers["Accept"] = "*/*"
-		}
+		headers["Accept"] = "*/*"
 	}
 	if headerValue(headers, "Accept-Language") == "" {
 		headers["Accept-Language"] = "en-US,en;q=0.8"
@@ -577,7 +481,7 @@ func validateHTTPURLAccessForConfig(target *url.URL, allowPrivate bool, cfg Conf
 //
 //   - allowedHosts 非空（插件 HTTP 代理）：白名单说了算。不在名单里直接拒绝，且
 //     不再看 allowPrivateNetwork——公司内网服务本来就该由插件自己声明放行；
-//   - allowedHosts 为空（模型侧 http_request / web_fetch）：完全走原有的 SSRF
+//   - allowedHosts 为空（模型侧 fetch / http_request）：完全走原有的 SSRF
 //     判定，行为与以前完全一致。
 //
 // 首包与重定向目标共用这一个函数，所以重定向不可能绕过白名单。
@@ -800,17 +704,6 @@ func headerValue(headers map[string]string, key string) string {
 	return ""
 }
 
-func mergeStringMaps(base, override map[string]string) map[string]string {
-	out := map[string]string{}
-	for k, v := range base {
-		out[k] = v
-	}
-	for k, v := range override {
-		out[k] = v
-	}
-	return out
-}
-
 func boolPtr(v bool) *bool {
 	return &v
 }
@@ -916,11 +809,7 @@ func htmlExtractContent(data []byte, finalURL string) (string, string, []WebFetc
 	return title, strings.TrimSpace(sb.String()), links, nil
 }
 
-const (
-	maxWebFetchLinks       = 80
-	webFetchFormatReadable = "readable"
-	webFetchFormatRaw      = "raw"
-)
+const maxWebFetchLinks = 80
 
 // collectHTMLTitleAndLinks walks the raw document once and returns the
 // <title> text plus up to maxWebFetchLinks distinct absolute URLs in document order.

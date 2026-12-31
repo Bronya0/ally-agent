@@ -74,28 +74,6 @@ func TestReadPreviewBudgetKeepsBatchBoundedAndContinuationEditable(t *testing.T)
 	t.Logf("20 x 100KB file previews: %d bytes in model context", len(model))
 }
 
-func TestGrepModelKeepsEveryFileInPage(t *testing.T) {
-	for _, count := range []int{30, 200} {
-		for _, next := range []int{0, 400} {
-			t.Run(fmt.Sprintf("files=%d/next=%d", count, next), func(t *testing.T) {
-				r := GrepResult{Mode: "lines", Files: count, MatchedLines: count, Hits: count, NextOffset: next}
-				for i := 0; i < count; i++ {
-					r.LineHits = append(r.LineHits, GrepFileMatch{Path: fmt.Sprintf("file-%03d.go", i), Lines: []int{1}, Texts: []string{"match"}})
-				}
-				got := renderGrepResultForModel(r)
-				for _, f := range r.LineHits {
-					if !strings.Contains(got, f.Path+"\n  1: match") {
-						t.Fatalf("file silently omitted: %s", f.Path)
-					}
-				}
-				if next > 0 && !strings.Contains(got, fmt.Sprintf(`next-offset="%d"`, next)) {
-					t.Fatal("rendering a complete page must preserve its continuation")
-				}
-			})
-		}
-	}
-}
-
 func TestCommandPreviewRetainsFullOutputAndActualTail(t *testing.T) {
 	for _, tc := range []struct {
 		name string

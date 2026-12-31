@@ -57,7 +57,7 @@ func TestProtocolExplicitFailuresDoNotBecomeSuccessWithPartialContent(t *testing
 func TestChatToolCallAccumulatorDisambiguatesReusedWireIDs(t *testing.T) {
 	acc := newToolCallAccumulator(nil)
 	acc.merge([]openai.ToolCall{toolCallFragment(0, "call_0", "read", "{\"path\":")})
-	acc.merge([]openai.ToolCall{toolCallFragment(1, "call_0", "list_files", "{}")})
+	acc.merge([]openai.ToolCall{toolCallFragment(1, "call_0", "command", "{}")})
 	got := acc.merge([]openai.ToolCall{toolCallFragment(0, "call_0", "", "\"example.txt\"}")})
 	if len(got) != 2 || got[0].ID != "call_0" || got[0].Function.Arguments != "{\"path\":\"example.txt\"}" ||
 		got[1].ID != "call_0__2" || got[1].Function.Arguments != "{}" {

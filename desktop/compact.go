@@ -347,7 +347,7 @@ func applyFastCompaction(t *conversation, result map[string]any) {
 			"purpose": purpose,
 			"body":    summary, "result": outcome, "fastCompacted": true,
 		}
-		if readGrepGroupName(m) == mcpSearchToolKind {
+		if toolMessageKind(m) == mcpSearchToolKind {
 			row["args"] = m["args"] // The queried IDs are the search card's summary.
 		}
 		for _, key := range []string{"error", "errorCode"} {

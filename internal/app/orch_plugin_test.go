@@ -107,7 +107,7 @@ func TestPluginHTTPRedirectTargetIsRechecked(t *testing.T) {
 	_, err := app.doHTTPRequest(context.Background(), ConfigState{}, HTTPRequestToolRequest{
 		URL:          server.URL,
 		AllowedHosts: []string{"127.0.0.1"},
-	}, false, true)
+	}, true)
 	if err == nil {
 		t.Fatal("跳转到未声明主机必须被拒")
 	}

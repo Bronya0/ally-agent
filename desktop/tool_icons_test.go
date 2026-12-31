@@ -19,9 +19,7 @@ func TestBuiltinToolIcons(t *testing.T) {
 		}
 	}
 	for _, names := range [][]string{
-		{"read", "batch_read", "remote_read"},
-		{"command", "bash"},
-		{"list", "list_files"},
+		{"read", "remote_read"},
 		{"toolexec", "mcp__example"},
 		{"micro_compact", "microcompact"},
 	} {

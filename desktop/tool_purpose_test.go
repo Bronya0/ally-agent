@@ -150,7 +150,7 @@ func TestExploreKeepsEachPurposeAndShineWhileOtherCallsStream(t *testing.T) {
 		t.Fatalf("streaming changed the first row: %v", tt.Texts())
 	}
 	emit("cmd", "command", `{"command":"SECRET","purpose":"检查后续配置"}`)
-	emit("grep", "grep", `{"purpose":"搜索入口","pattern":"PRIVATE_PATTERN"`)
+	emit("search", "command", `{"purpose":"搜索入口","command":"rg PRIVATE_PATTERN"`)
 	tt.Frame()
 	if !tt.HasText("检查后续配置") || !tt.HasText("搜索入口") || tt.HasText("SECRET") {
 		t.Fatalf("complete purposes missing: %v", tt.Texts())

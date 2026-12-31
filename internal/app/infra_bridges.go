@@ -23,7 +23,6 @@ import (
 	"unicode/utf8"
 
 	calculatetool "ally-dev/internal/tools/calculate"
-	"ally-dev/internal/tools/grep"
 	"ally-dev/internal/tools/pathutil"
 	"ally-dev/internal/tools/read"
 	"ally-dev/internal/tools/service"
@@ -31,11 +30,6 @@ import (
 
 type CalculateRequest = calculatetool.Request
 type CalculateResult = calculatetool.Result
-
-// Grep result aliases are retained for historical search cards.
-type GrepFileMatch = grep.LineFileMatch
-type GrepFileCount = grep.FileCount
-type GrepResult = grep.Result
 
 func calculateExpression(req CalculateRequest) (CalculateResult, error) {
 	return calculatetool.Evaluate(req)

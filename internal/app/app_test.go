@@ -884,7 +884,7 @@ func TestToolCallProgressTrackerThrottlesLargeUpdates(t *testing.T) {
 		ID:    "call_small",
 		Type:  openai.ToolTypeFunction,
 		Function: openai.FunctionCall{
-			Name:      "list_files",
+			Name:      "command",
 			Arguments: `{"path":"."}`,
 		},
 	}})

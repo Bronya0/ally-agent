@@ -5,9 +5,7 @@
 //
 // This file is part of ally-agent, licensed under the GNU General
 // Public License v3. See the LICENSE file for details.
-// Package grep retains ripgrep discovery, shared traversal policies, and
-// result types needed to display historical searches. Content search runs
-// through the command tool.
+// Package grep provides ripgrep discovery and shared traversal policies.
 package grep
 
 import (
@@ -17,53 +15,6 @@ import (
 	"runtime"
 	"strings"
 )
-
-// LineFileMatch groups matching lines for one file. The path is emitted
-// once; Lines lists the 1-based line numbers of matching lines in ascending
-// order, and Texts carries the sanitized text of each matching line in
-// parallel (trimmed of surrounding whitespace and capped at
-// the historical preview limit).
-type LineFileMatch struct {
-	Path  string   `json:"path"`
-	Lines []int    `json:"lines"`
-	Texts []string `json:"texts,omitempty"`
-}
-
-// FileCount is one entry in the per-file count list returned as
-// Result.FileCounts in count_matches mode.
-type FileCount struct {
-	Path  string `json:"path"`
-	Count int    `json:"count"`
-}
-
-// Result is the historical grep tool result. Mode lines returns matching lines (number
-// plus capped text preview) grouped by file. Mode count_matches returns
-// per-file counts. MatchedLines/Hits/Files stay exact across all modes.
-// NextOffset pages the active mode's result entries.
-type Result struct {
-	Mode         string          `json:"mode"`
-	LineHits     []LineFileMatch `json:"matches,omitempty"`
-	FileCounts   []FileCount     `json:"fileCounts,omitempty"`
-	MatchedLines int             `json:"matchedLines"`
-	Hits         int             `json:"hits"`
-	Files        int             `json:"files"`
-	Truncated    bool            `json:"truncated"`
-	NextOffset   int             `json:"nextOffset,omitempty"`
-	// Offset is the page's starting position, needed if the model view trims a
-	// final page (whose NextOffset is zero) and must offer a continuation.
-	Offset int `json:"offset,omitempty"`
-	// OffsetExhausted reports that the requested offset skipped past the end of the
-	// match stream: matches is empty even though Hits > 0. Reset offset to 0
-	// to page from the beginning.
-	OffsetExhausted bool `json:"offsetExhausted,omitempty"`
-	// Skipped describes workspace-wide search policies that may hide content.
-	// Explicit path searches do not apply these broad exclusions.
-	Skipped []string `json:"skipped,omitempty"`
-	// Warnings carries non-fatal issues encountered during search, such as
-	// individual files that rg could not open (Windows reserved names, etc.).
-	// Results are still returned; only the bad files were skipped.
-	Warnings []string `json:"warnings,omitempty"`
-}
 
 // Find locates the ripgrep binary. It checks the ALLY_RG_PATH env variable,
 // the directory next to the running executable, common macOS homebrew paths,

@@ -104,12 +104,8 @@ func TestSnapshotOmitsTransientOutputsAndPreservesCardMetadata(t *testing.T) {
 	}{
 		{"read", map[string]any{"ok": true, "files": []any{map[string]any{"path": "main.go", "startLine": 1, "endLine": 40, "content": body, "rawContent": body}}}},
 		{"remote_read", map[string]any{"startLine": 1, "endLine": 40, "content": body}},
-		{"batch_read", map[string]any{"files": []any{map[string]any{"path": "main.go", "totalLines": 40, "content": body}}}},
-		{"grep", map[string]any{"matches": []any{map[string]any{"path": "main.go", "lines": []any{map[string]any{"text": body}, map[string]any{"text": body}}}}}},
-		{"list_files", map[string]any{"entries": []any{map[string]any{"path": body}}, "truncated": true}},
 		{"remote_run_command", map[string]any{"output": body, "stdout": body, "exitCode": 2, "durationMs": 12}},
 		{"command", map[string]any{"output": body, "stderr": body, "exitCode": 2, "durationMs": 12}},
-		{"Bash", map[string]any{"stdout": body, "exitCode": 2}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := map[string]any{"role": "tool_call", "toolCallId": "call", "name": tc.name, "args": `{"path":"main.go"}`, "status": "success", "result": tc.result}
@@ -165,7 +161,7 @@ func TestSnapshotObservationEnvelopeErrorsAndExplicitExcerpts(t *testing.T) {
 }
 
 func TestLegacyObservationSnapshotsKeepFailuresWithoutBodies(t *testing.T) {
-	for _, name := range []string{"read", "batch_read", "remote_run_command", "command"} {
+	for _, name := range []string{"read", "remote_run_command", "command"} {
 		for _, wire := range []string{
 			`{"ok":false,"error":"cannot access","errorCode":"DENIED","data":{"output":"STALE_BODY","cancelled":true,"files":[{"path":"main.go","error":"cannot read","content":"STALE_BODY"}],"missing":[{"path":"gone.go","errorCode":"NOT_FOUND"}]}}`,
 			"STALE_BODY",
@@ -183,7 +179,7 @@ func TestLegacyObservationSnapshotsKeepFailuresWithoutBodies(t *testing.T) {
 				if !boolOf(result, "cancelled") || str(result, "errorCode") != "DENIED" || str(result, "error") != "cannot access" {
 					t.Fatal("envelope error metadata lost")
 				}
-				if name == "read" || name == "batch_read" {
+				if name == "read" {
 					missing := list(result, "missing")
 					if len(missing) != 1 || str(missing[0].(map[string]any), "path") != "gone.go" {
 						t.Fatal("missing file identity lost")
@@ -203,7 +199,7 @@ func TestToolResultNormalizesOnceAndRefreshesOnEvent(t *testing.T) {
 	a := &desktop{}
 	conv := &conversation{}
 	raw := `{"ok":false,"errorCode":"DENIED","data":{"output":"` + strings.Repeat("x", 64000) + `"}}`
-	a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "call", "name": "web_fetch", "result": raw})
+	a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "call", "name": "fetch", "result": raw})
 	m := conv.Messages[0]
 	if _, ok := m["result"].(map[string]any); !ok {
 		t.Fatal("wire JSON retained")
@@ -214,7 +210,7 @@ func TestToolResultNormalizesOnceAndRefreshesOnEvent(t *testing.T) {
 	if toolState(m) != "error" || str(toolResult(m), "errorCode") != "DENIED" {
 		t.Fatal("envelope failure lost")
 	}
-	a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "call", "name": "web_fetch", "result": `{"ok":true,"data":{"output":"new"}}`})
+	a.applyToolEvent(conv, "tool:result", map[string]any{"toolCallId": "call", "name": "fetch", "result": `{"ok":true,"data":{"output":"new"}}`})
 	if toolState(m) != "success" || str(toolResult(m), "output") != "new" || str(toolResult(m), "errorCode") != "" {
 		t.Fatal("old result reused after update")
 	}
@@ -252,8 +248,6 @@ func TestReadDisplayProjectionPreservesMetadataAndBackendEvidence(t *testing.T) 
 	}{
 		{"read", map[string]any{"files": []any{map[string]any{"path": "main.go", "startLine": 1, "endLine": 40, "content": body}, map[string]any{"path": "bad.go", "error": detail}}, "missing": []any{map[string]any{"path": "gone.go", "errorCode": "NOT_FOUND"}}}},
 		{"remote_read", map[string]any{"path": "main.go", "startLine": 1, "endLine": 40, "content": body}},
-		{"grep", map[string]any{"matches": []any{map[string]any{"path": "main.go", "lines": []any{map[string]any{"text": body}}}}}},
-		{"list_files", map[string]any{"entries": []any{map[string]any{"path": body}}, "truncated": true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			payload := map[string]any{"name": tc.name, "toolCallId": "call", "result": map[string]any{"ok": true, "data": tc.data}}

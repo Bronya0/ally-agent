@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -398,10 +399,20 @@ func TestSubagentWaitOnlyHoldsAnsweredBlocker(t *testing.T) {
 func TestSubagentToolsFollowConfiguredPermissions(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	cfg := ConfigState{Workspace: t.TempDir()}
-	writeTestFile(t, cfg.Workspace, "evidence.txt", "ok")
 	tools := subagentTools(cfg, true)
+	var fetchSchema any
+	for _, tool := range a.buildToolsForConfig(cfg) {
+		if tool.Function.Name == "fetch" {
+			fetchSchema = tool.Function.Parameters
+		}
+	}
+	for _, child := range tools {
+		if child.Function.Name == "fetch" && !reflect.DeepEqual(fetchSchema, child.Function.Parameters) {
+			t.Fatal("child fetch parameters differ from parent")
+		}
+	}
 	ctx := withBuiltinToolAvailability(t.Context(), tools)
-	for _, name := range []string{"read", "calculate", "command", "web_fetch", "toolsearch", "toolexec", "edit", "create", "delete", "remote_edit", "remote_transfer"} {
+	for _, name := range []string{"read", "calculate", "command", "fetch", "toolsearch", "toolexec", "edit", "create", "delete", "remote_edit", "remote_transfer"} {
 		if builtinToolDisabled(ctx, cfg, name) {
 			t.Fatalf("default tool %s missing", name)
 		}
@@ -411,9 +422,26 @@ func TestSubagentToolsFollowConfiguredPermissions(t *testing.T) {
 			t.Fatalf("unexpected default permission %s", name)
 		}
 	}
-	result := a.executeTool(ctx, cfg, "s", "list_files", []byte(`{"purpose":"find evidence"}`))
-	if result.OK || !strings.Contains(result.Error, "unknown tool") {
-		t.Fatalf("retired directory tool still executes: %+v", result)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, r.Method)
+	}))
+	defer server.Close()
+	cfg.AllowPrivateNetwork = boolPtr(true)
+	args := []byte(fmt.Sprintf(`{"purpose":"verify child request","url":%q,"method":"POST"}`, server.URL))
+	got := a.executeTool(ctx, cfg, "s", "fetch", args)
+	if response, ok := got.Data.(HTTPRequestToolResult); !got.OK || !ok || response.Body != "POST" {
+		t.Fatalf("child fetch: %+v", got)
+	}
+	for _, retired := range []string{"list_files", "web_fetch", "batch_read", "replace_exact", "replace_lines", "bash", "glob", "list", "start_service", "stop_service", "list_services"} {
+		result := a.executeTool(ctx, cfg, "s", retired, []byte("{}"))
+		if result.OK || !strings.Contains(result.Error, "unknown tool") {
+			t.Fatalf("%s still executes: %+v", retired, result)
+		}
+	}
+	cfg.SubagentDisabledTools = []string{"fetch"}
+	newChild := withBuiltinToolAvailability(t.Context(), subagentTools(cfg, true))
+	if denied := a.executeTool(newChild, cfg, "s", "fetch", args); denied.ErrorCode != "E_TOOL_DISABLED" || builtinToolDisabled(ctx, cfg, "fetch") {
+		t.Fatalf("child fetch disable did not respect snapshot: %+v", denied)
 	}
 	cfg.DisabledTools = []string{"fetch", "create", "read"}
 	cfg.SubagentDisabledTools = []string{"command", "ToolExec"}

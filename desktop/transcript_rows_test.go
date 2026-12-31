@@ -87,7 +87,7 @@ func TestHistoryAppendMatchesFullOwnershipRebuild(t *testing.T) {
 		{"role": "subagent", "parentToolCallId": "parent", "subId": "agent"},
 		{"role": "tool_call", "name": "subagent", "toolCallId": "parent", "result": map[string]any{"agentId": "agent"}},
 		{"role": "subagent", "subId": "agent"},
-		{"role": "tool_call", "name": "list", "toolCallId": "list-1"},
+		{"role": "tool_call", "name": "command", "toolCallId": "command-2"},
 		{"role": "tool_call", "name": "read", "toolCallId": "read-2"},
 		{"role": "assistant", "content": "done"},
 	} {
@@ -328,27 +328,77 @@ func TestWhitespaceAssistantDoesNotSplitToolGroup(t *testing.T) {
 	}
 }
 
-func TestToolGroupsDoNotCrossSubagentOwnership(t *testing.T) {
-	for _, child := range []map[string]any{
-		{"role": "assistant", "content": " ", "parentToolCallId": "parent"},
-		{"role": "tool_call", "name": "read", "toolCallId": "child", "parentToolCallId": "parent"},
+func TestToolGroupsSkipHiddenSubagentRecords(t *testing.T) {
+	messages := []map[string]any{
+		{"role": "tool_call", "name": "subagent", "toolCallId": "parent"},
+		groupCommand("first", "command", "success"),
+		{"role": "subagent", "parentToolCallId": "parent"},
+		{"role": "assistant", "content": "child text", "parentToolCallId": "parent"},
+		{"role": "tool_call", "name": "read", "toolCallId": "child", "parentToolCallId": "parent", "status": "error"},
+		mixedReadTool("read", "main.go"),
+		{"role": "subagent", "subId": "detached"},
+		groupCommand("last", "command", "success"),
+	}
+	live := &conversation{}
+	for _, m := range messages {
+		live.Messages = append(live.Messages, m)
+		_ = live.blockStarts()
+	}
+	for _, conv := range []*conversation{live, {Messages: messages}} {
+		rows := conv.cachedTranscriptRows()
+		if got := rows.groupMembers(1); !slices.Equal(got, []int{1, 5, 7}) {
+			t.Fatalf("main group members: %v", got)
+		}
+		if got := rows.nested; !maps.Equal(got, map[int]string{2: "parent", 3: "parent", 4: "parent"}) {
+			t.Fatalf("parent lost its children: %v", got)
+		}
+		if rows.toolOwner(4) != 0 || rows.toolOwner(5) != 1 || rows.toolOwner(7) != 1 {
+			t.Fatal("child and main tools must refresh their own cards")
+		}
+		if got := conv.blockStarts(); !slices.Equal(got, []int{0, 1, len(messages)}) {
+			t.Fatalf("unexpected history blocks: %v", got)
+		}
+		if state, failed := rows.commandGroups[1].status(rows, 1); failed || state != "success" {
+			t.Fatalf("child failure leaked into main group: %s", state)
+		}
+	}
+}
+
+func TestExploreIncludesPlanUpdates(t *testing.T) {
+	messages := []map[string]any{
+		{"role": "tool_call", "name": "plan", "toolCallId": "start", "args": `{"steps":["inspect","verify"]}`},
+		groupCommand("inspect", "command", "success"),
+		{"role": "tool_call", "name": "plan", "toolCallId": "finish", "args": `{"finish":"inspect"}`},
+		mixedReadTool("verify", "main.go"),
+	}
+	conv := &conversation{Messages: messages[:1]}
+	if got := conv.cachedTranscriptRows().groupMembers(0); !slices.Equal(got, []int{0}) {
+		t.Fatalf("single plan lost its row: %v", got)
+	}
+	conv.Messages = messages
+	for _, c := range []*conversation{conv, {Messages: messages}} {
+		rows := c.cachedTranscriptRows()
+		if got := rows.groupMembers(0); !slices.Equal(got, []int{0, 1, 2, 3}) {
+			t.Fatalf("plan split Explore: %v", got)
+		}
+		if rows.toolOwner(2) != 0 || rows.toolOwner(3) != 0 {
+			t.Fatal("plan update and following read must refresh the group head")
+		}
+	}
+}
+
+func TestToolGroupsStopAtVisibleMessages(t *testing.T) {
+	for _, mid := range []map[string]any{
+		{"role": "assistant", "content": "answer"},
+		{"role": "notice", "tone": "subagent", "content": "report"},
+		{"role": "tool_call", "name": "plan", "mcpServer": "external"},
+		{"role": "tool_call", "name": "subagent", "toolCallId": "spawn"},
 	} {
 		conv := &conversation{Messages: []map[string]any{
-			{"role": "tool_call", "name": "subagent", "toolCallId": "parent"},
-			{"role": "tool_call", "name": "read", "toolCallId": "before"},
-			child,
-			{"role": "assistant", "content": " "},
-			{"role": "tool_call", "name": "command", "toolCallId": "after"},
+			groupCommand("first", "command", "success"), mid, mixedReadTool("last", "main.go"),
 		}}
-		rows := conv.cachedTranscriptRows()
-		if rows.kindAt(4) != rowRunGroup || rows.toolOwner(4) != 4 {
-			t.Fatalf("main tool lost its own row after child %v", child)
-		}
-		if got := rows.groupMembers(1); !slices.Equal(got, []int{1}) {
-			t.Fatalf("main group claimed subagent records: %v", got)
-		}
-		if got := rows.nested; !maps.Equal(got, map[int]string{2: "parent"}) {
-			t.Fatalf("parent lost its child: %v", got)
+		if got := conv.blockStarts(); !slices.Equal(got, []int{0, 1, 2, 3}) {
+			t.Fatalf("group crossed visible message %v: %v", mid, got)
 		}
 	}
 }

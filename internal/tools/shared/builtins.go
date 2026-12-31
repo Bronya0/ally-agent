@@ -67,14 +67,13 @@ const (
 	ServiceReadTailBytes       = 8 * 1024
 	MaxServiceDescriptionChars = 500
 	// HTTP response-size bounds. internal/app's maxHTTPBodyBytes /
-	// defaultHTTPMaxBody / defaultWebFetchBody and web_fetch's character bounds
+	// defaultHTTPMaxBody / defaultWebFetchBody and the readable page character limit
 	// read these same constants, so a declared range can never drift from what
 	// the runtime enforces.
 	MaxHTTPBodyBytes     = 50 * 1024 * 1024
 	DefaultHTTPMaxBody   = 256 * 1024
 	DefaultWebFetchBody  = 1 * 1024 * 1024
 	DefaultWebFetchChars = 60000
-	MaxWebFetchChars     = 200000
 	// DeletePathListLimit bounds how many paths one delete call may carry. The
 	// local `delete` tool and `remote_delete_path` both read it for their schema,
 	// and the handler-side check reads the same number (the Wails API path never
@@ -114,11 +113,7 @@ var chatToolsCache = struct {
 
 func Builtins() []openai.Tool {
 	chatToolsCache.once.Do(func() {
-		for _, tool := range chatToolsUncached(true) {
-			if tool.Function != nil && tool.Function.Name != "web_fetch" {
-				chatToolsCache.tools = append(chatToolsCache.tools, tool)
-			}
-		}
+		chatToolsCache.tools = chatToolsUncached(true)
 	})
 	return chatToolsCache.tools
 }
@@ -164,9 +159,6 @@ func declaredSchemas() map[string]map[string]any {
 }
 
 // DeclaredNames lists every built-in tool name that has a declaration, sorted.
-// It includes the names Builtins() withholds from the model-facing list
-// (web_fetch): child agents still execute it, so anything that
-// switches on tool names must cover them too.
 func DeclaredNames() []string {
 	byName := declaredSchemas()
 	names := make([]string, 0, len(byName))
@@ -359,19 +351,6 @@ func chatToolsUncached(forModel bool) []openai.Tool {
 				"timeout":            httpTimeoutSchema(),
 				"maxBytes":           map[string]any{"type": "integer", "minimum": 0, "maximum": MaxHTTPBodyBytes, "description": fmt.Sprintf("Decoded byte cap. Defaults: %d for bodyless GET, %d for other requests, %d with saveTo. Omit or use 0 for defaults. Preview limits are separate.", DefaultWebFetchBody, DefaultHTTPMaxBody, MaxHTTPBodyBytes)},
 				"followRedirects":    map[string]any{"type": "boolean", "description": "Follow up to 5 redirects (default true)."},
-				"insecureSkipVerify": map[string]any{"type": "boolean", "description": "Skip TLS verification. Default false; only for debugging or trusted self-signed services."},
-			},
-			"required": []string{"url"},
-		}),
-		functionTool("web_fetch", "Fetch a web page and return readable text, title, and links.", map[string]any{
-			"type": "object",
-			"properties": map[string]any{
-				"url":                map[string]any{"type": "string", "minLength": 1, "pattern": `^https?://\S+$`, "description": "Absolute http:// or https:// URL."},
-				"format":             map[string]any{"type": "string", "enum": []string{"readable", "raw", ""}, "description": "Readable text by default. Use raw for bounded page source without extraction."},
-				"headers":            map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}, "description": "Request headers."},
-				"timeout":            httpTimeoutSchema(),
-				"maxBytes":           map[string]any{"type": "integer", "minimum": 0, "maximum": MaxHTTPBodyBytes, "description": fmt.Sprintf("Download cap in bytes (default %d, max %d; omit or send 0 for the default, larger requests are clamped).", DefaultWebFetchBody, MaxHTTPBodyBytes)},
-				"maxChars":           map[string]any{"type": "integer", "minimum": 0, "maximum": MaxWebFetchChars, "description": fmt.Sprintf("Character cap for the returned text (default %d, max %d; omit or send 0 for the default). Text longer than this is truncated and the result is flagged truncated.", DefaultWebFetchChars, MaxWebFetchChars)},
 				"insecureSkipVerify": map[string]any{"type": "boolean", "description": "Skip TLS verification. Default false; only for debugging or trusted self-signed services."},
 			},
 			"required": []string{"url"},
@@ -606,8 +585,7 @@ func commandTimeoutSchema(onTimeout string) map[string]any {
 	return map[string]any{"type": "integer", "minimum": 0, "maximum": 600, "description": "Timeout in seconds; omit or send 0 for the default (120), max 600. " + onTimeout}
 }
 
-// httpTimeoutSchema bounds the HTTP tools' request timeout (http_request,
-// web_fetch).
+// httpTimeoutSchema bounds the fetch request timeout.
 func httpTimeoutSchema() map[string]any {
 	return map[string]any{"type": "integer", "minimum": 0, "maximum": 120, "description": "Request timeout in seconds; omit or send 0 for the default (60), max 120."}
 }
@@ -717,7 +695,7 @@ func NormalizeName(name string) string {
 // keeps call identity/arguments and summaries, not a second copy of the output.
 func OmitToolResultOnDisk(name string) bool {
 	switch NormalizeName(name) {
-	case "read", "batch_read", "remote_read", "grep", "glob", "list", "list_files", "command", "bash", "remote_run_command":
+	case "read", "remote_read", "command", "remote_run_command":
 		return true
 	}
 	return false
@@ -734,7 +712,7 @@ func IsBuiltinTool(name string) bool {
 // tools consistent between configuration, schema filtering, and execution.
 func BuiltinDisableKey(name string) string {
 	switch name := NormalizeName(name); name {
-	case "web_fetch", "http_request":
+	case "http_request":
 		return "fetch"
 	default:
 		return name
@@ -771,6 +749,10 @@ func SanitizeDisabledTools(names []string) []string {
 	out := make([]string, 0, len(names))
 	seen := map[string]bool{}
 	for _, name := range names {
+		// Preserve an explicit network opt-out when loading older settings.
+		if NormalizeName(name) == "web_fetch" {
+			name = "fetch"
+		}
 		name = BuiltinDisableKey(name)
 		if name == "" || seen[name] || !IsBuiltinTool(name) {
 			continue

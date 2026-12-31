@@ -717,7 +717,7 @@ func TestProtectedRestartFiltersLegacyObservationsWithoutLosingPairing(t *testin
 	gcm, _ := cipher.NewGCM(block)
 	protector := oauthTestProtector{gcm}
 	a.modelHistoryCodec = &modelHistoryCodec{protector: protector}
-	names := []string{"read", "remote_read", "batch_read", "grep", "Glob", "list_files", "Bash", "command", "remote_run_command", "edit", "plan", "mcp__example"}
+	names := []string{"read", "remote_read", "command", "remote_run_command", "edit", "plan", "mcp__example"}
 	history := []openai.ChatCompletionMessage{{Role: "user", Content: "task"}}
 	for i, name := range names {
 		id := fmt.Sprint("call-", i)
@@ -749,7 +749,8 @@ func TestProtectedRestartFiltersLegacyObservationsWithoutLosingPairing(t *testin
 			t.Fatal("tool pairing, arguments or reasoning lost")
 		}
 		want := history[i*2+2].Content
-		if i < 9 {
+		switch name {
+		case "read", "remote_read", "command", "remote_run_command":
 			want = toolResultPlaceholder
 		}
 		if result.Content != want {

@@ -18,7 +18,6 @@ func TestSubagentReceiptsKeepDetailedReportsOutOfRestoredAndLiveChat(t *testing.
 		{"role": "tool_call", "name": "subagent", "toolCallId": "spawn", "status": "success", "args": "{\"task\":\"hidden spawn detail\",\"role\":\"Restored reviewer\"}"},
 		{"role": "subagent", "subId": "A", "parentToolCallId": "spawn", "status": "completed", "description": "Restored agent", "steps": 3, "maxSteps": 40, "summary": "Restored report", "writeFiles": []any{"obsolete grant.txt"}},
 		{"role": "tool_call", "toolName": "subagent", "toolCallId": "status", "args": "{\"action\":\"status\",\"id\":\"A\"}", "status": "error", "error": "hidden former status error"},
-		{"role": "tool_call", "name": "subagent", "toolCallId": "wait", "args": "{\"action\":\"wait\",\"id\":\"A\"}", "status": "error", "error": "hidden former wait error"},
 		{"role": "tool_call", "name": "read", "toolCallId": "read", "status": "success", "args": "{\"path\":\"a.go\"}", "result": map[string]any{"content": "x"}},
 		{"role": "assistant", "content": "visible reply"},
 	}
@@ -39,10 +38,10 @@ func TestSubagentReceiptsKeepDetailedReportsOutOfRestoredAndLiveChat(t *testing.
 		})
 	}, 780, 760)
 	defer tt.Close()
-	if got := chat.blockStarts(); !slices.Equal(got, []int{0, 1, 3, 5, 6, 7}) {
+	if got := chat.blockStarts(); !slices.Equal(got, []int{0, 1, 3, 4, 5, 6}) {
 		t.Fatalf("delegate record opened an empty feed row: %v", got)
 	}
-	if len(chat.Messages) != 7 || len(list(chat.Messages[2], "writeFiles")) != 1 {
+	if len(chat.Messages) != 6 || len(list(chat.Messages[2], "writeFiles")) != 1 {
 		t.Fatal("filtering changed the stored transcript")
 	}
 	panel := locales.Text("子代理")
@@ -60,7 +59,7 @@ func TestSubagentReceiptsKeepDetailedReportsOutOfRestoredAndLiveChat(t *testing.
 			t.Fatalf("missing compact tool receipt %q: %v", want, tt.Texts())
 		}
 	}
-	for _, bad := range []string{"失败", "hidden spawn detail", "hidden former status error", "hidden former wait error", "Restored agent", "Restored report"} {
+	for _, bad := range []string{"失败", "hidden spawn detail", "hidden former status error", "Restored agent", "Restored report"} {
 		if tt.HasText(bad) {
 			t.Fatalf("collapsed status card leaked %q into the main feed: %v", bad, tt.Texts())
 		}
@@ -70,7 +69,7 @@ func TestSubagentReceiptsKeepDetailedReportsOutOfRestoredAndLiveChat(t *testing.
 	a.applyEvent("sub:tool:start", map[string]any{"sessionId": chat.ID, "toolCallId": "b-read", "id": "B", "name": "read", "purpose": "hidden child activity"})
 	// Wait for the newly started batch to finish opening before clicking its rows.
 	tt.Advance(time.Second)
-	if got := chat.blockStarts(); !slices.Equal(got, []int{0, 1, 3, 5, 6, 7, 9}) {
+	if got := chat.blockStarts(); !slices.Equal(got, []int{0, 1, 3, 4, 5, 6, 8}) {
 		t.Fatalf("live delegate record opened an empty feed row: %v", got)
 	}
 	if !tt.HasText("Live reviewer") {

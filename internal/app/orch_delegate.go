@@ -501,28 +501,17 @@ func filterSubagentPreferences(tools []openai.Tool, cfg ConfigState) []openai.To
 func subagentTools(cfg ConfigState, hasParent bool) []openai.Tool {
 	all := builtinToolsForConfig(cfg)
 	tools := make([]openai.Tool, 0, len(all))
-	addReadOnly := func(name, description string) {
-		if schema, ok := toolshared.BuiltinSchema(name); ok {
-			tools = append(tools, toolshared.RawFunction(name, description, schema))
-		}
-	}
 	for _, tool := range all {
 		name := normalizeToolName(tool.Function.Name)
 		if SubagentToolFixedDisabled(name) || (!hasParent && (name == "ask" || name == "skill")) {
 			continue
 		}
-		if hasParent {
-			switch name {
-			case "fetch":
-				addReadOnly("web_fetch", "Read a web page as text with links.")
-				continue
-			case "ask":
-				ask := *tool.Function
-				ask.Description = "Ask the parent agent for a missing decision. Call alone. The child resumes when the parent answers."
-				tool.Function = &ask
-			}
+		if hasParent && name == "ask" {
+			ask := *tool.Function
+			ask.Description = "Ask the parent agent for a missing decision. Call alone. The child resumes when the parent answers."
+			tool.Function = &ask
 		}
 		tools = append(tools, tool)
 	}
-	return withToolPurposes(filterSubagentPreferences(toolshared.FilterTools(tools, cfg.DisabledTools), cfg))
+	return withToolPurposes(filterSubagentPreferences(tools, cfg))
 }

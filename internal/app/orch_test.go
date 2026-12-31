@@ -504,7 +504,7 @@ func TestDetectToolBatchConflictsNormalizesToolNameCasing(t *testing.T) {
 
 	barrier := []openai.ToolCall{
 		{Function: openai.FunctionCall{Name: "Ask", Arguments: `{"questions":[]}`}},
-		{Function: openai.FunctionCall{Name: "list_files", Arguments: `{}`}},
+		{Function: openai.FunctionCall{Name: "command", Arguments: `{}`}},
 	}
 	barrierConflicts := detectToolBatchConflicts(ConfigState{}, barrier)
 	if len(barrierConflicts) != len(barrier) {
@@ -817,45 +817,6 @@ func TestLiveBreakdownAccumulatorMatchesFullRecalculation(t *testing.T) {
 	}
 }
 
-func TestCompactToolResultForModelGroupsGrepRowsByFile(t *testing.T) {
-	// lines mode renders one bare path row per file group, then indented
-	// "line: text" rows — the path is spelled once per file to save tokens.
-	result := toolResult{OK: true, Data: GrepResult{
-		Mode: "lines", MatchedLines: 3, Hits: 3, Files: 2,
-		LineHits: []GrepFileMatch{
-			{Path: "a/x.txt", Lines: []int{10, 20}, Texts: []string{"ten", "twenty"}},
-			{Path: "b/y.txt", Lines: []int{5}},
-		},
-	}}
-	got := compactToolResultForModel("grep", result, "fallback")
-	want := "a/x.txt\n  10: ten\n  20: twenty\nb/y.txt\n  5\n"
-	if !strings.Contains(got, want) {
-		t.Fatalf("expected grouped rows %q, got %q", want, got)
-	}
-	if strings.Contains(got, "a/x.txt:") {
-		t.Fatalf("path must not be repeated per match row, got %q", got)
-	}
-}
-
-func TestCompactToolResultForModelGreFallsFlatForIndentedPath(t *testing.T) {
-	// A path with leading whitespace would forge an indented match row, so the
-	// whole block falls back to flat "path:line: text" rows.
-	result := toolResult{OK: true, Data: GrepResult{
-		Mode: "lines", MatchedLines: 2, Hits: 2, Files: 2,
-		LineHits: []GrepFileMatch{
-			{Path: " indented.txt", Lines: []int{1}, Texts: []string{"one"}},
-			{Path: "ok.txt", Lines: []int{2}, Texts: []string{"two"}},
-		},
-	}}
-	got := compactToolResultForModel("grep", result, "fallback")
-	if !strings.Contains(got, " indented.txt:1: one\n") || !strings.Contains(got, "ok.txt:2: two\n") {
-		t.Fatalf("expected flat fallback rows, got %q", got)
-	}
-	if strings.Contains(got, "\n  1:") {
-		t.Fatalf("no indented rows in flat mode, got %q", got)
-	}
-}
-
 func TestPlanResultWindowKeepsTheCurrentStepInView(t *testing.T) {
 	// The block is written into the history on every plan call, so a long plan
 	// comes back as a bounded window rather than in full each time — and the
@@ -883,44 +844,6 @@ func TestPlanResultWindowKeepsTheCurrentStepInView(t *testing.T) {
 	}
 	if rows != planModelRowLimit {
 		t.Fatalf("window rows = %d, want %d", rows, planModelRowLimit)
-	}
-}
-
-func TestCompactToolResultForModelCapsLinesAcrossFiles(t *testing.T) {
-	// Many line groups, each over budget: the cap is global (maxModelGrepMatches
-	// total lines), not per file, and exact totals survive in the header.
-	over := maxModelGrepMatches + 10
-	build := func() []GrepFileMatch {
-		lines := make([]int, over)
-		for i := range lines {
-			lines[i] = i + 1
-		}
-		return []GrepFileMatch{
-			{Path: "a.txt", Lines: lines},
-			{Path: "b.txt", Lines: lines},
-		}
-	}
-	result := toolResult{OK: true, Data: GrepResult{
-		LineHits:     build(),
-		MatchedLines: 2 * over,
-		Hits:         2 * over,
-		Files:        2,
-		Truncated:    true,
-	}}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	compact := compactToolResultForModel("grep", result, string(raw))
-	if !strings.Contains(compact, fmt.Sprintf("[%d of %d matching lines shown]", maxModelGrepMatches, 2*over)) {
-		t.Fatalf("expected global cap note across files, got %.120s", compact)
-	}
-	if !strings.Contains(compact, fmt.Sprintf("  %d\n", maxModelGrepMatches)) {
-		t.Fatalf("expected the cap boundary line kept, got %.120s", compact)
-	}
-	if strings.Contains(compact, "b.txt") {
-		t.Fatalf("second file must be dropped once the global cap is spent, got %.120s", compact)
 	}
 }
 
@@ -1844,7 +1767,7 @@ func writeOutsideFile(t *testing.T, outside string, name string) string {
 func TestWebFetchModelContextKeepsDefaultSizedPage(t *testing.T) {
 	page := strings.Repeat("complete page content\n", 2500)
 	result := toolResult{OK: true, Data: WebFetchResult{URL: "https://example.com", Text: page}}
-	compact := compactToolResultForModel("web_fetch", result, "fallback")
+	compact := compactToolResultForModel("fetch", result, "fallback")
 	if strings.Contains(compact, "characters omitted") || strings.Contains(compact, `"textReduced":true`) {
 		t.Fatalf("default-sized web page should remain complete for the model")
 	}
@@ -1862,9 +1785,13 @@ func TestWebFetchDefaultSourceLimitReadsPastLegacyHTTPCap(t *testing.T) {
 	defer server.Close()
 
 	app := newIsolatedTestApp(t)
-	got, err := app.webFetchToolWithConfig(context.Background(), ConfigState{AllowPrivateNetwork: boolPtr(true)}, WebFetchRequest{URL: server.URL, MaxChars: 1000})
+	result, err := app.fetchToolWithConfig(context.Background(), webFetchTestConfig(), HTTPRequestToolRequest{URL: server.URL})
 	if err != nil {
 		t.Fatal(err)
+	}
+	got, ok := result.(WebFetchResult)
+	if !ok {
+		t.Fatalf("expected readable page, got %T", result)
 	}
 	if !strings.Contains(got.Text, "visible tail marker") {
 		t.Fatalf("expected readable text after 256KB source boundary, got %q", got.Text)
@@ -3207,7 +3134,7 @@ func TestPrepareToolCallsForExecutionRewritesInvalidJSONToMarker(t *testing.T) {
 	valid := `{"path":"sample.txt","changes":[{"oldText":"alpha","newText":"ALPHA"}]}`
 	calls := []openai.ToolCall{
 		{ID: "call_1", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "edit", Arguments: valid}},
-		{ID: "call_2", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "list_files"}},
+		{ID: "call_2", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "command"}},
 		{ID: "call_3", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "edit", Arguments: `{"path":"sample.txt","ver`}},
 		{ID: "call_4", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{Name: "read", Arguments: "   "}},
 	}
@@ -3625,20 +3552,10 @@ func TestServiceReadErrors(t *testing.T) {
 // 回退 JSON 信封。
 
 // TestCompactToolResultForModelNeutralizesRowBreaks 锁定行式载荷的行结构：标签体里
-// 一行就是一条记录，路径/链接里的换行会在中间造出假行（Unix 文件名可以含 \n），
+// 一行就是一条记录，链接里的换行会在中间造出假行（Unix 文件名可以含 \n），
 // 必须转义成字面 \n。伪造块边界是另一件事，由闭合标记回退负责。
 func TestCompactToolResultForModelNeutralizesRowBreaks(t *testing.T) {
-	evil := "evil\nnote.txt"
-
-	greps := compactToolResultForModel("grep", toolResult{OK: true, Data: &GrepResult{
-		Mode: "lines", MatchedLines: 1, Hits: 1, Files: 1,
-		LineHits: []GrepFileMatch{{Path: evil, Lines: []int{3}, Texts: []string{"hit\rtext"}}},
-	}}, "fallback")
-	if !strings.Contains(greps, "evil\\nnote.txt\n  3: hit\\rtext") {
-		t.Fatalf("grep rows must stay one line per match, got %q", greps)
-	}
-
-	fetches := compactToolResultForModel("web_fetch", toolResult{OK: true, Data: WebFetchResult{
+	fetches := compactToolResultForModel("fetch", toolResult{OK: true, Data: WebFetchResult{
 		Status: 200, Text: "body",
 		Links: []WebFetchLink{{"docs\nhere", "https://ex.com/a\nb"}},
 	}}, "fallback")
@@ -3646,15 +3563,6 @@ func TestCompactToolResultForModelNeutralizesRowBreaks(t *testing.T) {
 		t.Fatalf("link rows must stay one line each, got %q", fetches)
 	}
 }
-
-// TestCompactToolResultForModelNeutralizesClosingMarkersInEditText 锁定编辑结果的
-// 尾部自由文本（summary/validation/warning）防护：校验/编译器输出是外部文本，
-// 里面出现 "…</ally-command>…" 这类标记形状时不得原样落到载荷里，否则会被读成别的块的边界。
-
-// TestCompactToolResultForModelEscapesClosingMarkersInBodies 锁定标签体渲染的边界防护：
-// http 正文、fetch 正文/链接、grep 行预览、服务日志、服务状态输出、命令输出、
-// list_files 路径自带闭合标记形状时统一就地转义（</ally-x → &lt;/ally-x），字面闭合
-// 标记只允许渲染器自己写的那一个；外部内容不能伪造块边界，且没有任何回退路径。
 
 // TestFinalizeCommandSpill checks that completion closes the log and retains all output.
 func TestFinalizeCommandSpillClosesFileAndReportsPath(t *testing.T) {
@@ -3677,72 +3585,5 @@ func TestFinalizeCommandSpillClosesFileAndReportsPath(t *testing.T) {
 	}
 	if _, err := tw.spill.Write([]byte("x")); err == nil {
 		t.Fatal("spill handle must already be closed by finalizeCommandSpill")
-	}
-}
-
-func TestCapGrepLineTextsDropsBeyondByteBudget(t *testing.T) {
-	// 3 aligned entries x 300 bytes fits; adding a 4th exceeds the budget so
-	// it is blanked while lines stay intact.
-	line := strings.Repeat("a", 300)
-	hits := []GrepFileMatch{{
-		Path:  "a.txt",
-		Lines: []int{1, 2, 3, 4},
-		Texts: []string{line, line, line, line},
-	}}
-	capped, reduced := capGrepLineTexts(hits, 900)
-	if !reduced {
-		t.Fatalf("expected texts beyond budget to be reported as reduced")
-	}
-	if len(capped[0].Lines) != 4 {
-		t.Fatalf("line numbers must survive the text cap, got %#v", capped[0].Lines)
-	}
-	if capped[0].Texts[3] != "" || capped[0].Texts[2] != line {
-		t.Fatalf("expected the first 3 texts kept and the 4th dropped, got %#v", capped[0].Texts)
-	}
-}
-
-func TestCompactToolResultForModelKeepsGrepTextsAlignedWhenCapping(t *testing.T) {
-	// Lines beyond maxModelGrepMatches are dropped; the surviving texts must
-	// stay aligned with the surviving line numbers instead of drifting.
-	total := maxModelGrepMatches + 5
-	lines := make([]int, total)
-	texts := make([]string, total)
-	for i := range lines {
-		lines[i] = i + 1
-		texts[i] = fmt.Sprintf("line %d", i+1)
-	}
-	result := toolResult{OK: true, Data: GrepResult{
-		Mode:         "lines",
-		LineHits:     []GrepFileMatch{{Path: "a.txt", Lines: lines, Texts: texts}},
-		MatchedLines: total,
-		Hits:         total,
-		Files:        1,
-	}}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	got := compactToolResultForModel("grep", result, string(raw))
-
-	if !strings.Contains(got, "  1: line 1\n") || !strings.Contains(got, fmt.Sprintf("  %d: line %d\n", maxModelGrepMatches, maxModelGrepMatches)) {
-		t.Fatalf("expected aligned line: text rows, got %.120s", got)
-	}
-	if strings.Contains(got, fmt.Sprintf("  %d:", maxModelGrepMatches+1)) {
-		t.Fatalf("line beyond the cap must be dropped, got %.120s", got)
-	}
-	// Every rendered match row must pair its line number with the matching preview.
-	for _, row := range strings.Split(got, "\n") {
-		if !strings.HasPrefix(row, "  ") {
-			continue
-		}
-		rest := row[2:]
-		colon := strings.Index(rest, ":")
-		if colon <= 0 {
-			t.Fatalf("row missing line number: %q", row)
-		}
-		if want := "line " + rest[:colon]; !strings.HasSuffix(row, want) {
-			t.Fatalf("text drifted for line %s: got %q", rest[:colon], row)
-		}
 	}
 }

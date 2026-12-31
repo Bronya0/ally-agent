@@ -37,9 +37,9 @@ func TestFilterToolsDropsEveryDisabledBuiltin(t *testing.T) {
 }
 
 func TestNetworkFetchDisableKeyMatchesEverySchema(t *testing.T) {
-	for _, name := range []string{"fetch", "web_fetch", "http_request"} {
+	for _, name := range []string{"fetch", "http_request"} {
 		for _, tool := range FilterTools(Builtins(), SanitizeDisabledTools([]string{name})) {
-			if tool.Function != nil && (tool.Function.Name == "fetch" || tool.Function.Name == "web_fetch") {
+			if tool.Function != nil && tool.Function.Name == "fetch" {
 				t.Errorf("disabling %s left %s in the request", name, tool.Function.Name)
 			}
 		}

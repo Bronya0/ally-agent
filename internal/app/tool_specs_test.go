@@ -37,10 +37,8 @@ func TestEveryBuiltinToolHasOneTableEntry(t *testing.T) {
 			continue
 		}
 		switch name {
-		case "replace_exact", "replace_lines", "http_request", "grep", "microcompact":
-			// 历史调用与历史记录里仍会出现这些名字：replace_exact/replace_lines 是
-			// 合并成 edit 之前的两种模式，http_request 是 fetch 的旧名，grep 已被
-			// 检索子工具取代、不再有 schema，但旧消息还要能渲染；microcompact 是
+		case "http_request", "microcompact":
+			// http_request 是 fetch 的旧名；microcompact 是
 			// micro_compact 改名前的拼写，模型照着旧历史发出它仍要能执行。
 		default:
 			t.Fatalf("toolSpecs 里的 %q 既不是内置工具也不是历史别名，多半是改名字时漏了新键", name)
@@ -55,8 +53,6 @@ func TestToolSummariesPreserveTypedAndHistoryResults(t *testing.T) {
 		want string
 	}{
 		{"read", &BatchReadResult{Files: []BatchReadResultItem{{Path: "a"}, {Path: "b", Error: "failed"}}}, "2 files, 1 failed"},
-		{"replace_exact", EditResult{AddedLines: 2, RemovedLines: 1}, "+2 -1"},
-		{"grep", GrepResult{Hits: 3, MatchedLines: 2}, "3 hits in 2 matching lines"},
 		{"remote_run_command", &CommandResult{Cancelled: true}, "cancelled"},
 		{"command", map[string]any{"exitCode": 2}, "exit 2"},
 	} {

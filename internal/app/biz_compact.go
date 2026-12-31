@@ -685,9 +685,13 @@ func latestPlanSnapshot(messages []openai.ChatCompletionMessage) string {
 	return latest
 }
 
+func omittedToolResult(content string) bool {
+	return content == toolResultPlaceholder ||
+		(strings.HasPrefix(content, "// id=") && strings.HasSuffix(content, "\n\n"+toolResultPlaceholder))
+}
+
 func usablePlanSnapshot(content string) bool {
-	if content == "" || content == toolResultPlaceholder ||
-		(strings.HasPrefix(content, "// id=") && strings.HasSuffix(content, "\n\n"+toolResultPlaceholder)) ||
+	if content == "" || omittedToolResult(content) ||
 		isTrimmedResult(openai.ChatCompletionMessage{Role: openai.ChatMessageRoleTool, Content: content}) {
 		return false
 	}

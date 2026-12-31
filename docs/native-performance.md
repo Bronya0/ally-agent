@@ -44,16 +44,16 @@
 ## 工具结果、create 预览与历史落盘
 
 - 模型运行上下文、原生 UI 消息、磁盘历史是三份不同的数据边界，展示裁剪只操作 UI 副本，不能删掉运行中模型仍需使用的证据。
-- `toolEventForDisplay` 在 UI 事件序列化和入队前裁剪本地 command 及可折叠 read/search/list 的正文，入口再次投影作为直接调用和结构化载荷的兜底；入口见 [command_detail.go](../desktop/command_detail.go)。
+- `toolEventForDisplay` 在 UI 事件序列化和入队前裁剪本地 command 及read / remote_read 的正文，入口再次投影作为直接调用和结构化载荷的兜底；入口见 [command_detail.go](../desktop/command_detail.go)。
 - 展示投影先复制消息，并用 `detachToolResultEnvelope` 分离结果 envelope 和 data，再展开元数据，防止 unwrap 的就地合并改写后台原始事件；入口见 [tool_snapshot.go](../desktop/tool_snapshot.go)。
 - 工具结果在事件或历史加载入口规范化为 map，渲染读取已解码结构，不在卡片头和卡体重复 `json.Unmarshal`；缺失结果返回 nil，避免空 map 分配。
-- 可折叠 read / remote_read / batch_read / grep / list / list_files / glob 的 UI 消息只保留卡片所需路径、行范围、数量、状态和错误，不常驻整份读取或匹配正文。
+- read / remote_read 的 UI 消息只保留卡片所需路径、行范围、数量、状态和错误，不常驻整份读取正文。
 - read 系列的 live UI 投影保留完整的逐文件错误、missing 信息及范围信息，磁盘错误另按原有预算截断，两者不能混用。
-- UI 投影保留明确的 `fastCompacted` 摘录；MCP 卡片只显示状态和耗时，事件及历史 UI 副本保留这些摘要，运行上下文保留完整结果。无结果的进度事件不凭空创建结果。
+- UI 投影保留明确的 `fastCompacted` 摘录；MCP 卡片默认显示状态和耗时，展开后按调用 ID 读取模型上下文中的结果。桌面事件和历史 UI 副本只保留摘要，展开不会重放工具调用。无结果的进度事件不凭空创建结果。
 - 新鲜 live UI 元数据不标记 `resultOmitted`，该标记表示历史结果已省略，不能把正常工具结果显示成历史缺失。
 - 本地 command 的 UI 消息只保留退出码、状态、耗时等摘要，展开时通过现有模型上下文入口按需加载详情，不为每条命令常驻另一份输出。 长耗时工具的逐秒计时仅在各可见调用行挂载，折叠分组、卸载或完成时释放；Wait 保留独立倒计时，快速工具不增加计时器。没有单独回执的取消或失败也结束前台计时，不显示虚假的结果加载动画。
 - 命令详情关闭、所在历史页离开、历史重写或会话释放时同步清理 `CommandDetails` 与展开状态，后续需要时重新按需加载。
-- 命令详情异步返回时核对 session ID、当前展开状态和同一 detail 对象，关闭后或替换后的迟到结果不能重新塞回缓存。
+- 命令和 MCP 详情异步返回时核对 session ID、当前展开状态和同一 detail 对象，关闭后或替换后的迟到结果不能重新塞回缓存。
 - 已完成 success/error 工具收到迟到 `tool:update` 时在复制字段前返回，避免恢复已裁剪 create 正文或覆盖最终结果；入口见 [events.go](../desktop/events.go)。
 - create / remote_create_file 在完成、失败或取消后，对超过 8 KiB 的合法 args 内容只保留末尾 `createPreviewLines` 行，其他参数和文件路径保留，流式阶段保留原效果。
 - create 预览最多保留最后 6 行、8 KiB，并保存裁剪前的起始行号；截取不能拆开 UTF-8 字符。

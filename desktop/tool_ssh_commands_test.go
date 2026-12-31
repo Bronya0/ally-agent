@@ -136,7 +136,7 @@ func TestSSHCommandTreeDisclosure(t *testing.T) {
 	first["args"], first["durationMs"] = string(args), 2000
 	// The tool can return successfully even when the remote process exits nonzero.
 	second := groupCommand("second", "remote_run_command", "success")
-	second["args"] = `{"target":"two","purpose":"检查第二项","command":"echo second"}`
+	second["args"] = `{"alias":"two","purpose":"检查第二项","command":"echo second"}`
 	second["result"].(map[string]any)["exitCode"] = 7
 	timeout := groupCommand("timeout", "remote_run_command", "error")
 	timeout["args"] = `{"alias":"one","purpose":"检查超时","command":"echo timeout"}`

@@ -826,14 +826,14 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	}
 	// Tool kind and sub-agent identity can arrive after the
 	// transcript has already decided which rows open a block.
-	beforeKind := readGrepGroupName(m)
+	beforeKind := toolMessageKind(m)
 	beforeHidden := hiddenSubagentRecord(m)
 	beforeAgent := ""
 	if beforeKind == "subagent" {
 		beforeAgent = str(toolResult(m), "agentId")
 	}
 	defer func() {
-		afterKind := readGrepGroupName(m)
+		afterKind := toolMessageKind(m)
 		if beforeKind != afterKind || beforeHidden != hiddenSubagentRecord(m) ||
 			(afterKind == "subagent" && beforeAgent != str(toolResult(m), "agentId")) {
 			t.markHistoryAt(index)
@@ -905,7 +905,7 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 	// than while its raw arguments stream. A result arriving first also sweeps.
 	if !wasTerminal {
 		if activity.toolShines[index].Start.IsZero() {
-			kind := readGrepGroupName(m)
+			kind := toolMessageKind(m)
 			grouped := isFoldableToolGroupItem(m)
 			ready := kind != "" && (!grouped || toolPurpose(m, nil) != "")
 			if terminal || ready {
@@ -919,11 +919,8 @@ func (a *desktop) applyToolEvent(t *conversation, name string, p map[string]any)
 			activity.finishToolShine(index, now)
 		}
 	}
-	if toolKind(str(m, "name")) == "command" && (name == "tool:result" || name == "tool:error") {
-		key := str(m, "toolCallId")
-		if t.uiState().ToolOpen[key] {
-			a.loadCommandDetail(t, index, key)
-		}
+	if terminal && (toolKind(toolMessageName(m)) == "command" || isMCPDisplayTool(m)) {
+		a.loadOpenContextDetail(t, index, toolCardKey(t, index, m))
 	}
 	toolName := str(p, "name")
 	if toolName != "" {

@@ -157,8 +157,6 @@ func ptcResultContract(name string) string {
 		return "data.files[]: path, content, kind, startLine, endLine, nextStartLine, truncated, optional error/errorCode; data.missing[] lists missing paths. Read images may also be attached to the model by the host."
 	case "command", "remote_run_command":
 		return "data.output, exitCode, timedOut, cancelled, truncated, optional outputFilePath, remoteExitUnconfirmed. Check outcome and exitCode before continuing."
-	case "grep":
-		return "data.matches[] / fileCounts[], mode, hits, files, truncated, nextOffset (when present)."
 	case "calculate":
 		return "Use data.text for exact integer, boolean and string results. Optional data.value is floating-point and omitted for zero."
 	case "toolsearch":
@@ -169,8 +167,6 @@ func ptcResultContract(name string) string {
 		return "Depending on fetch mode: HTTP data.status, statusText, body/json (when present), truncated, optional savedPath; readable page data.status, title, text, links, truncated."
 	case "http_request":
 		return "data.status, statusText, body/json (when present), truncated, optional savedPath."
-	case "web_fetch":
-		return "data.status, title, text, links, truncated; narrow and retry only if needed."
 	}
 	return ""
 }
@@ -430,7 +426,7 @@ func (r ptcResult) toolOutcome() toolOutcomeState {
 // opaque except a small literal git-status form used in the SDK example.
 func ptcParallelSafe(c openai.ToolCall) bool {
 	switch normalizeToolName(c.Function.Name) {
-	case "read", "remote_read", "grep", "calculate", "toolsearch", "ssh_cluster":
+	case "read", "remote_read", "calculate", "toolsearch", "ssh_cluster":
 		return true
 	case "command":
 		var args struct {

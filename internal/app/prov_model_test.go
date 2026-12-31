@@ -392,7 +392,7 @@ func TestNormalizeToolCallsPreservesRawArgumentsForExecutionRewrite(t *testing.T
 	input := []legacyopenai.ToolCall{
 		// Stream cut off mid-arguments: the accumulated string is not JSON.
 		{ID: "a", Type: legacyopenai.ToolTypeFunction, Function: legacyopenai.FunctionCall{Name: "edit", Arguments: `{"files":[{"path":"AGENTS.md","changes":[{"oldText":"sandbox is`}},
-		{ID: "b", Function: legacyopenai.FunctionCall{Name: "list_files"}},
+		{ID: "b", Function: legacyopenai.FunctionCall{Name: "command"}},
 		{ID: "c", Type: legacyopenai.ToolTypeFunction, Function: legacyopenai.FunctionCall{Name: "read", Arguments: `{"files":[]}`}},
 	}
 	out := normalizeToolCalls(input)
@@ -416,8 +416,8 @@ func TestCollapseRepeatedName(t *testing.T) {
 		{strings.Repeat("http_request", 7), "http_request"}, // the observed relay artifact
 		{"readread", "read"},
 		{"askaskask", "ask"},
-		{"read", "read"},             // single fold, unchanged
-		{"list_files", "list_files"}, // never a whole-number repetition
+		{"read", "read"},       // single fold, unchanged
+		{"command", "command"}, // never a whole-number repetition
 		{"mcp__fs__read_file", "mcp__fs__read_file"},
 		{"abab", "abab"},                           // period < 3, left alone
 		{"edit_fileedit_fil", "edit_fileedit_fil"}, // not an exact repetition
@@ -564,7 +564,7 @@ func TestMergeToolCallDeltasSeparatesSameIndexDifferentIDs(t *testing.T) {
 	// Relays can reuse an index even before the first call's arguments are complete.
 	for _, tc := range []struct{ first, args, second, nextArgs string }{
 		{"mcp__fs__read_file", `{"path":"a"`, "mcp__fs__write_file", `{"path":"b"}`},
-		{"read", `{"files":[{"path":"a.txt"}]}`, "list_files", `{}`},
+		{"read", `{"files":[{"path":"a.txt"}]}`, "command", `{}`},
 	} {
 		var got []legacyopenai.ToolCall
 		index := 0
@@ -772,10 +772,10 @@ func TestToolCallAccumulatorIdentityTable(t *testing.T) {
 			name: "two calls sharing one index with different names",
 			batches: [][]legacyopenai.ToolCall{
 				{toolCallFragment(0, "call_a", "read", `{"files":[{"path":"a.txt"}]}`)},
-				{toolCallFragment(0, "call_b", "list_files", `{}`)},
+				{toolCallFragment(0, "call_b", "command", `{}`)},
 			},
 			wantIDs:   []string{"call_a", "call_b"},
-			wantNames: []string{"read", "list_files"},
+			wantNames: []string{"read", "command"},
 			wantArgs:  []string{`{"files":[{"path":"a.txt"}]}`, `{}`},
 		},
 		{
@@ -803,10 +803,10 @@ func TestToolCallAccumulatorIdentityTable(t *testing.T) {
 			name: "one index and one id reused for two calls: the duplicate id is rewritten",
 			batches: [][]legacyopenai.ToolCall{
 				{toolCallFragment(0, "call_a", "read", `{"path":"a"}`)},
-				{toolCallFragment(0, "call_a", "list_files", `{}`)},
+				{toolCallFragment(0, "call_a", "command", `{}`)},
 			},
 			wantIDs:   []string{"call_a", "call_a__2"},
-			wantNames: []string{"read", "list_files"},
+			wantNames: []string{"read", "command"},
 			wantArgs:  []string{`{"path":"a"}`, `{}`},
 		},
 		{
@@ -863,20 +863,20 @@ func TestToolCallAccumulatorIdentityTable(t *testing.T) {
 			name: "two id-less calls on one index are separated by their names and get unique ids",
 			batches: [][]legacyopenai.ToolCall{
 				{toolCallFragment(0, "", "read", `{"path":"a"}`)},
-				{toolCallFragment(0, "", "list_files", `{}`)},
+				{toolCallFragment(0, "", "command", `{}`)},
 			},
 			wantIDs:   []string{"call_1", "call_2"},
-			wantNames: []string{"read", "list_files"},
+			wantNames: []string{"read", "command"},
 			wantArgs:  []string{`{"path":"a"}`, `{}`},
 		},
 		{
 			name: "an id-bearing fragment naming another tool opens its own call instead of adopting the id",
 			batches: [][]legacyopenai.ToolCall{
 				{toolCallFragment(0, "", "read", `{"path":"a"}`)},
-				{toolCallFragment(0, "call_b", "list_files", `{}`)},
+				{toolCallFragment(0, "call_b", "command", `{}`)},
 			},
 			wantIDs:   []string{"call_1", "call_b"},
-			wantNames: []string{"read", "list_files"},
+			wantNames: []string{"read", "command"},
 			wantArgs:  []string{`{"path":"a"}`, `{}`},
 		},
 		{

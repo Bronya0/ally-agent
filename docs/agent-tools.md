@@ -73,7 +73,7 @@ func functionTool(name, desc string, params map[string]any) openai.Tool {  // :4
 3. **入参门禁放宽与按需取用**：针对多 action 工具（如 `service`、`scheduled_task`、`ssh_cluster`），顶层仅强制要求基础 action 字段（`required: ["action"]`）。调用时若携带了当前 action 不需要但在 properties 中有声明的冗余参数，后端自动忽略而不拒绝；仅当当前 action 真正需要的必选参数缺失或互斥参数冲突时，才在执行层返回针对性报错。
 4. **strict schema 递归规范化**（`enforceStrictSchema` → `normalizeSchemaNode`）。遍历 `properties` / `items` 等，给每个 `type: object` 补 `additionalProperties: false` 与 `properties: {}`，确保在 OpenAI strict 模式下行为确定。
 
-主会话首次请求固定内置工具集合。子代理和定时任务按各自获得的工具集合执行。LLM 定时任务不提供 `ask`、`subagent` 或 `scheduled_task`；普通会话仍可派发子代理。交互式子代理额外受「子代理工具」设置限制：`ask` 只向主代理转交问题，`skill` 按冻结清单加载；不开放嵌套派活、父会话计划或共享后台服务。主代理不调用 `wait` 或轮询来等子代理，宿主会转交需要处理的更新；`status` 仍可按需查看进度。MCP 启停与刷新保持协议工具声明稳定。管理器分页读取服务端的原始工具定义，连接恢复或收到列表变更通知后按服务器更新。
+主会话首次请求固定内置工具集合。主代理和子代理共用内置工具定义，包括同一个 `fetch` 工具，支持读取网页、请求 API 和下载文件。子代理和定时任务按各自获得的工具集合执行。LLM 定时任务不提供 `ask`、`subagent` 或 `scheduled_task`；普通会话仍可派发子代理。交互式子代理额外受「子代理工具」设置限制：`ask` 只向主代理转交问题，`skill` 按冻结清单加载；不开放嵌套派活、父会话计划或共享后台服务。主代理不调用 `wait` 或轮询来等子代理，宿主会转交需要处理的更新；`status` 仍可按需查看进度。MCP 启停与刷新保持协议工具声明稳定。管理器分页读取服务端的原始工具定义，连接恢复或收到列表变更通知后按服务器更新。
 
 MCP 目录按服务器和工具名排序。「上下文加载 → MCP 工具清单」开启且 ToolExec 可用时，目录随请求放在前置 `user` 的 `mcp-tools` 子块，不进入聊天历史。会话内复用同一快照，成功压缩后重建。关闭清单不停止连接、不改变工具权限；目录和系统前缀共用自动加载总预算，超限拒发而不静默隐藏工具。用 `ToolSearch({"query":["github.search_repositories","mysql.list_tables"]})` 按需取完整定义。每项是精确 `server_id.tool_name` 或服务器 ID，后者展开该服务器已启用工具；按请求顺序分页，每页最多 20 项、64KiB JSON，`nextOffset` 非零时用相同 query 和该 offset 继续。单个超大定义返回明确错误，不截断 Schema。页面只复制本页定义；查询读取当前本地注册表，不固定跨页版本。没有模糊匹配，不确定名字就看目录。已知参数时可以直接用 `ToolExec({"name":"mysql.list_tables","arguments":{}})`。执行时检查目标是否仍可用，并按当前服务端 InputSchema 校验。工具名区分大小写，服务器 ID 中的点转义为 `%2E`。
 
@@ -178,14 +178,13 @@ type toolResult struct {                       // infra_result.go:19
 |---|---|
 | `read` / `remote_read` | `// read | path | lines | total` 标签块，行号正文零转义；每次返回本次读取的有界正文，远端结果带节点别名 |
 | `read` 图片 | 内容转为后续 user 消息的图片输入，块里只留 `image="…"` 说明 |
-| 历史 `grep` 结果（仅保留显示） | `<ally-grep mode matched hits files next-offset>` 头 + `path:line: text` 行（count 模式为 `path: count=N`）；命中行文本按预算裁剪（`capGrepLineTexts`） |
 | `command` | 同步等待，`// command` 首行报告退出码、耗时及超时/取消状态；正文保留约 12 KiB，较大的完整输出写到有配额的本地日志，可用 `read` 读取。超时终止进程树，不转后台 |
 | `remote_run_command` | 命令结果首行带节点别名、退出码或信号、超时和取消。缺少退出回执时带 `remote-exit=unconfirmed`。有完整日志时标记 `log-location=local`，用本地 `read` 回看 |
 | `remote_transfer` | 按请求顺序报告每个文件的结果，区分已完成、失败与未执行。远端提交回执丢失时标记 `E_SSH_RESULT_UNKNOWN` |
 | `service` read/info | `<ally-svc-read>` / `<ally-svc>` 块（字节账目走属性），`list` 仍走 JSON |
 | `edit` / `create` | 自闭合属性标签；summary/validation 走属性，warnings 走尾部行（自由文本经 `neutralizeClosingMarkers` 中和标记形状） |
 | `delete` / `remote_delete_path` | `<ally-deleted deleted failed absent>` 块 + 每条路径一行 `<path value ok absent kind files dirs bytes error>`：单路径调用就是一个单槽批量，本地与远端同一份渲染（失败槽一眼可见，不用数行）。本来就不存在的路径报 `absent="true"`（`ok` 仍为 true，两个计数都不含它）——不报错、也不必重试 |
-| `fetch`（兼容历史 `http_request` / `web_fetch`） | `<ally-http>` / `<ally-fetch>` 块（砍 url/statusText 回显，链接作尾部行） |
+| `fetch`（兼容历史 `http_request`） | `<ally-http>` / `<ally-fetch>` 块（砍 url/statusText 回显，链接作尾部行） |
 | `ToolExec` | 在事件/历史 JSON 序列化前保留约 12KiB 预览，完整文本复用命令日志的大小配额和淘汰；超大错误同样有界并返回日志路径。MCP SDK 初次接收时的分配仍由 SDK 决定 |
 | 失败 | 保留错误代码、outcome 和有界诊断；需要完整文本时读取返回的日志路径 |
 
