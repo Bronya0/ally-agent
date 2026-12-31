@@ -1257,7 +1257,7 @@ func TestDeletePathRemovesFinalSymlinkOnly(t *testing.T) {
 		t.Fatalf("expected exactly one deleted path, got %#v", result)
 	}
 	item := result.Paths[0]
-	if item.Kind != "symlink" || !item.WasSymlink || item.RemovedFiles != 1 {
+	if item.Kind != "symlink" || !item.WasSymlink {
 		t.Fatalf("unexpected symlink delete result: %#v", item)
 	}
 	if _, err := os.Lstat(link); !errors.Is(err, os.ErrNotExist) {

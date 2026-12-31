@@ -153,17 +153,68 @@ func TestPlanDeleteExecutionDedupesAndOrdersDeepestFirst(t *testing.T) {
 	}
 
 	// 重复槽位复用同一份结果：两个槽都报成功，计数跟着槽位走。
-	repeated := []fileMutationTarget{local(filepath.Join("ws", "a.txt")), local(filepath.Join("ws", "a.txt"))}
-	result := DeletePathsResult{}
-	applyDeletePlanSlots(&result, planDeleteExecution(repeated), []string{"a.txt", "./a.txt"}, []DeleteResult{
-		{Path: "a.txt", Deleted: "a.txt", OK: true},
-		{},
+	repeated := []fileMutationTarget{local("a.txt"), local("./a.txt")}
+	calls := 0
+	result := planDeleteExecution(repeated).execute(make([]DeleteResult, 2), func(int) error {
+		calls++
+		return nil
 	})
+	if calls != 1 {
+		t.Fatalf("duplicate target executed %d times", calls)
+	}
 	if result.DeletedCount != 2 || result.FailedCount != 0 || result.AbsentCount != 0 || len(result.Paths) != 2 {
 		t.Fatalf("expected two ok slots for one deleted path, got %#v", result)
 	}
 	if result.Paths[0].Path != "a.txt" || result.Paths[1].Path != "./a.txt" {
 		t.Fatalf("each slot keeps its own spelling, got %#v", result.Paths)
+	}
+}
+
+func TestDeleteFailureSkipsAncestorsOnly(t *testing.T) {
+	names := []string{"app", "app/sub", "app/sub/failed", "app-backup"}
+	targets := make([]fileMutationTarget, len(names))
+	for i, name := range names {
+		targets[i] = fileMutationTarget{localMutationKey(name), name}
+	}
+	calls := make([]int, len(names))
+	result := planDeleteExecution(targets).execute(make([]DeleteResult, len(names)), func(i int) error {
+		calls[i]++
+		if names[i] == "app/sub/failed" {
+			return os.ErrPermission
+		}
+		return nil
+	})
+	if calls[0] != 0 || calls[1] != 0 || calls[2] != 1 || calls[3] != 1 || result.FailedCount != 3 || result.DeletedCount != 1 ||
+		result.Paths[0].ErrorCode != "E_DELETE_BLOCKED" || result.Paths[1].ErrorCode != "E_DELETE_BLOCKED" ||
+		result.Paths[2].Error == "" || !result.Paths[3].OK {
+		t.Fatalf("calls=%v, result=%+v", calls, result)
+	}
+}
+
+func TestLocalDeletePreflightAndRecursiveTree(t *testing.T) {
+	root, cfg := deleteTestWorkspace(t)
+	app := newIsolatedTestApp(t)
+	for _, tc := range []struct {
+		path, code string
+		recursive  bool
+	}{
+		{"sub", "E_DIR_REQUIRES_RECURSIVE", false},
+		{root, "E_DELETE_BLOCKED", true},
+	} {
+		_, err := app.deletePathsWithConfig(cfg, []string{"a.txt", tc.path}, tc.recursive)
+		if toolErrorCode(err) != tc.code {
+			t.Fatalf("preflight %s: %v", tc.path, err)
+		}
+		if _, err := os.Stat(filepath.Join(root, "a.txt")); err != nil {
+			t.Fatalf("preflight removed earlier target: %v", err)
+		}
+	}
+	result, err := app.deletePathsWithConfig(cfg, []string{"sub"}, true)
+	if err != nil || result.DeletedCount != 1 || result.Paths[0].Kind != "directory" {
+		t.Fatalf("recursive delete: %+v, %v", result, err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "sub")); !os.IsNotExist(err) {
+		t.Fatalf("directory still present: %v", err)
 	}
 }
 

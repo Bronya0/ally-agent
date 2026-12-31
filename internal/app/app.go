@@ -888,9 +888,6 @@ type DeleteResult struct {
 	ResolvedPath string `json:"resolvedPath,omitempty"`
 	Kind         string `json:"kind"`
 	Recursive    bool   `json:"recursive"`
-	RemovedFiles int    `json:"removedFiles"`
-	RemovedDirs  int    `json:"removedDirs"`
-	RemovedBytes int64  `json:"removedBytes"`
 	WasSymlink   bool   `json:"wasSymlink"`
 	// Absent 报「这条路径本来就不存在」：删除的目的已经达成，所以它 OK=true、
 	// 既不算成功也不算失败（两个计数都不含它），模型据此知道不必重试。
@@ -902,7 +899,7 @@ type DeleteResult struct {
 
 // DeletePathsResult 是一次删除调用的结果。本地 delete 与远端 remote_delete_path
 // 共用同一个形状：单路径调用就是一个单槽批量，不存在第二份契约。整批无法判定
-// （路径不合法、越界、重复、包含、超过条数上限）时不返回结果而是直接报错——那时
+// （路径不合法、越界、超过条数上限）时不返回结果而是直接报错——那时
 // 一条路径也没动；能返回结果就意味着执行阶段已经逐条进行过了。
 type DeletePathsResult struct {
 	// RemoteAlias is set only by remote_delete_path.

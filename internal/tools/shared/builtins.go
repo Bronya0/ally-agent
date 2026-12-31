@@ -594,7 +594,7 @@ func httpTimeoutSchema() map[string]any {
 // pre-validation promise, the per-path result and the absent case are one policy,
 // so the wording is written once and appended by both declarations.
 func deleteBatchNote() string {
-	return fmt.Sprintf(" Up to %d paths. A failed preflight blocks the batch. Duplicates share a deletion, children go first. Check each outcome. Absent paths need no retry.", DeletePathListLimit)
+	return fmt.Sprintf(" Up to %d paths. A failed preflight blocks the batch. Duplicates share a deletion. Children go first. A failed child blocks its ancestors. Check each outcome. Absent paths need no retry.", DeletePathListLimit)
 }
 
 // deletePathsSchema is the batch spelling both delete tools declare, built once

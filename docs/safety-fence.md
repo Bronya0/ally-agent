@@ -43,6 +43,8 @@ flowchart TB
 
 ### 删
 
+整批预检通过后，文件和链接用 `os.Remove`，明确允许递归的目录用 `os.RemoveAll`。删除前不遍历目录统计大小。子项失败时跳过同批请求中的祖先目录，其他路径继续处理。
+
 | 目标 | 结果 | 原因 |
 |---|---|---|
 | `frontend`（目录，recursive） | 允许 | 圈内、深层、不在名单 |
@@ -192,7 +194,7 @@ flowchart TB
 | 位置 | 角色 |
 |---|---|
 | `internal/app/orch_fence.go` | 本地命令唯一入口 `checkCommandSafetyAtCwd`、受保护位置表 `protectedLocations`、删除保护 `isDangerousDeletePath` |
-| `internal/app/orch_file_ops.go` | 写/删路径判定（`resolveWritableFilePath` / `resolveDeleteTarget` / `planDeletePath`）、批内重复与包含归一（`planDeleteExecution` / `applyDeletePlanSlots`） |
+| `internal/app/orch_file_ops.go` | 写/删路径判定（`resolveWritableFilePath` / `resolveDeleteTarget` / `planDeletePath`）、批内重复与包含归一（`planDeleteExecution` / `deleteExecutionPlan.execute`） |
 | `internal/tools/pathutil/pathutil.go` | 凭据清单、圈内判定、`SafeJoin` / `JoinPath` |
 | `internal/tools/command/semantic.go` | 裸删名单 `deletionKind`、管理上下文、风险表 `MatchRiskPattern` |
 | `internal/tools/sshclient/` | SSH 连接复用、exec 与 SFTP 通道、超时与中断路由 |

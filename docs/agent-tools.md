@@ -137,7 +137,7 @@ return toolResult{OK: true, Data: data, Warnings: argWarnings}
 | 命令安全围栏 | `checkCommandSafetyAtCwd`（`orch_fence.go:48`）：**唯一入口**，本地命令与后台服务共用；受保护位置是一张表（`protectedLocations`：每项带 `remove` / `scan` 两列，删除守卫只登记深度规则兜不住的目标，搜索守卫没有深度概念、逐个点名一级系统树；远端删除也使用 `protectedLocations`），`isDangerousDeletePath` / `isDangerousSearchRoot` 各取一列，同在 `orch_fence.go` |
 | 密钥/凭据禁读（三平台） | `pathutil.SensitiveReadReason`（`internal/tools/pathutil`）：`~/.ssh`、`~/.aws`、`~/.gnupg`、`~/.kube`、`~/.docker/config.json`、`~/.netrc`、`~/.git-credentials`、`~/.npmrc`、`~/.pypirc`、`~/.config/{gcloud,gh,glab-cli}`、平台钥匙串、Ally 自己的 `config/api/mcp/ssh_clusters.json`。读取与命令搜索共用同一份判定：命令围栏（`firstSensitiveReadTarget` + `command.DisclosingPathOperands`，只算「可能把内容交回来」的操作数：`ssh -i KEY`、`chmod 600 KEY`、`ls ~/.ssh` 这类只是用密钥不算读，照常放行；`cat ~/.ssh/id_rsa` 仍拦）、`read`；`memories/` 与 `USER.md` 照旧可读 |
 | 路径保护 | `pathutil`：`CanonicalPath` 统一路径形态；本地、SSH 工具与传输不对 `.git/.svn/.hg` 做特殊限制或跳过 |
-| 删除多路径 | `resolveDeletePathList` / `planDeleteExecution` / `applyDeletePlanSlots`（`orch_file_ops.go`）：`paths` 先归一成一条候选列表，再按「去重 + 深的先删」排出执行计划（同一路径的两种写法只执行一次；父子同时列出时深的先删，两条都真删掉），结果按请求槽位摊回去；本地与远端共用这一份。单条路径的落盘判定仍各自留在自己的信任域（本地问本机文件系统，远端只能在 SSH 另一头问）。「本来就不存在」两端一致：不是失败、不拦同批其它路径，只报 `DeleteResult.Absent`（本地 `resolveDeleteTarget`，远端 `prepareSFTPDeletion` 的 `absent` 标记） |
+| 删除多路径 | 本地和远端先各自完成整批预检，再由 `planDeleteExecution` 去重并安排子路径先执行。子项失败时跳过同批内的祖先目录，其他路径继续执行。重复请求共享执行结果，回执按请求顺序返回。 |
 
 命令围栏的三道检查都是「拒绝并解释」，不是「尝试纠正」：
 
@@ -183,7 +183,7 @@ type toolResult struct {                       // infra_result.go:19
 | `remote_transfer` | 按请求顺序报告每个文件的结果，区分已完成、失败与未执行。远端提交回执丢失时标记 `E_SSH_RESULT_UNKNOWN` |
 | `service` read/info | `<ally-svc-read>` / `<ally-svc>` 块（字节账目走属性），`list` 仍走 JSON |
 | `edit` / `create` | 自闭合属性标签；summary/validation 走属性，warnings 走尾部行（自由文本经 `neutralizeClosingMarkers` 中和标记形状） |
-| `delete` / `remote_delete_path` | `<ally-deleted deleted failed absent>` 块 + 每条路径一行 `<path value ok absent kind files dirs bytes error>`：单路径调用就是一个单槽批量，本地与远端同一份渲染（失败槽一眼可见，不用数行）。本来就不存在的路径报 `absent="true"`（`ok` 仍为 true，两个计数都不含它）——不报错、也不必重试 |
+| `delete` / `remote_delete_path` | 汇总已删除、失败、不存在的请求数，每条路径一行，标明状态、路径、已知类型及失败原因。不存在的路径报 `ABSENT`，无需重试。目录删除不统计内部文件数、目录数或字节数。 |
 | `fetch`（兼容历史 `http_request`） | `<ally-http>` / `<ally-fetch>` 块（砍 url/statusText 回显，链接作尾部行） |
 | `ToolExec` | 在事件/历史 JSON 序列化前保留约 12KiB 预览，完整文本复用命令日志的大小配额和淘汰；超大错误同样有界并返回日志路径。MCP SDK 初次接收时的分配仍由 SDK 决定 |
 | 失败 | 保留错误代码、outcome 和有界诊断；需要完整文本时读取返回的日志路径 |

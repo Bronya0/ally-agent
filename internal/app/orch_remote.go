@@ -490,7 +490,6 @@ func (a *App) remoteDeletePath(ctx context.Context, req RemoteDeletePathRequest)
 	if err != nil {
 		return DeletePathsResult{}, err
 	}
-	clean := make([]string, 0, len(candidates))
 	targets := make([]fileMutationTarget, 0, len(candidates))
 	for _, candidate := range candidates {
 		// Keep filesystem-root deletion refusal explicit.
@@ -501,7 +500,6 @@ func (a *App) remoteDeletePath(ctx context.Context, req RemoteDeletePathRequest)
 		if cleanPath == "/" || (windowsRemotePath(cleanPath) && len(cleanPath) == 3) {
 			return DeletePathsResult{}, codedToolError("E_DELETE_BLOCKED", errors.New("refusing to delete remote filesystem root"))
 		}
-		clean = append(clean, cleanPath)
 		targets = append(targets, fileMutationTarget{remoteMutationKey(req.Alias, cleanPath), cleanPath})
 	}
 	// Duplicates share a result. Children run before their requested parents.
@@ -512,13 +510,14 @@ func (a *App) remoteDeletePath(ctx context.Context, req RemoteDeletePathRequest)
 		defer cancel()
 	}
 
-	prepared := make([]sftpDeletion, len(clean))
+	prepared := make([]sftpDeletion, len(targets))
+	slots := make([]DeleteResult, len(targets))
 	err = a.withRemoteSFTP(ctx, rt, func(_ context.Context, client *sshclient.SFTPClient) error {
 		if client.Win32OpenSSH {
 			return codedToolError("E_UNSUPPORTED", errors.New("Win32 OpenSSH SFTP cannot verify directory junctions for protected deletion"))
 		}
 		for _, i := range plan.order {
-			item, err := prepareSFTPDeletion(client, clean[i], req.Recursive)
+			item, err := prepareSFTPDeletion(client, targets[i].display, req.Recursive)
 			if err != nil {
 				return err
 			}
@@ -526,6 +525,9 @@ func (a *App) remoteDeletePath(ctx context.Context, req RemoteDeletePathRequest)
 				return codedToolError("E_UNSUPPORTED", errors.New("remote deletion requires a POSIX path and shell"))
 			}
 			prepared[i] = item
+			slots[i] = item.result(req.Recursive)
+			// Check failed descendants against the verified parent plus the leaf name.
+			plan.targets[i].key = item.leaf
 		}
 		return nil
 	})
@@ -533,28 +535,9 @@ func (a *App) remoteDeletePath(ctx context.Context, req RemoteDeletePathRequest)
 		return DeletePathsResult{}, err
 	}
 
-	executed := make([]DeleteResult, len(clean))
-	var failed []string
-	for _, i := range plan.order {
-		item := prepared[i]
-		var err error
-		for _, p := range failed {
-			if p == item.leaf || strings.HasPrefix(p, item.leaf+"/") {
-				err = codedToolError("E_DELETE_BLOCKED", fmt.Errorf("skipped %q after deletion failed for %q", item.leaf, p))
-				break
-			}
-		}
-		if err == nil && !item.absent {
-			err = a.removeRemotePath(ctx, rt, item)
-		}
-		if err != nil {
-			failed = append(failed, item.leaf)
-		}
-		executed[i] = item.result(clean[i], req.Recursive, err)
-	}
-	result := DeletePathsResult{}
-	applyDeletePlanSlots(&result, plan, clean, executed)
-	return result, nil
+	return plan.execute(slots, func(i int) error {
+		return remoteSSHError(a.removeRemotePath(ctx, rt, prepared[i]))
+	}), nil
 }
 
 func (a *App) remoteRunCommand(ctx context.Context, req RemoteRunCommandRequest) (CommandResult, error) {

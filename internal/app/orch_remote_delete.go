@@ -129,8 +129,8 @@ func resolveSFTPDeletionLink(client *sshclient.SFTPClient, leaf string) (string,
 	return resolved, info.IsDir(), nil
 }
 
-func (item sftpDeletion) result(p string, recursive bool, err error) DeleteResult {
-	slot := DeleteResult{Deleted: p, Path: p, ResolvedPath: item.resolved, Recursive: recursive, OK: err == nil, Absent: item.absent}
+func (item sftpDeletion) result(recursive bool) DeleteResult {
+	slot := DeleteResult{ResolvedPath: item.resolved, Recursive: recursive, Absent: item.absent}
 	if !item.absent {
 		slot.WasSymlink = item.typeBits&os.ModeSymlink != 0
 		if item.typeBits.IsDir() {
@@ -138,10 +138,6 @@ func (item sftpDeletion) result(p string, recursive bool, err error) DeleteResul
 		} else {
 			slot.Kind = "file"
 		}
-	}
-	if err != nil {
-		err = remoteSSHError(err)
-		slot.Error, slot.ErrorCode = err.Error(), toolErrorCode(err)
 	}
 	return slot
 }

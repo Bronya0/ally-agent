@@ -636,7 +636,10 @@ func renderDeleteResultForModel(r DeletePathsResult) string {
 		if !p.OK {
 			state = "FAILED"
 		}
-		row := fmt.Sprintf("%s %s | kind=%s | files=%d | dirs=%d | bytes=%d", state, strconv.Quote(p.Path), strconv.Quote(p.Kind), p.RemovedFiles, p.RemovedDirs, p.RemovedBytes)
+		row := state + " " + strconv.Quote(p.Path)
+		if p.Kind != "" {
+			row += " | kind=" + strconv.Quote(p.Kind)
+		}
 		if p.ErrorCode != "" {
 			row += " [" + p.ErrorCode + "]"
 		}

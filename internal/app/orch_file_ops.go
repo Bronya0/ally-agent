@@ -442,12 +442,8 @@ func copyDroppedFile(src, dst string, perm os.FileMode) error {
 	return out.Close()
 }
 
-// deletePathsWithConfig 删除一次调用里的全部路径，语义与远端 remote_delete_path
-// 逐条对齐：第一遍把每条路径都判定完（含目录树统计），任何一条不通过就整批不动手；
-// 第二遍才逐个删，单条失败只污染它自己的结果槽（与批量 read 的隔离契约一致）。
-//
-// paths 由调用方经 resolveDeletePathList 归一：条数上限与空项只在那里判一次，
-// 所以本地与远端、工具调用与 Wails API 看到的是同一条候选列表。
+// Preflight every requested path before deleting anything. Only RemoveAll
+// walks a directory tree; its contents are not needed for the receipt.
 func (a *App) deletePathsWithConfig(cfg ConfigState, paths []string, recursive bool) (DeletePathsResult, error) {
 	if len(paths) == 0 {
 		return DeletePathsResult{}, codedToolError("E_BAD_ARGS", errors.New("delete requires a non-empty paths list"))
@@ -456,106 +452,54 @@ func (a *App) deletePathsWithConfig(cfg ConfigState, paths []string, recursive b
 	if err != nil {
 		return DeletePathsResult{}, err
 	}
-	planned := make([]plannedDeletePath, 0, len(paths))
-	targets := make([]fileMutationTarget, 0, len(paths))
-	for _, requestPath := range paths {
+	slots := make([]DeleteResult, len(paths))
+	targets := make([]fileMutationTarget, len(paths))
+	for i, requestPath := range paths {
 		item, err := planDeletePath(roots, requestPath, recursive)
 		if err != nil {
 			return DeletePathsResult{}, err
 		}
-		planned = append(planned, item)
-		targets = append(targets, fileMutationTarget{localMutationKey(item.absPath), filepath.ToSlash(requestPath)})
+		slots[i] = item
+		targets[i] = fileMutationTarget{localMutationKey(item.ResolvedPath), filepath.ToSlash(requestPath)}
 	}
-	// 重复与包含不再整批拒：这次调用的目的就是让列出的路径变成不存在，所以重复只执行
-	// 一次、深的先删（父目录与它里面的路径同时列出时两条都能真删掉），结果按请求槽位摊回去。
-	plan := planDeleteExecution(targets)
-
-	executed := make([]DeleteResult, len(planned))
-	for _, rep := range plan.order {
-		item := planned[rep]
-		item.result.OK = true
-		if item.absent {
-			// 本来就不存在：没东西可删，也没出事。单独记一笔（既不算成功也不
-			// 算失败），同批其它路径照删。
-			executed[rep] = item.result
-			continue
+	return planDeleteExecution(targets).execute(slots, func(i int) error {
+		path := filepath.FromSlash(slots[i].ResolvedPath)
+		if recursive && slots[i].Kind == "directory" {
+			return os.RemoveAll(path)
 		}
-		var removeErr error
-		if recursive && item.isDir {
-			removeErr = os.RemoveAll(item.absPath)
-		} else {
-			removeErr = os.Remove(item.absPath)
-		}
-		if removeErr != nil {
-			// 失败时清零统计：RemoveAll 可能已经删掉一部分，报出的数字只会误导
-			// 模型；resolvedPath 留在结果里供它自己复查剩余状态。
-			item.result.OK = false
-			item.result.Error = removeErr.Error()
-			item.result.ErrorCode = toolErrorCode(removeErr)
-			item.result.RemovedFiles = 0
-			item.result.RemovedDirs = 0
-			item.result.RemovedBytes = 0
-		}
-		executed[rep] = item.result
-	}
-	result := DeletePathsResult{}
-	applyDeletePlanSlots(&result, plan, paths, executed)
-	return result, nil
+		return os.Remove(path)
+	}), nil
 }
 
-// plannedDeletePath 是「已判定、尚未动手」的一条删除目标：判定阶段的产物全部
-// 留在这里，执行阶段只读它，路径不会在删除前被第二次解析。
-type plannedDeletePath struct {
-	absPath string
-	isDir   bool
-	// absent 表示判定时这条路径就不存在：执行阶段跳过它，结果槽按删完了报出
-	// （见 DeleteResult.Absent），不当失败。
-	absent bool
-	result DeleteResult
-}
-
-// planDeletePath 判定单条路径能否删除，并把它将产生的结果准备好（不含是否真的
-// 删成功——那是执行阶段才知道的事）。目标本身不存在不算判定失败：它按 absent
-// 返回，同批其它路径照删。
-func planDeletePath(roots []string, requestPath string, recursive bool) (plannedDeletePath, error) {
+func planDeletePath(roots []string, requestPath string, recursive bool) (DeleteResult, error) {
 	if strings.TrimSpace(requestPath) == "" {
-		return plannedDeletePath{}, codedToolError("E_BAD_PATH", errors.New("delete requires a non-empty path"))
+		return DeleteResult{}, codedToolError("E_BAD_PATH", errors.New("delete requires a non-empty path"))
 	}
 	path, info, err := resolveDeleteTarget(roots, requestPath)
 	if err != nil {
-		return plannedDeletePath{}, err
+		return DeleteResult{}, err
 	}
 	for _, root := range roots {
 		if samePath(path, root) {
-			return plannedDeletePath{}, codedToolError("E_DELETE_BLOCKED", errors.New("refusing to delete workspace root"))
+			return DeleteResult{}, codedToolError("E_DELETE_BLOCKED", errors.New("refusing to delete workspace root"))
 		}
 	}
 
 	// Safety: block dangerous delete targets
 	if blocked, reason := isDangerousDeletePath(path); blocked {
-		return plannedDeletePath{}, codedToolError("E_DELETE_BLOCKED", fmt.Errorf("%s\n\nThis operation has been blocked for safety. If you really need to delete this path, do it manually outside the agent.", reason))
+		return DeleteResult{}, codedToolError("E_DELETE_BLOCKED", fmt.Errorf("%s\n\nThis operation has been blocked for safety. If you really need to delete this path, do it manually outside the agent.", reason))
 	}
 
+	result := DeleteResult{ResolvedPath: filepath.ToSlash(path), Recursive: recursive, Absent: info == nil}
 	if info == nil {
-		// 要删的东西已经不在：删除的目的达成了。不报错、也不算失败，只把这件事
-		// 放进结果槽（DeleteResult.Absent），模型与 UI 各自看得懂。
-		return plannedDeletePath{absPath: path, absent: true, result: DeleteResult{
-			Deleted:      filepath.ToSlash(requestPath),
-			Path:         filepath.ToSlash(requestPath),
-			ResolvedPath: filepath.ToSlash(path),
-			Recursive:    recursive,
-			OK:           true,
-			Absent:       true,
-		}}, nil
+		return result, nil
 	}
 	if info.IsDir() && !recursive {
-		return plannedDeletePath{}, codedToolError("E_DIR_REQUIRES_RECURSIVE", errors.New("path is a directory; set recursive=true"))
+		return DeleteResult{}, codedToolError("E_DIR_REQUIRES_RECURSIVE", errors.New("path is a directory; set recursive=true"))
 	}
-	result, err := inspectDeleteTarget(requestPath, path, recursive, info, true)
-	if err != nil {
-		return plannedDeletePath{}, err
-	}
-	return plannedDeletePath{absPath: path, isDir: info.IsDir(), result: result}, nil
+	result.Kind = deleteTargetKind(info)
+	result.WasSymlink = info.Mode()&os.ModeSymlink != 0
+	return result, nil
 }
 
 func (a *App) runCommandWithConfig(parent context.Context, cfg ConfigState, req CommandRequest) (CommandResult, error) {
@@ -1190,48 +1134,6 @@ func wrapPowerShellCommand(command string) string {
 	return "$ErrorActionPreference = 'Stop'; try { " + command + "; if ($global:LASTEXITCODE -is [int]) { exit $global:LASTEXITCODE } } catch { Write-Error $_; exit 1 }"
 }
 
-func inspectDeleteTarget(requestPath, absPath string, recursive bool, info os.FileInfo, countTree bool) (DeleteResult, error) {
-	result := DeleteResult{
-		Deleted:      filepath.ToSlash(requestPath),
-		Path:         filepath.ToSlash(requestPath),
-		ResolvedPath: filepath.ToSlash(absPath),
-		Kind:         deleteTargetKind(info),
-		Recursive:    recursive,
-		WasSymlink:   info.Mode()&os.ModeSymlink != 0,
-	}
-	if info.IsDir() {
-		// 不统计时（见 countDeleteStats）连形状都只填已有的那些：这次删除会被
-		// 内核拒掉，调用方本来就会把统计清零。
-		if !countTree {
-			return result, nil
-		}
-		if !recursive {
-			result.RemovedDirs = 1
-			return result, nil
-		}
-		err := filepath.WalkDir(absPath, func(_ string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
-			}
-			entryInfo, err := d.Info()
-			if err != nil {
-				return err
-			}
-			if d.IsDir() {
-				result.RemovedDirs++
-			} else {
-				result.RemovedFiles++
-				result.RemovedBytes += entryInfo.Size()
-			}
-			return nil
-		})
-		return result, err
-	}
-	result.RemovedFiles = 1
-	result.RemovedBytes = info.Size()
-	return result, nil
-}
-
 func deleteTargetKind(info os.FileInfo) string {
 	mode := info.Mode()
 	if mode&os.ModeSymlink != 0 {
@@ -1452,17 +1354,16 @@ func deletePathsFailureSummary(result DeletePathsResult) string {
 
 // deleteExecutionPlan 是一次删除调用的执行计划。
 type deleteExecutionPlan struct {
+	targets []fileMutationTarget
 	// order 是执行顺序，元素为代表槽位下标（同一身份只出现一次）。
 	order []int
 	// slotOf 把每个请求槽位映射到它对应的代表槽位。
 	slotOf []int
 }
 
-// planDeleteExecution 去重并排出「深的先删」的执行顺序。长的键一定是短的键的后代
-// （两套键用同一分隔符与同一前缀语法），所以按键长降序即得后代先于祖先；互不包含的
-// 路径之间谁先谁后无所谓，稳定排序保持请求顺序。
+// 子路径的键一定比父路径长。按键长降序执行，让子项先于父目录。
 func planDeleteExecution(targets []fileMutationTarget) deleteExecutionPlan {
-	plan := deleteExecutionPlan{slotOf: make([]int, len(targets))}
+	plan := deleteExecutionPlan{targets: targets, slotOf: make([]int, len(targets))}
 	representative := make(map[string]int, len(targets))
 	for i, target := range targets {
 		if rep, seen := representative[target.key]; seen {
@@ -1479,16 +1380,42 @@ func planDeleteExecution(targets []fileMutationTarget) deleteExecutionPlan {
 	return plan
 }
 
-// applyDeletePlanSlots 把执行结果摊回「与请求一一对应的槽位」：同一个身份的重复槽位
-// 复用同一份结果（只把槽位自己的写法写回 Path/Deleted），计数跟着槽位走，于是结果列表
-// 永远与调用方列出的路径一一对应。executed 按请求槽位下标存放，只有代表槽位被填过。
-func applyDeletePlanSlots(result *DeletePathsResult, plan deleteExecutionPlan, requestPaths []string, executed []DeleteResult) {
-	result.Paths = make([]DeleteResult, 0, len(requestPaths))
-	for i, requestPath := range requestPaths {
-		slot := executed[plan.slotOf[i]]
-		display := filepath.ToSlash(requestPath)
-		slot.Path = display
-		slot.Deleted = display
+// A failed child must not be retried through its parent. Compare whole path
+// components so a failure in app-backup does not block app.
+func (plan deleteExecutionPlan) execute(slots []DeleteResult, remove func(int) error) DeletePathsResult {
+	targets := plan.targets
+	var failed []int
+	for _, i := range plan.order {
+		slot := &slots[i]
+		slot.OK = true
+		if slot.Absent {
+			continue
+		}
+		for _, j := range failed {
+			if targets[j].key == targets[i].key || strings.HasPrefix(targets[j].key, targets[i].key+"/") {
+				slot.OK = false
+				slot.ErrorCode = "E_DELETE_BLOCKED"
+				slot.Error = fmt.Sprintf("skipped %q after deletion failed for %q", targets[i].display, targets[j].display)
+				break
+			}
+		}
+		if !slot.OK {
+			continue
+		}
+		if err := remove(i); err != nil {
+			slot.OK = false
+			slot.Error, slot.ErrorCode = err.Error(), toolErrorCode(err)
+			failed = append(failed, i)
+		}
+	}
+
+	// Representatives are the first occurrences, so later duplicates can
+	// reuse their result in place while keeping their own requested spelling.
+	result := DeletePathsResult{Paths: slots}
+	for i, rep := range plan.slotOf {
+		slot := slots[rep]
+		slot.Path, slot.Deleted = targets[i].display, targets[i].display
+		slots[i] = slot
 		switch {
 		case !slot.OK:
 			result.FailedCount++
@@ -1497,6 +1424,6 @@ func applyDeletePlanSlots(result *DeletePathsResult, plan deleteExecutionPlan, r
 		default:
 			result.DeletedCount++
 		}
-		result.Paths = append(result.Paths, slot)
 	}
+	return result
 }
