@@ -277,3 +277,47 @@ func TestToolGroupRetainsEarlierFailure(t *testing.T) {
 		t.Fatal("live step hid earlier failure")
 	}
 }
+
+func TestCommandGroupUpdatesOnlyChangedMembers(t *testing.T) {
+	a := &desktop{}
+	conv := &conversation{ID: "updates"}
+	for i := range 24 {
+		conv.Messages = append(conv.Messages, groupCommand(fmt.Sprint(i), "command", "running"))
+	}
+	tt := ui.NewTester(func() {
+		ui.Current().SetTheme(a.theme())
+		ui.Current().DisableAnimations()
+		a.chatMessages(conv, 0)
+	}, 800, 600)
+	defer tt.Close()
+	tt.Frame()
+	if err := tt.Focus("命令结果 20"); err != nil {
+		t.Fatal(err)
+	}
+	before := len(tt.Remakes())
+	for i := range 24 {
+		conv.Messages[23]["purpose"] = fmt.Sprintf("updated %d", i)
+		conv.refreshTranscriptTool(23, 0)
+		tt.Frame()
+	}
+	updates := tt.Remakes()[before:]
+	conv.Messages[21]["purpose"] = "first change"
+	conv.Messages[22]["purpose"] = "second change"
+	conv.refreshTranscriptTool(21, 0)
+	conv.refreshTranscriptTool(22, 0)
+	conv.Messages = append(conv.Messages, groupCommand("next", "command", "running"))
+	conv.refreshTranscriptTool(24, -1)
+	tt.Frame()
+	scroll := conv.uiState().panelScroll("updates-explore-0")
+	if scroll.MaxY() <= 0 || scroll.Y() < scroll.MaxY()-0.5 {
+		t.Fatalf("append lost scroll follow: %v of %v", scroll.Y(), scroll.MaxY())
+	}
+	if !tt.HasText("first change") || !tt.HasText("second change") || !tt.HasText("updated 23") || !tt.HasText("purpose next") || !tt.Focused("命令结果 20") {
+		t.Fatalf("group lost changes or sibling focus: %v", tt.Texts())
+	}
+	for _, r := range updates {
+		if r.Retired >= len(conv.Messages) {
+			t.Fatalf("one member update discarded the group: %+v", r)
+		}
+	}
+}

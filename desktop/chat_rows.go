@@ -211,12 +211,22 @@ func (t *conversation) refreshTranscriptTool(index, previousOwner int) {
 	if t.mountedChatList() == nil {
 		return
 	}
-	owner := t.cachedTranscriptRows().toolOwner(index)
+	rows := t.cachedTranscriptRows()
+	owner := rows.toolOwner(index)
 	if previousOwner >= 0 && previousOwner != owner {
 		t.UI.Timeline.Refresh(t.chatRowAt(previousOwner))
 	}
 	if owner >= 0 {
-		t.UI.Timeline.Refresh(t.chatRowAt(owner))
+		key := t.chatRowAt(owner)
+		// Appends extend the same transcriptRows. Regrouping replaces it and
+		// must rebuild the owner, including its disclosure and scroll state.
+		if tree := t.UI.commandTrees[key]; tree != nil && tree.rows == rows {
+			if _, member := rows.commandGroups[index]; member {
+				tree.changes.Set(index, tree.changes.Peek(index)+1)
+				return
+			}
+		}
+		t.UI.Timeline.Refresh(key)
 	}
 }
 

@@ -301,6 +301,7 @@ type chatUI struct {
 	toolShines          map[int]uikit.ActivityShine
 	shineCleanup        time.Time
 	groupScroll         map[string]*toolPanelScroll
+	commandTrees        map[chatRow]*mountedCommandTree
 	CommandDetails      map[string]*commandDetail
 	GroupOpen           map[string]bool
 	CmdOpen             surfaceState
@@ -812,14 +813,16 @@ func (st *chatUI) panelScroll(key string) *ui.ScrollState { return st.panelScrol
 
 // TrackScroll restores the previous offset when a transcript fragment remounts.
 // On append, keep a reader who was at the end at the new end instead.
-func (st *chatUI) commandPanelScroll(key string, count int) *ui.ScrollState {
+func (st *chatUI) followCommandPanel(key string, count int) {
 	p := st.panelScrollState(key)
+	if count == p.count {
+		return
+	}
 	pos := ui.Untrack(func() [2]float32 { return [2]float32{p.scroll.Y(), p.scroll.MaxY()} })
 	if count > p.count && pos[0] >= pos[1]-0.5 {
 		p.scroll.ScrollTo(0, math.MaxFloat32)
 	}
 	p.count = count
-	return p.scroll
 }
 
 // releasePanelScroll forgets a group's offset once the panel is closed.

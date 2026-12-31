@@ -16,6 +16,24 @@ type commandRunGroup struct {
 	end   int
 }
 
+// Only mounted groups track revisions. Multiple events before one frame
+// must invalidate every changed branch, including the former last branch.
+type mountedCommandTree struct {
+	rows    *transcriptRows
+	changes viewMap[int, uint64]
+}
+
+type commandGroupStatus struct {
+	state    string
+	hasError bool
+}
+
+type commandBranch struct {
+	index    int
+	revision uint64
+	last     bool
+}
+
 func sshCommandAlias(m map[string]any) string {
 	v := gjson.Get(str(m, "args"), "alias")
 	if v.Type == gjson.String && gjson.Valid(v.Raw) {
@@ -72,51 +90,87 @@ func (a *desktop) commandRunTree(t *conversation, index int, rows *transcriptRow
 	key := fmt.Sprintf("%s-explore-%d", t.ID, index)
 	label := locales.Text("工具分组 ") + key
 	tree := ui.Column().Key(key).Style(s.Width(s.Fill), s.MinWidth(0), s.Gap(gapTight))
-	collapsed := ui.NewSignal(t.uiState().ToolOpen[key+"-closed"])
-	state, hasError := group.status(rows, index)
-	headerInk := func() s.Color {
-		if collapsed.Get() && hasError {
-			return s.Palette.Danger
+	st := t.uiState()
+	collapsed := ui.NewSignal(st.ToolOpen[key+"-closed"])
+	row := t.chatRowAt(index)
+	mounted := &mountedCommandTree{rows: rows}
+	if st.commandTrees == nil {
+		st.commandTrees = make(map[chatRow]*mountedCommandTree)
+	}
+	st.commandTrees[row] = mounted
+	ui.OnCleanup(func() {
+		if st.commandTrees[row] == mounted {
+			delete(st.commandTrees, row)
 		}
-		return a.toolTitleInk()
+	})
+	branches := func() []commandBranch {
+		if row.epoch != t.historyEpoch || rows.commandGroups[index].end > len(t.Messages) {
+			return nil
+		}
+		current := rows.commandGroups[index]
+		st.followCommandPanel(key, current.count)
+		changes := mounted.changes.snapshot()
+		items := make([]commandBranch, 0, current.count)
+		for i := index; i < current.end; i++ {
+			if _, ok := rows.commandGroups[i]; ok {
+				items = append(items, commandBranch{i, changes[i], i == current.end-1})
+			}
+		}
+		return items
 	}
 	tree.Children(func() {
-		header := uikit.ActivityHeader(key+"-header", label, true).Style(added).Description(toolStatusLabel(state))
-		header.Children(func() {
-			disclosureIcon("search", headerInk)
-			ui.Text("Explore").Style(s.FontSize(fsTool), s.TextColor(a.toolTitleInk()), s.LineHeight(1.4), s.NoShrink(true), s.NoWrap(true))
-			if state != "running" {
-				a.toolStatusIndicator(state)
+		ui.DynamicOn(func() commandGroupStatus {
+			mounted.changes.snapshot()
+			if row.epoch != t.historyEpoch || rows.commandGroups[index].end > len(t.Messages) {
+				return commandGroupStatus{}
 			}
-		})
-
-		header.OnClick(func() {
-			collapsed.Set(!collapsed.Peek())
-			st := t.uiState()
-			st.ToolOpen[key+"-closed"] = collapsed.Peek()
-			if collapsed.Peek() {
-				st.releasePanelScroll(key)
-				for i := index; i < group.end; i++ {
-					if _, ok := rows.commandGroups[i]; ok {
-						child := commandRunDetailKey(t, i, t.Messages[i])
-						delete(st.ToolOpen, child)
-						delete(st.CommandDetails, child)
-					}
+			state, failed := rows.commandGroups[index].status(rows, index)
+			return commandGroupStatus{state, failed}
+		}, func(status commandGroupStatus) {
+			state, hasError := status.state, status.hasError
+			headerInk := func() s.Color {
+				if collapsed.Get() && hasError {
+					return s.Palette.Danger
 				}
+				return a.toolTitleInk()
 			}
-			a.holdTranscriptPlace()
-		})
-		ui.Show(func() bool { return !collapsed.Get() }, func() {
-			ui.ScrollView().Key(key+"-entries").TrackScroll(t.uiState().commandPanelScroll(key, group.count)).
-				Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(commandTreeMaxHeight), s.NoShrink(true), slide).Children(func() {
-				ui.Column().Key(key+"-branches").Style(uikit.ActivityTreeStyle(), s.Padding(0, 0, 0, toolTreeInset)).Children(func() {
-					var enter s.Attr
-					for i := index; i < group.end; i++ {
+
+			header := uikit.ActivityHeader(key+"-header", label, true).Style(added).Description(toolStatusLabel(state))
+			header.Children(func() {
+				disclosureIcon("search", headerInk)
+				ui.Text("Explore").Style(s.FontSize(fsTool), s.TextColor(a.toolTitleInk()), s.LineHeight(1.4), s.NoShrink(true), s.NoWrap(true))
+				if state != "running" {
+					a.toolStatusIndicator(state)
+				}
+			})
+
+			header.OnClick(func() {
+				collapsed.Set(!collapsed.Peek())
+				st.ToolOpen[key+"-closed"] = collapsed.Peek()
+				if collapsed.Peek() {
+					st.releasePanelScroll(key)
+					for i := index; i < rows.commandGroups[index].end; i++ {
 						if _, ok := rows.commandGroups[i]; ok {
-							a.commandRunBranch(t, i, uikit.BranchPrefix(i == group.end-1), enter)
-							enter = added
+							child := commandRunDetailKey(t, i, t.Messages[i])
+							delete(st.ToolOpen, child)
+							delete(st.CommandDetails, child)
 						}
 					}
+				}
+				a.holdTranscriptPlace()
+			})
+		})
+		ui.Show(func() bool { return !collapsed.Get() }, func() {
+			ui.ScrollView().Key(key+"-entries").TrackScroll(st.panelScroll(key)).
+				Style(s.Width(s.Fill), s.MinWidth(0), s.MaxHeight(commandTreeMaxHeight), s.NoShrink(true), slide).Children(func() {
+				ui.Column().Key(key+"-branches").Style(uikit.ActivityTreeStyle(), s.Padding(0, 0, 0, toolTreeInset)).Children(func() {
+					ui.For(branches, func(b commandBranch) int { return b.index }, func(b commandBranch) {
+						var enter s.Attr
+						if b.index != index {
+							enter = added
+						}
+						a.commandRunBranch(t, b.index, uikit.BranchPrefix(b.last), enter)
+					})
 				})
 			})
 		})

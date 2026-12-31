@@ -75,8 +75,9 @@ func (v *viewData[T]) show(build func(T)) {
 // Setting a key to its zero value removes it.
 type viewMap[K comparable, V comparable] struct{ data viewData[map[K]V] }
 
-func (v *viewMap[K, V]) Get(key K) V  { return v.data.get()[key] }
-func (v *viewMap[K, V]) Peek(key K) V { return v.data.peek()[key] }
+func (v *viewMap[K, V]) snapshot() map[K]V { return v.data.get() }
+func (v *viewMap[K, V]) Get(key K) V       { return v.snapshot()[key] }
+func (v *viewMap[K, V]) Peek(key K) V      { return v.data.peek()[key] }
 func (v *viewMap[K, V]) Set(key K, value V) {
 	previous := v.data.peek()
 	if previous[key] == value {
