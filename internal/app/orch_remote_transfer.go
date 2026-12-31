@@ -52,7 +52,7 @@ type RemoteTransferResult struct {
 
 type remoteTransferStats struct {
 	TotalBytes int64
-	Mode       uint32
+	Mode       os.FileMode
 	ModTime    int64
 }
 
@@ -106,42 +106,35 @@ func planRemoteTransferFiles(workspace, action string, files []RemoteTransferFil
 	return plan, nil
 }
 
-// Size discovery is best effort. Leave validation and stop-on-error ordering to the batch.
-func remoteTransferSize(ctx context.Context, client *sshclient.SFTPClient, workspace, action string, plan []remoteTransferFilePlan) (int64, bool) {
-	var root *os.Root
-	if action == "upload" {
-		var err error
-		root, err = os.OpenRoot(workspace)
-		if err != nil {
-			return 0, false
-		}
-		defer root.Close()
+// Upload sizes are local. Downloads discover sizes when each source is opened.
+func uploadSize(ctx context.Context, workspace string, plan []remoteTransferFilePlan) int64 {
+	root, err := os.OpenRoot(workspace)
+	if err != nil {
+		return -1
 	}
+	defer root.Close()
 	var total int64
 	for _, file := range plan {
 		if blocked, _ := blockedSensitiveRead(file.localAbs); blocked || ctx.Err() != nil {
-			return 0, false
+			return -1
 		}
-		var info os.FileInfo
-		var err error
-		if action == "upload" {
-			rel, e := filepath.Rel(workspace, file.localAbs)
-			if e != nil {
-				return 0, false
-			}
-			info, err = root.Lstat(rel)
-		} else {
-			info, err = client.Lstat(wireRemotePath(file.RemotePath))
+		rel, err := filepath.Rel(workspace, file.localAbs)
+		if err != nil {
+			return -1
 		}
+		info, err := root.Lstat(rel)
 		if err != nil || !info.Mode().IsRegular() || info.Size() < 0 || total+info.Size() < total {
-			return 0, false
+			return -1
 		}
 		total += info.Size()
 	}
-	return total, true
+	return total
 }
 
-type transferCounter struct{ bytes atomic.Int64 }
+type transferCounter struct {
+	bytes, total atomic.Int64
+	remaining    int // accessed only by the sequential download loop
+}
 
 func (c *transferCounter) Write(p []byte) (int, error) {
 	c.bytes.Add(int64(len(p)))
@@ -150,31 +143,37 @@ func (c *transferCounter) Write(p []byte) (int, error) {
 
 func (a *App) trackRemoteTransfer(ctx context.Context, meta toolExecutionMeta, total int64) (*transferCounter, func()) {
 	counter := &transferCounter{}
-	emit := func(done int64) {
+	counter.total.Store(total)
+	emit := func(done, size int64) {
 		a.emit(toolUpdateEvent, map[string]any{
 			"runId": meta.runID, "sessionId": meta.sessionID, "toolBatchId": meta.toolBatchID,
 			"toolCallIndex": meta.toolCallIndex, "toolCallId": meta.toolCallID, "name": meta.toolName,
-			"transferBytes": done, "transferTotal": total,
+			"transferBytes": done, "transferTotal": size,
 		})
 	}
-	emit(0)
+	emit(0, total)
 	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(stopped)
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
 		var last int64
+		update := func() {
+			done, size := counter.bytes.Load(), counter.total.Load()
+			if done != last || size != total {
+				emit(done, size)
+				last, total = done, size
+			}
+		}
 		for {
 			select {
 			case <-stop:
+				update()
 				return
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if n := counter.bytes.Load(); n != last {
-					emit(n)
-					last = n
-				}
+				update()
 			}
 		}
 	}()
@@ -205,11 +204,14 @@ func (a *App) executeRemoteTransfer(ctx context.Context, req RemoteTransferReque
 	err = a.withRemoteSFTP(ctx, rt, func(ioCtx context.Context, client *sshclient.SFTPClient) error {
 		var counter *transferCounter
 		if meta, ok := ctx.Value(toolExecutionMetaContextKey{}).(toolExecutionMeta); ok && meta.toolCallID != "" && a.events != nil {
-			if total, known := remoteTransferSize(ioCtx, client, workspace, req.Action, plan); known {
-				var stop func()
-				counter, stop = a.trackRemoteTransfer(ioCtx, meta, total)
-				defer stop()
+			total := int64(-1)
+			if req.Action == "upload" {
+				total = uploadSize(ioCtx, workspace, plan)
 			}
+			var stop func()
+			counter, stop = a.trackRemoteTransfer(ioCtx, meta, total)
+			counter.remaining = len(plan)
+			defer stop()
 		}
 		result = runRemoteTransferBatch(ioCtx, req, plan, func(file remoteTransferFilePlan) (int64, error) {
 			return transferRemoteFile(ioCtx, req.Action, workspace, file.localAbs, file.RemotePath, req.Overwrite,
@@ -220,17 +222,14 @@ func (a *App) executeRemoteTransfer(ctx context.Context, req RemoteTransferReque
 						}
 						_, err := sftpWriteFile(ioCtx, client, p.path, src, remoteWriteOptions{
 							overwrite: req.Overwrite, mkdirs: true, size: p.TotalBytes,
-							mode: os.FileMode(p.Mode), mtime: time.Unix(p.ModTime, 0),
+							mode: &p.Mode, mtime: time.Unix(p.ModTime, 0),
 						})
 						if err != nil {
 							return remoteTransferStats{}, err
 						}
 						return p.remoteTransferStats, nil
 					}
-					if counter != nil {
-						dst = io.MultiWriter(dst, counter)
-					}
-					return sftpDownloadFile(ioCtx, client, p.path, dst)
+					return sftpDownloadFile(ioCtx, client, p.path, dst, counter)
 				})
 		})
 		return nil
@@ -300,20 +299,27 @@ type remoteTransferSpec struct {
 
 type remoteTransferStream func(remoteTransferSpec, io.Reader, io.Writer) (remoteTransferStats, error)
 
-func sftpDownloadFile(ctx context.Context, client *sshclient.SFTPClient, p string, destination io.Writer) (remoteTransferStats, error) {
-	file, info, err := sftpOpenRegular(client, p, false)
+func sftpDownloadFile(ctx context.Context, client *sshclient.SFTPClient, p string, destination io.Writer, counter *transferCounter) (remoteTransferStats, error) {
+	file, info, err := sftpOpenRegular(client, p)
 	if err != nil {
 		return remoteTransferStats{}, err
 	}
 	defer file.Close()
-	read, err := file.WriteTo(&remoteBoundedWriter{ctx: ctx, w: destination, left: info.Size()})
+	if counter != nil {
+		counter.remaining--
+		if counter.remaining == 0 {
+			counter.total.Store(counter.bytes.Load() + info.Size())
+		}
+		destination = io.MultiWriter(destination, counter)
+	}
+	read, err := copySFTPFile(file, info.Size(), &remoteBoundedWriter{ctx: ctx, w: destination, left: info.Size()})
 	if err != nil {
 		return remoteTransferStats{}, sftpPathError(p, err)
 	}
 	if read != info.Size() {
 		return remoteTransferStats{}, fmt.Errorf("remote download source %s changed size: read %d, expected %d bytes", p, read, info.Size())
 	}
-	return remoteTransferStats{TotalBytes: read, Mode: uint32(info.Mode().Perm()), ModTime: info.ModTime().Unix()}, nil
+	return remoteTransferStats{TotalBytes: read, Mode: info.Mode().Perm(), ModTime: info.ModTime().Unix()}, nil
 }
 
 func transferRemoteFile(ctx context.Context, action, workspace, localAbs, remotePath string, overwrite bool, run remoteTransferStream) (int64, error) {
@@ -350,10 +356,7 @@ func transferRemoteFile(ctx context.Context, action, workspace, localAbs, remote
 		if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
 			return 0, errors.New("local source changed before transfer")
 		}
-		payload.TotalBytes, payload.Mode, payload.ModTime = opened.Size(), uint32(opened.Mode().Perm()&^0o022), opened.ModTime().Unix()
-		if payload.Mode == 0 {
-			payload.Mode = 0o644
-		}
+		payload.TotalBytes, payload.Mode, payload.ModTime = opened.Size(), opened.Mode().Perm()&^0o022, opened.ModTime().Unix()
 		stats, err := run(payload, io.NewSectionReader(file, 0, opened.Size()), nil)
 		if err != nil {
 			return 0, err
@@ -403,10 +406,7 @@ func transferRemoteFile(ctx context.Context, action, workspace, localAbs, remote
 	if err := file.Close(); err != nil {
 		return 0, err
 	}
-	mode := os.FileMode(stats.Mode) & 0o777 &^ 0o022
-	if mode == 0 {
-		mode = 0o644
-	}
+	mode := stats.Mode.Perm() &^ 0o022
 	if err := root.Chmod(tmpPath, mode); err != nil {
 		return 0, err
 	}

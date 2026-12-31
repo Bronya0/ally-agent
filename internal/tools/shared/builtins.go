@@ -382,7 +382,7 @@ func chatToolsUncached(forModel bool) []openai.Tool {
 			},
 			"required": []string{"alias", "path", "content"},
 		}),
-		functionTool("remote_delete_path", "Delete absolute host paths over SFTP, never container paths. Bare shell deletion is blocked. Roots, first/second-level directories outside temp areas and sensitive system targets are protected. Unavailable on Win32 OpenSSH because junctions cannot be verified."+deleteBatchNote(), map[string]any{
+		functionTool("remote_delete_path", "Delete absolute host paths over SSH, never container paths. Requires SFTP preflight and SSH exec with POSIX sh and rm. Bare shell deletion is blocked. Roots, first/second-level directories outside temp areas and sensitive system targets are protected. Windows paths and Win32 OpenSSH are unsupported."+deleteBatchNote(), map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"alias":     sshAliasSchema(),

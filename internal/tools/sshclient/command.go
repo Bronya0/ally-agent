@@ -122,7 +122,8 @@ func (p *Pool) commandPlatform(ctx context.Context, entry *poolEntry) (commandPl
 	return platform, nil
 }
 
-func shellQuote(value string) string {
+// ShellQuote quotes one literal argument for a POSIX shell.
+func ShellQuote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", `'"'"'`) + "'"
 }
 
@@ -136,7 +137,7 @@ func (platform commandPlatform) commandLine(command, shell string, timeout time.
 	if shell == "" {
 		shell = platform.shell
 	}
-	args := shellQuote(shell) + " -c " + shellQuote(command)
+	args := ShellQuote(shell) + " -c " + ShellQuote(command)
 	if platform.timeout != "" {
 		// The local timer owns the timeout result. The remote timer is a
 		// backstop for disconnects or servers that ignore SSH signals.
@@ -145,7 +146,7 @@ func (platform commandPlatform) commandLine(command, shell string, timeout time.
 	}
 	// exec in the login shell keeps GNU timeout on the SSH session's original
 	// process group. A fork here could let the watchdog escape a session KILL.
-	return "exec sh -c " + shellQuote("exec "+args+" </dev/null 2>&1"), shell, nil
+	return "exec sh -c " + ShellQuote("exec "+args+" </dev/null 2>&1"), shell, nil
 }
 
 type lockedOutput struct {

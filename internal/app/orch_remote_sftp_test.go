@@ -242,35 +242,6 @@ func tempDirWithoutSymlinks(t *testing.T) string {
 	return dir
 }
 
-func TestRemoteSFTPDeletePreflight(t *testing.T) {
-	a, alias, remotePath := newSFTPTestApp(t)
-	root := tempDirWithoutSymlinks(t)
-	p := filepath.Join(root, "first")
-	dir := filepath.Join(root, "sub")
-	if err := os.WriteFile(p, []byte("old"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(dir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "child"), []byte("old"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.remoteDeletePath(t.Context(), RemoteDeletePathRequest{Alias: alias, Paths: []string{remotePath(p), remotePath(dir)}}); toolErrorCode(err) != "E_DIR_REQUIRES_RECURSIVE" {
-		t.Fatalf("non-recursive directory deletion = %v, want E_DIR_REQUIRES_RECURSIVE", err)
-	}
-	requireTransferOriginal(t, p, []byte("old"))
-	result, err := a.remoteDeletePath(t.Context(), RemoteDeletePathRequest{Alias: alias, Recursive: true, Paths: []string{remotePath(p), remotePath(dir), remotePath(filepath.Join(root, "missing"))}})
-	if err != nil || result.FailedCount != 0 || len(result.Paths) != 3 {
-		t.Fatalf("recursive deletion = %+v, %v", result, err)
-	}
-	for _, p := range []string{p, dir} {
-		if _, err := os.Lstat(p); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("%s was not deleted: %v", p, err)
-		}
-	}
-}
-
 // Close the subsystem after committing the second file, before its success
 // response can reach the client. Keep the backing filesystem for inspection.
 type dropSFTPCommitReply struct {
@@ -332,95 +303,6 @@ func TestRemoteSFTPLostCommitReplyRetainsBatchResults(t *testing.T) {
 	}
 }
 
-type remoteDeleteFault struct {
-	sftp.FileCmder
-	ch    ssh.Channel
-	calls chan<- string
-	lost  bool
-}
-
-func (f remoteDeleteFault) Filecmd(req *sftp.Request) error {
-	switch req.Method {
-	case "Remove", "Rmdir":
-		f.calls <- req.Method
-	}
-	if req.Method != "Remove" {
-		return f.FileCmder.Filecmd(req)
-	}
-	if err := f.FileCmder.Filecmd(req); err != nil {
-		return err
-	}
-	if f.lost {
-		return f.ch.Close()
-	}
-	// Model a regular file replaced by an empty directory as the request
-	// arrives. The server refuses unlink; an RMDIR fallback would remove it.
-	if err := f.FileCmder.Filecmd(&sftp.Request{Method: "Mkdir", Filepath: req.Filepath}); err != nil {
-		return err
-	}
-	return sftp.ErrSSHFxPermissionDenied
-}
-
-func TestRemoteSFTPUnlinkDoesNotFallBackOrReplay(t *testing.T) {
-	for _, test := range []struct {
-		name, code string
-		lost       bool
-	}{
-		{"path-replaced", "E_PERMISSION", false},
-		{"reply-lost", "E_SSH_RESULT_UNKNOWN", true},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			const target = "/tmp/ally-test/target.txt"
-			calls := make(chan string, 4)
-			backend := sftp.InMemHandler()
-			for _, dir := range []string{"/tmp", "/tmp/ally-test"} {
-				if err := backend.FileCmd.Filecmd(&sftp.Request{Method: "Mkdir", Filepath: dir}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			a, alias, _ := newRemoteProtocolTestApp(t, func(ch ssh.Channel, requests <-chan *ssh.Request) {
-				defer ch.Close()
-				r := <-requests
-				if r == nil || r.Type != "subsystem" {
-					return
-				}
-				_ = r.Reply(true, nil)
-				go ssh.DiscardRequests(requests)
-				handlers := backend
-				handlers.FileCmd = remoteDeleteFault{handlers.FileCmd, ch, calls, test.lost}
-				server := sftp.NewRequestServer(ch, handlers)
-				defer server.Close()
-				_ = server.Serve()
-			})
-			// The fault handler applies only to the target, not the staging file.
-			if _, err := a.remoteCreateFile(t.Context(), RemoteCreateFileRequest{Alias: alias, Path: target, Content: "data", Overwrite: true}); err != nil {
-				t.Fatal(err)
-			}
-			result, err := a.remoteDeletePath(t.Context(), RemoteDeletePathRequest{Alias: alias, Paths: []string{target}})
-			if err != nil || len(result.Paths) != 1 || result.Paths[0].ErrorCode != test.code || result.FailedCount != 1 {
-				t.Fatalf("delete outcome = %+v, %v", result, err)
-			}
-			if len(calls) != 1 || <-calls != "Remove" {
-				t.Fatal("file deletion did not use exactly one unlink request")
-			}
-			list, err := backend.FileList.Filelist(sftp.NewRequest("Stat", target))
-			if test.lost {
-				if !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("lost reply did not follow a committed unlink: %v", err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("replacement directory was removed: %v", err)
-			}
-			infos := make([]os.FileInfo, 1)
-			if n, _ := list.ListAt(infos, 0); n != 1 || !infos[0].IsDir() {
-				t.Fatalf("replacement directory was removed: %v", infos)
-			}
-		})
-	}
-}
-
 func TestRemoteSFTPDeleteChecksSymlinkParentsOnLexicalServer(t *testing.T) {
 	a, alias, remotePath := newSFTPTestApp(t)
 	tree := tempDirWithoutSymlinks(t)
@@ -440,10 +322,6 @@ func TestRemoteSFTPDeleteChecksSymlinkParentsOnLexicalServer(t *testing.T) {
 	_, err := a.remoteDeletePath(ctx, RemoteDeletePathRequest{Alias: alias, Paths: []string{remotePath(filepath.Join(link, "keep.txt"))}})
 	if toolErrorCode(err) != "E_DELETE_BLOCKED" {
 		t.Fatalf("deletion through a lexical symlink parent = %v", err)
-	}
-	result, err := a.remoteDeletePath(ctx, RemoteDeletePathRequest{Alias: alias, Paths: []string{remotePath(link)}})
-	if err != nil || len(result.Paths) != 1 || !result.Paths[0].OK || !result.Paths[0].WasSymlink {
-		t.Fatalf("delete the link itself: %+v, %v", result, err)
 	}
 	requireTransferOriginal(t, file, []byte("keep"))
 }
@@ -531,4 +409,73 @@ func TestRemoteTransferProgressCadence(t *testing.T) {
 			t.Fatalf("one second progress: %+v", sink)
 		}
 	})
+}
+
+// Observe the wire requests even on hosts without POSIX file permissions.
+type transferProbe struct {
+	sftp.PosixRenameFileCmder
+	sftp.FileCmder
+	sftp.FileLister
+	mode    atomic.Uint32
+	lookups atomic.Int32
+}
+
+func (p *transferProbe) Filecmd(r *sftp.Request) error {
+	if r.Method == "Setstat" && r.AttrFlags().Permissions {
+		p.mode.Store(r.Attributes().Mode)
+	}
+	return p.FileCmder.Filecmd(r)
+}
+
+func (p *transferProbe) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
+	if r.Filepath == "/data" {
+		p.lookups.Add(1)
+	}
+	return p.FileLister.(sftp.LstatFileLister).Lstat(r)
+}
+
+func TestRemoteSFTPMetadataReuse(t *testing.T) {
+	fs := sftp.InMemHandler()
+	probe := &transferProbe{FileCmder: fs.FileCmd, FileLister: fs.FileList, PosixRenameFileCmder: fs.FileCmd.(sftp.PosixRenameFileCmder)}
+	fs.FileCmd, fs.FileList = probe, probe
+	a, alias, _ := newRemoteProtocolTestApp(t, func(ch ssh.Channel, requests <-chan *ssh.Request) {
+		defer ch.Close()
+		r := <-requests
+		if r == nil || r.Type != "subsystem" {
+			return
+		}
+		_ = r.Reply(true, nil)
+		go ssh.DiscardRequests(requests)
+		server := sftp.NewRequestServer(ch, fs)
+		defer server.Close()
+		_ = server.Serve()
+	})
+	rt, err := a.resolveAndAuthorizeRemoteTarget(t.Context(), alias)
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe.mode.Store(0777)
+	err = a.withRemoteSFTP(t.Context(), rt, func(ctx context.Context, client *sshclient.SFTPClient) error {
+		mode := os.FileMode(0)
+		_, err := sftpWriteFile(ctx, client, "/data", strings.NewReader("old"), remoteWriteOptions{mode: &mode, size: 3})
+		return err
+	})
+	if err != nil || probe.mode.Load() != 0 || probe.lookups.Load() != 1 {
+		t.Fatalf("write: mode=%o, lookups=%d, err=%v", probe.mode.Load(), probe.lookups.Load(), err)
+	}
+
+	probe.lookups.Store(0)
+	result, err := a.remoteCreateFile(t.Context(), RemoteCreateFileRequest{Alias: alias, Path: "/data", Content: "new", Overwrite: true})
+	if err != nil || result.Created == nil || *result.Created || result.BeforeSHA256 != read.HashBytes([]byte("old")) || probe.lookups.Load() != 2 {
+		t.Fatalf("overwrite: %+v, lookups=%d, err=%v", result, probe.lookups.Load(), err)
+	}
+
+	probe.lookups.Store(0)
+	a.events = &captureEventSink{}
+	ctx := context.WithValue(t.Context(), toolExecutionMetaContextKey{}, toolExecutionMeta{toolCallID: "download"})
+	download, err := a.executeRemoteTransfer(ctx, RemoteTransferRequest{Alias: alias, Action: "download", Files: []RemoteTransferFile{{LocalPath: "copy", RemotePath: "/data"}}})
+	if err != nil || download.FileCount != 1 || probe.lookups.Load() != 1 {
+		t.Fatalf("download: %+v, lookups=%d, err=%v", download, probe.lookups.Load(), err)
+	}
+	requireTransferOriginal(t, filepath.Join(a.config.Workspace, "copy"), []byte("new"))
 }

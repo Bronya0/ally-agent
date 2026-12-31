@@ -37,7 +37,6 @@ type sftpFileOps interface {
 	Lstat(string) (os.FileInfo, error)
 	ReadLink(string) (string, error)
 	RealPath(string) (string, error)
-	ReadDirContext(context.Context, string) ([]os.FileInfo, error)
 	Open(string) (*sftp.File, error)
 	OpenFile(string, int) (*sftp.File, error)
 	Mkdir(string) error

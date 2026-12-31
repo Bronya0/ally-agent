@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"time"
 
 	"ally-dev/internal/tools/sshclient"
 )
@@ -128,39 +129,21 @@ func resolveSFTPDeletionLink(client *sshclient.SFTPClient, leaf string) (string,
 	return resolved, info.IsDir(), nil
 }
 
-func (item sftpDeletion) execute(ctx context.Context, client *sshclient.SFTPClient) error {
-	if err := context.Cause(ctx); err != nil {
-		return err
+func (item sftpDeletion) result(p string, recursive bool, err error) DeleteResult {
+	slot := DeleteResult{Deleted: p, Path: p, ResolvedPath: item.resolved, Recursive: recursive, OK: err == nil, Absent: item.absent}
+	if !item.absent {
+		slot.WasSymlink = item.typeBits&os.ModeSymlink != 0
+		if item.typeBits.IsDir() {
+			slot.Kind = "directory"
+		} else {
+			slot.Kind = "file"
+		}
 	}
-	if err := verifySFTPDeleteParent(client, path.Dir(item.leaf)); err != nil {
-		return err
-	}
-	info, err := client.Lstat(item.leaf)
 	if err != nil {
-		return sftpPathError(item.leaf, err)
+		err = remoteSSHError(err)
+		slot.Error, slot.ErrorCode = err.Error(), toolErrorCode(err)
 	}
-	if info.Mode().Type() != item.typeBits {
-		return fmt.Errorf("remote deletion target %q changed after preflight", item.leaf)
-	}
-	if item.typeBits&os.ModeSymlink != 0 {
-		resolved, _, err := resolveSFTPDeletionLink(client, item.leaf)
-		if err != nil || !sameRemotePath(resolved, item.resolved) {
-			return fmt.Errorf("remote symlink %q changed after deletion preflight", item.leaf)
-		}
-	}
-	if info.IsDir() {
-		if err := removeSFTPTree(ctx, client, item.leaf); err != nil {
-			return fmt.Errorf("recursive deletion of %s did not finish; some entries may have been deleted: %w", item.leaf, err)
-		}
-		return nil
-	}
-	if err := context.Cause(ctx); err != nil {
-		return err
-	}
-	if err := client.RemoveFile(item.leaf); err != nil {
-		return sftpCommitError(item.leaf, err)
-	}
-	return nil
+	return slot
 }
 
 func verifySFTPDirectory(client *sshclient.SFTPClient, dir string) error {
@@ -181,8 +164,7 @@ func verifySFTPDirectory(client *sshclient.SFTPClient, dir string) error {
 	return nil
 }
 
-// Some servers implement REALPATH with lexical normalization only. LSTAT all
-// canonical ancestors before deletion, including after returning from a child.
+// Some servers implement REALPATH with lexical normalization only.
 func verifySFTPDeleteParent(client *sshclient.SFTPClient, dir string) error {
 	for ; dir != "/"; dir = path.Dir(dir) {
 		info, err := client.Lstat(wireRemotePath(dir))
@@ -196,63 +178,40 @@ func verifySFTPDeleteParent(client *sshclient.SFTPClient, dir string) error {
 	return nil
 }
 
-func removeSFTPTree(ctx context.Context, client *sshclient.SFTPClient, dir string) error {
-	if err := context.Cause(ctx); err != nil {
-		return err
+// Pin the physical parent and pass one literal ./name, never a shell pattern.
+// Only a directory confirmed by preflight can receive the recursive flag.
+func (item sftpDeletion) command() string {
+	check, flags := `[ ! -L "$leaf" ] && [ ! -d "$leaf" ]`, "-f"
+	switch {
+	case item.typeBits.IsDir():
+		check, flags = `[ ! -L "$leaf" ] && [ -d "$leaf" ]`, "-rf"
+	case item.typeBits&os.ModeSymlink != 0:
+		check = `[ -L "$leaf" ]`
 	}
-	if reason := protectedRemoteDeletion(dir, true); reason != "" {
-		return codedToolError("E_DELETE_BLOCKED", fmt.Errorf("%s (%q)", reason, dir))
+	return fmt.Sprintf(`parent=%s
+leaf=%s
+cd -P "$parent" && [ "$PWD" = "$parent" ] && %s || exit 42
+exec rm %s "$leaf"`, sshclient.ShellQuote(path.Dir(item.leaf)), sshclient.ShellQuote("./"+path.Base(item.leaf)), check, flags)
+}
+
+func (a *App) removeRemotePath(ctx context.Context, rt remoteTarget, item sftpDeletion) error {
+	cfg := a.remoteConnectionConfig(rt)
+	key, version := a.remotePoolIdentity(rt, cfg)
+	output := &limitedBuffer{limit: 512}
+	status, err := a.sshPool.Command(ctx, key, version, cfg, item.command(), "/bin/sh", 10*time.Minute, output)
+	switch {
+	case !status.Started && !errors.Is(err, sshclient.ErrResultUnknown):
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
+		}
+		return codedToolError("E_REMOTE_DELETE", fmt.Errorf("cannot start rm for %q: %w", item.leaf, err))
+	case !status.Exited || err != nil:
+		return codedToolError("E_SSH_RESULT_UNKNOWN", fmt.Errorf("%q: %w", item.leaf, sshclient.ErrResultUnknown))
+	case status.ExitCode == 42:
+		return codedToolError("E_DELETE_BLOCKED", fmt.Errorf("cannot verify path %q after preflight", item.leaf))
+	case status.ExitCode != 0:
+		return codedToolError("E_REMOTE_DELETE", fmt.Errorf("deletion of %q may be incomplete (exit %d): %s", item.leaf, status.ExitCode, strings.TrimSpace(output.String())))
+	default:
+		return nil
 	}
-	if err := verifySFTPDeleteParent(client, dir); err != nil {
-		return err
-	}
-	entries, err := client.ReadDirContext(ctx, dir)
-	if err != nil {
-		return sftpPathError(dir, err)
-	}
-	for _, entry := range entries {
-		if err := context.Cause(ctx); err != nil {
-			return err
-		}
-		name := entry.Name()
-		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") || (windowsRemotePath(dir) && strings.ContainsAny(name, "\\:")) {
-			return fmt.Errorf("invalid SFTP directory entry %q in %q", name, dir)
-		}
-		child := path.Join(dir, name)
-		if entry.IsDir() {
-			if err := removeSFTPTree(ctx, client, child); err != nil {
-				return err
-			}
-			continue
-		}
-		if reason := protectedRemoteDeletion(child, false); reason != "" {
-			return codedToolError("E_DELETE_BLOCKED", fmt.Errorf("%s (%q)", reason, child))
-		}
-		if err := verifySFTPDeleteParent(client, dir); err != nil {
-			return err
-		}
-		info, err := client.Lstat(wireRemotePath(child))
-		if err != nil {
-			return sftpPathError(child, err)
-		}
-		if info.Mode().Type() != entry.Mode().Type() {
-			return fmt.Errorf("remote deletion target %q changed during traversal", child)
-		}
-		if err := context.Cause(ctx); err != nil {
-			return err
-		}
-		if err := client.RemoveFile(child); err != nil {
-			return sftpCommitError(child, err)
-		}
-	}
-	if err := verifySFTPDeleteParent(client, dir); err != nil {
-		return err
-	}
-	if err := context.Cause(ctx); err != nil {
-		return err
-	}
-	if err := client.RemoveDirectory(dir); err != nil {
-		return sftpCommitError(dir, err)
-	}
-	return nil
 }

@@ -452,28 +452,20 @@ func (a *App) remoteCreateFile(ctx context.Context, req RemoteCreateFileRequest)
 	var before []byte
 	var beforeHash string
 	var dirs []string
-	var created bool
+	created := true
 	err = a.withRemoteSFTP(writeCtx, rt, func(ioCtx context.Context, client *sshclient.SFTPClient) error {
-		info, statErr := client.Lstat(wireRemotePath(cleanPath))
-		created = errors.Is(statErr, os.ErrNotExist)
-		if statErr != nil && !created {
-			return sftpPathError(cleanPath, statErr)
-		}
-		if info != nil && info.IsDir() {
-			return codedToolError("E_BAD_PATH", fmt.Errorf("%s is a directory; remote_create_file writes files only", cleanPath))
-		}
-		if !created {
-			if !req.Overwrite {
-				return remoteExists(cleanPath)
-			}
-			if existing, readErr := sftpReadText(client, cleanPath, 0); readErr == nil {
-				before = existing.Data
-				beforeHash = read.HashBytes(before)
-			}
-		}
 		var err error
 		dirs, err = sftpWriteFile(ioCtx, client, cleanPath, bytes.NewReader(encoded), remoteWriteOptions{
 			overwrite: req.Overwrite, mkdirs: true, size: int64(len(encoded)),
+			onExisting: func(target string, info os.FileInfo) {
+				created = false
+				if info.Size() <= maxReadFileBytes {
+					if existing, readErr := sftpReadCheckedText(client, target, 0, info); readErr == nil {
+						before = existing.Data
+						beforeHash = read.HashBytes(before)
+					}
+				}
+			},
 		})
 		return err
 	})
@@ -514,47 +506,51 @@ func (a *App) remoteDeletePath(ctx context.Context, req RemoteDeletePathRequest)
 	}
 	// Duplicates share a result. Children run before their requested parents.
 	plan := planDeleteExecution(targets)
-	execPaths := make([]string, 0, len(plan.order))
-	for _, rep := range plan.order {
-		execPaths = append(execPaths, clean[rep])
+	if !req.Recursive {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, min(time.Duration(len(plan.order))*remoteMetadataTimeout, 5*time.Minute))
+		defer cancel()
 	}
 
-	executed := make([]DeleteResult, len(clean))
-	deleteCtx, cancel := context.WithTimeout(ctx, min(time.Duration(len(execPaths))*remoteMetadataTimeout, 5*time.Minute))
-	defer cancel()
-	err = a.withRemoteSFTP(deleteCtx, rt, func(ioCtx context.Context, client *sshclient.SFTPClient) error {
+	prepared := make([]sftpDeletion, len(clean))
+	err = a.withRemoteSFTP(ctx, rt, func(_ context.Context, client *sshclient.SFTPClient) error {
 		if client.Win32OpenSSH {
 			return codedToolError("E_UNSUPPORTED", errors.New("Win32 OpenSSH SFTP cannot verify directory junctions for protected deletion"))
 		}
-		prepared := make([]sftpDeletion, len(execPaths))
-		for i, p := range execPaths {
-			var err error
-			prepared[i], err = prepareSFTPDeletion(client, p, req.Recursive)
+		for _, i := range plan.order {
+			item, err := prepareSFTPDeletion(client, clean[i], req.Recursive)
 			if err != nil {
 				return err
 			}
-		}
-		for i, item := range prepared {
-			p := execPaths[i]
-			slot := DeleteResult{Deleted: p, Path: p, ResolvedPath: item.resolved, Recursive: req.Recursive, OK: true, Absent: item.absent}
-			if !item.absent {
-				slot.WasSymlink = item.typeBits&os.ModeSymlink != 0
-				if item.typeBits.IsDir() {
-					slot.Kind = "directory"
-				} else {
-					slot.Kind = "file"
-				}
-				if err := item.execute(ioCtx, client); err != nil {
-					err = remoteSSHError(err)
-					slot.OK, slot.Error, slot.ErrorCode = false, err.Error(), toolErrorCode(err)
-				}
+			if windowsRemotePath(item.leaf) {
+				return codedToolError("E_UNSUPPORTED", errors.New("remote deletion requires a POSIX path and shell"))
 			}
-			executed[plan.order[i]] = slot
+			prepared[i] = item
 		}
 		return nil
 	})
 	if err != nil {
 		return DeletePathsResult{}, err
+	}
+
+	executed := make([]DeleteResult, len(clean))
+	var failed []string
+	for _, i := range plan.order {
+		item := prepared[i]
+		var err error
+		for _, p := range failed {
+			if p == item.leaf || strings.HasPrefix(p, item.leaf+"/") {
+				err = codedToolError("E_DELETE_BLOCKED", fmt.Errorf("skipped %q after deletion failed for %q", item.leaf, p))
+				break
+			}
+		}
+		if err == nil && !item.absent {
+			err = a.removeRemotePath(ctx, rt, item)
+		}
+		if err != nil {
+			failed = append(failed, item.leaf)
+		}
+		executed[i] = item.result(clean[i], req.Recursive, err)
 	}
 	result := DeletePathsResult{}
 	applyDeletePlanSlots(&result, plan, clean, executed)

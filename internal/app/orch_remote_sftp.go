@@ -160,15 +160,15 @@ func sftpFollowLeaf(client *sshclient.SFTPClient, leaf string) (string, os.FileI
 	return leaf, nil, fmt.Errorf("too many symbolic links resolving %q", leaf)
 }
 
-func sftpOpenRegular(client *sshclient.SFTPClient, p string, allowLink bool) (*sftp.File, os.FileInfo, error) {
-	stat := client.Lstat
-	if allowLink {
-		stat = client.Stat
-	}
-	info, err := stat(wireRemotePath(p))
+func sftpOpenRegular(client *sshclient.SFTPClient, p string) (*sftp.File, os.FileInfo, error) {
+	info, err := client.Lstat(wireRemotePath(p))
 	if err != nil {
 		return nil, nil, sftpPathError(p, err)
 	}
+	return sftpOpenChecked(client, p, info)
+}
+
+func sftpOpenChecked(client *sshclient.SFTPClient, p string, info os.FileInfo) (*sftp.File, os.FileInfo, error) {
 	if info.IsDir() {
 		return nil, nil, codedToolError("E_IS_DIRECTORY", fmt.Errorf("%s is a directory", p))
 	}
@@ -222,8 +222,25 @@ func (w *remoteBoundedWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// pkg/sftp WriteTo issues another FSTAT to tune parallelism. Small files
+// fit in one packet, so read directly while retaining the bounded writer.
+func copySFTPFile(file *sftp.File, size int64, dst io.Writer) (int64, error) {
+	if size <= 32*1024 {
+		return io.Copy(dst, struct{ io.Reader }{file})
+	}
+	return file.WriteTo(dst)
+}
+
 func sftpReadText(client *sshclient.SFTPClient, p string, tailLines int) (remoteRawFile, error) {
-	file, info, err := sftpOpenRegular(client, p, true)
+	info, err := client.Stat(wireRemotePath(p))
+	if err != nil {
+		return remoteRawFile{}, sftpPathError(p, err)
+	}
+	return sftpReadCheckedText(client, p, tailLines, info)
+}
+
+func sftpReadCheckedText(client *sshclient.SFTPClient, p string, tailLines int, info os.FileInfo) (remoteRawFile, error) {
+	file, info, err := sftpOpenChecked(client, p, info)
 	if err != nil {
 		return remoteRawFile{}, err
 	}
@@ -259,7 +276,7 @@ func sftpReadText(client *sshclient.SFTPClient, p string, tailLines int) (remote
 	} else {
 		var output bytes.Buffer
 		output.Grow(int(n))
-		if _, err := file.WriteTo(&remoteBoundedWriter{w: &output, left: maxReadFileBytes}); err != nil {
+		if _, err := copySFTPFile(file, info.Size(), &remoteBoundedWriter{w: &output, left: maxReadFileBytes}); err != nil {
 			if errors.Is(err, errRemoteSizeLimit) {
 				return remoteRawFile{}, remoteFileTooLarge(p, size)
 			}
@@ -285,7 +302,8 @@ type remoteWriteOptions struct {
 	mkdirs       bool
 	expectedHash string
 	size         int64
-	mode         os.FileMode
+	mode         *os.FileMode
+	onExisting   func(string, os.FileInfo)
 	mtime        time.Time
 }
 
@@ -299,7 +317,7 @@ func sftpCommitError(p string, err error) error {
 }
 
 func sftpCheckEditSnapshot(client *sshclient.SFTPClient, p, expected string) error {
-	file, info, err := sftpOpenRegular(client, p, false)
+	file, info, err := sftpOpenRegular(client, p)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) || toolErrorCode(err) == "E_NOT_REGULAR_FILE" || toolErrorCode(err) == "E_IS_DIRECTORY" {
 			return codedToolError("E_EDIT_CONFLICT", fmt.Errorf("%s changed before commit: %w", p, err))
@@ -309,7 +327,7 @@ func sftpCheckEditSnapshot(client *sshclient.SFTPClient, p, expected string) err
 	defer file.Close()
 	digest := sha256.New()
 	if info.Size() <= maxReadFileBytes {
-		_, err = file.WriteTo(&remoteBoundedWriter{w: digest, left: maxReadFileBytes})
+		_, err = copySFTPFile(file, info.Size(), &remoteBoundedWriter{w: digest, left: maxReadFileBytes})
 		if err != nil && !errors.Is(err, errRemoteSizeLimit) {
 			return err
 		}
@@ -336,7 +354,7 @@ func sftpWriteFile(ctx context.Context, client *sshclient.SFTPClient, p string, 
 		return nil, err
 	}
 	target := lexical
-	mode := options.mode
+	mode := os.FileMode(0o644)
 	if len(missing) == 0 {
 		info, statErr := client.Lstat(lexical)
 		if statErr == nil {
@@ -355,8 +373,9 @@ func sftpWriteFile(ctx context.Context, client *sshclient.SFTPClient, p string, 
 			if !info.Mode().IsRegular() {
 				return nil, codedToolError("E_NOT_REGULAR_FILE", fmt.Errorf("destination %s must be a regular file", p))
 			}
-			if mode == 0 {
-				mode = info.Mode().Perm()
+			mode = info.Mode().Perm()
+			if options.onExisting != nil {
+				options.onExisting(target, info)
 			}
 		} else if !errors.Is(statErr, os.ErrNotExist) {
 			return nil, sftpPathError(p, statErr)
@@ -364,8 +383,8 @@ func sftpWriteFile(ctx context.Context, client *sshclient.SFTPClient, p string, 
 			return nil, codedToolError("E_EDIT_CONFLICT", fmt.Errorf("%s disappeared before commit", p))
 		}
 	}
-	if mode == 0 {
-		mode = 0o644
+	if options.mode != nil {
+		mode = *options.mode
 	}
 	if len(missing) > 0 && !options.mkdirs {
 		return nil, sftpPathError(path.Dir(p), os.ErrNotExist)
