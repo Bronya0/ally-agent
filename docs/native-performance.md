@@ -161,6 +161,9 @@
 
 ## 已测收益与验证方式
 
+- 2026-12-31 的 Explore 案例（`ed7864fc`）中，外层列表把整组视为一行，组内只显示 8 行的滚动窗口仍挂载全部成员。旧实现每次刷新所属行都会销毁整组控件。24 条命令的离屏用例中，更新单条就销毁了 201 个节点。
+- 排查类似问题时，用 `go tool pprof -top -cum -alloc_space allocs.pprof` 从框架分配函数向上找触发重建的业务调用，再用 `go tool pprof -top -inuse_space heap.pprof` 查看存活堆。累计分配、GC 后存活堆和进程工作集分开报告，判断泄漏还需对比相同负载下多个时点的存活量。
+- 运行 `go test ./desktop -run '^TestCommandGroupUpdatesOnlyChangedMembers$' -count=1`。用 `tt.Remakes()` 的 `Retired` 检查单条更新是否销毁整组，同时验证同帧多条更新、兄弟行焦点和追加时的滚动跟随。该用例重复 20 次，修复前后测试路径的采样累计分配约为 114 MiB 和 38 MiB，仅供复现对照。
 - MyGo 1.0 套件分别测空闲保留式 Tick、真实文本增量、原生代码块更新和滚动卸载；新结果见本次 `.tmp/performance/` 报告，不与旧每帧重建口径直接换算。
 - 以下是 2026-11-07 在 Windows / i5-12600KF 上按旧版实现测得的历史数据，描述构造样例的索引、帧或保留堆成本，不代表整个进程占用或用户真实全天操作结果。
 - 11 万条消息（5000 轮、每轮 20 个 read）追加索引：参考全历史归属扫描约 8.38 ms、432 B/op、3 allocs/op，增量约 813 ns、336 B/op、2 allocs/op。
