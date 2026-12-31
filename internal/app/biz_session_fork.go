@@ -88,7 +88,8 @@ func forkSelectedInterrupted(history []openai.ChatCompletionMessage, index, entr
 		if interruptedReplyOutcome(m) != "" {
 			return true, true
 		}
-		if isRunStatusNotice(m) && strings.HasPrefix(m.Content, turnNoticeMarker("run-status")+"snapshot\nPrevious run (no reply needed) | completed at ") {
+		if m.Role == openai.ChatMessageRoleUser && (strings.HasPrefix(m.Content, completedRunMarker) ||
+			strings.HasPrefix(m.Content, turnNoticeMarker("run-status")+"snapshot\nPrevious run ")) {
 			return true, false
 		}
 		if isTranscriptContext(m) {

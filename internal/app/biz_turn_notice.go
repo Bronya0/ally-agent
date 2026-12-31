@@ -36,8 +36,7 @@ var turnNoticeKinds = []turnNoticeKind{
 	extraRootsTurnNotice,
 }
 
-// turnNoticePrefix opens every notice; the kind id and a space follow it, then
-// the state payload on the first line.
+// State notices put their payload on the header line. Completed runs use a standalone header.
 const turnNoticePrefix = "[ally-notice:"
 
 func turnNoticeMarker(id string) string { return turnNoticePrefix + id + "] " }
@@ -132,6 +131,9 @@ func turnNoticeMessage(k turnNoticeKind, cfg ConfigState) openai.ChatCompletionM
 func parseTurnNotice(m openai.ChatCompletionMessage) (id, payload string, ok bool) {
 	if m.Role != openai.ChatMessageRoleUser || !strings.HasPrefix(m.Content, turnNoticePrefix) {
 		return "", "", false
+	}
+	if strings.HasPrefix(m.Content, completedRunMarker) {
+		return "run-status", "snapshot", true
 	}
 	rest := m.Content[len(turnNoticePrefix):]
 	end := strings.Index(rest, "] ")

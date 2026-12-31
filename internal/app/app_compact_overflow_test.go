@@ -235,7 +235,7 @@ func TestRunChatRecoversFromContextTooLong(t *testing.T) {
 		t.Fatal("the raw over-window history must be rejected at least once")
 	}
 	history := app.loadSessionHistoryCopy("overflow-recovery")
-	if len(history) == 0 || !isRunStatusNotice(history[len(history)-1]) || !strings.Contains(history[len(history)-1].Content, "steps 1 |") {
+	if len(history) == 0 || !isRunStatusNotice(history[len(history)-1]) || !strings.Contains(history[len(history)-1].Content, " | 1 step | ") {
 		t.Fatalf("compaction and retries must not count as main agent steps: %+v", history)
 	}
 	events := recorder.compactedEvents()

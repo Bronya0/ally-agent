@@ -93,11 +93,10 @@ func TestMainRunSendsCompletedAtWithUsageOnNextRequest(t *testing.T) {
 		t.Fatalf("the answer and its completion notice were not saved in order: %+v", history)
 	}
 	notice := history[len(history)-1]
-	for _, want := range []string{"completed at " + stamp.Format(runCompletionMinute) + " |", "elapsed " + runStatusDuration(done["durationMs"].(int64)),
-		"model " + runStatusDuration(done["modelDurationMs"].(int64)), "steps 6", "input 72k / output 3k tokens", "cache 54k hit / 18k miss"} {
-		if !strings.Contains(notice.Content, want) {
-			t.Fatalf("saved notice did not match terminal event (%q): %q", want, notice.Content)
-		}
+	fields := strings.Split(strings.TrimPrefix(notice.Content, completedRunMarker), " | ")
+	if len(fields) != 4 || fields[0] != stamp.Format(runCompletionMinute) || fields[1] != runStatusDuration(done["durationMs"].(int64)) ||
+		fields[2] != "6 steps" || fields[3] != "72k input / 3k output tokens" {
+		t.Fatalf("saved notice did not match terminal event (%q): %v", notice.Content, done)
 	}
 	transcript := legacySessionSnapshot(session, history)
 	if len(transcript.Messages) != 2 || transcript.Messages[1]["content"] != "finished" {
@@ -235,9 +234,10 @@ func TestCompletedTurnNoticeUsesReadableUnits(t *testing.T) {
 	usage := &modelRunUsageTotals{input: 1_250_000, output: 999, hit: 1_000, miss: 350, calls: 2, unknown: 1,
 		modelDuration: 59*time.Second + 800*time.Millisecond}
 	notice := completedTurnNotice(finishedAt, (time.Hour + 2*time.Minute + 3*time.Second).Milliseconds(), 1, usage)
-	want := "[ally-notice:run-status] snapshot\nPrevious run (no reply needed) | completed at 2026-12-18T13:24+08:00 | elapsed 1h02m03s | model 1m00s | steps 1 | input 1.2m (partial) / output 999 tokens | cache 1k hit / 350 miss"
-	if notice.Content != want {
-		t.Fatalf("notice = %q, want %q", notice.Content, want)
+	fields := strings.Split(strings.TrimPrefix(notice.Content, completedRunMarker), " | ")
+	if !isRunStatusNotice(notice) || len(fields) != 4 || fields[0] != "2026-12-18 13:24" || fields[1] != "1h02m03s" ||
+		fields[2] != "1 step" || fields[3] != "1.2m (partial) input / 999 output tokens" {
+		t.Fatalf("unexpected status fields: %q", notice.Content)
 	}
 	for _, tc := range []struct {
 		ms   int64

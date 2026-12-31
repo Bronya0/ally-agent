@@ -1496,7 +1496,7 @@ func appendFrontendHistoryDelta(messages []openai.ChatCompletionMessage, backend
 func comparableMessageKey(role, content string) string {
 	role = strings.TrimSpace(role)
 	content = strings.TrimSpace(content)
-	if content == "" || (role == openai.ChatMessageRoleUser && strings.HasPrefix(content, turnNoticeMarker("run-status"))) {
+	if content == "" || isRunStatusNotice(openai.ChatCompletionMessage{Role: role, Content: content}) {
 		return ""
 	}
 	if role != openai.ChatMessageRoleUser && role != openai.ChatMessageRoleAssistant {

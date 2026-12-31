@@ -38,16 +38,17 @@ func completedTurnNotice(finishedAt time.Time, durationMS int64, steps int, usag
 	} else if usage.unknown > 0 {
 		input += " (partial)"
 	}
-	cache := "unknown"
-	if usage.hit+usage.miss > 0 {
-		cache = fmt.Sprintf("%s hit / %s miss", runStatusTokenCount(usage.hit), runStatusTokenCount(usage.miss))
+	unit := "steps"
+	if steps == 1 {
+		unit = "step"
 	}
-	text := fmt.Sprintf("Previous run (no reply needed) | completed at %s | elapsed %s | model %s | steps %d | input %s / output %s tokens | cache %s",
-		finishedAt.Format(runCompletionMinute), runStatusDuration(durationMS), runStatusDuration(usage.modelDuration.Milliseconds()), steps, input, runStatusTokenCount(usage.output), cache)
-	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: turnNoticeMarker("run-status") + "snapshot\n" + text}
+	text := fmt.Sprintf("%s | %s | %d %s | %s input / %s output tokens",
+		finishedAt.Format(runCompletionMinute), runStatusDuration(durationMS), steps, unit, input, runStatusTokenCount(usage.output))
+	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: completedRunMarker + text}
 }
 
-const runCompletionMinute = "2006-01-02T15:04Z07:00"
+const completedRunMarker = turnNoticePrefix + "run-status]\n"
+const runCompletionMinute = "2006-01-02 15:04"
 
 func runStatusDuration(ms int64) string {
 	if text := FormatDurationMS(ms); text != "" {
