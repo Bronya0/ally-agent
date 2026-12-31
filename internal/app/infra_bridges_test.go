@@ -151,11 +151,26 @@ func TestLimitedBufferTailUsesCutContext(t *testing.T) {
 			b := &limitedBuffer{limit: 16}
 			if rolling {
 				b.tail = newRollingBuffer(b.limit)
+				_, _ = b.Write([]byte(strings.Repeat("x", b.limit)))
 			}
 			_, _ = b.Write([]byte(tc.output))
 			if got := b.TailString(tc.size); got != tc.want {
 				t.Errorf("rolling=%v: %d-byte tail of % x = % x; want % x", rolling, tc.size, tc.output, got, tc.want)
 			}
+		}
+	}
+}
+
+func TestLimitedBufferTailAcrossFirstOverflow(t *testing.T) {
+	b := &limitedBuffer{limit: 8, tail: newRollingBuffer(6)}
+	for _, tc := range []struct{ chunk, tail string }{
+		{"abcdefgh", "cdefgh"},
+		{"i", "defghi"},
+		{"jkl", "ghijkl"},
+	} {
+		_, _ = b.Write([]byte(tc.chunk))
+		if got := b.TailString(6); got != tc.tail || b.String() != "abcdefgh" {
+			t.Fatalf("after %q: prefix=%q, tail=%q", tc.chunk, b.String(), got)
 		}
 	}
 }

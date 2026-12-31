@@ -40,6 +40,7 @@ import (
 // chat loop, not the pure file-reading algorithm in internal/tools/read.
 
 type readRangeRequest struct {
+	totalLines    int // shared by all ranges of a text snapshot
 	StartLine     int
 	EndLine       int
 	LineCount     int
@@ -596,12 +597,16 @@ func resolveReadFilePath(cfg ConfigState, requested string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return path, checkSensitiveRead(path)
+}
+
+func checkSensitiveRead(path string) error {
 	// 密钥/凭据位置不读：与命令围栏共用同一份判定（pathutil）——模型能把
 	// 密钥喂给下一个请求，而出网是开着的。
 	if blocked, reason := blockedSensitiveRead(path); blocked {
-		return "", codedToolError("E_PROTECTED_PATH", fmt.Errorf("安全围栏已拦截：这是密钥/凭据位置（%s），不读。\n检测到的目标：%s\n处理方式：确需该凭据请你自己手动查看；让 Ally 干活时用专门的工具（例如 ssh_cluster）。", reason, filepath.ToSlash(path)))
+		return codedToolError("E_PROTECTED_PATH", fmt.Errorf("安全围栏已拦截：这是密钥/凭据位置（%s），不读。\n检测到的目标：%s\n处理方式：确需该凭据请你自己手动查看；让 Ally 干活时用专门的工具（例如 ssh_cluster）。", reason, filepath.ToSlash(path)))
 	}
-	return path, nil
+	return nil
 }
 
 type readFileSnapshot func(ReadFileRequest) (ReadFileResult, error)
@@ -647,32 +652,34 @@ func (a *App) loadReadFileSnapshot(cfg ConfigState, req ReadFileRequest) (readFi
 		return nil, codedToolError("E_DOCUMENT_UNSUPPORTED",
 			fmt.Errorf("%s is an office/PDF document; read only supports plain text files. Convert it to Markdown first: load the ally-anydoc skill (e.g. npx -y @firecrawl/anydoc %s -o converted.md), then read converted.md", filepath.Base(path), filepath.Base(path)))
 	}
-	data, info, err := readTextFile(path)
+	data, info, err := read.ReadTextFileOrTail(path, req.StartLine < 0)
 	if err != nil {
-		if toolErrorCode(err) == "E_FILE_TOO_LARGE" && req.StartLine < 0 {
-			tail, size, tailErr := read.ReadTextTail(path)
-			if tailErr != nil {
-				return nil, tailErr
-			}
-			return func(rangeReq ReadFileRequest) (ReadFileResult, error) {
-				if rangeReq.StartLine >= 0 {
-					return ReadFileResult{}, err
-				}
-				return buildReadOnlyTailResult(displayPathForConfig(cfg, path), tail, size, -rangeReq.StartLine), nil
-			}, nil
-		}
 		return nil, err
 	}
-	text, ending, _ := normalizeText(data)
-	hash := read.HashBytes(data)
 	displayPath := displayPathForConfig(cfg, path)
-	return func(rangeReq ReadFileRequest) (ReadFileResult, error) {
-		return formatTextReadResult(displayPath, text, ending, hash, info.Size(), rangeReq)
+	size := info.Size()
+	text, ending, _ := normalizeText(data)
+	if size > read.MaxReadBytes {
+		return func(r ReadFileRequest) (ReadFileResult, error) {
+			if r.StartLine >= 0 {
+				return ReadFileResult{}, read.FileTooLarge(size)
+			}
+			return formatReadOnlyTail(displayPath, text, size, -r.StartLine), nil
+		}, nil
+	}
+	hash := read.HashBytes(data)
+	total := read.CountLines(text)
+	return func(r ReadFileRequest) (ReadFileResult, error) {
+		return formatTextReadResult(displayPath, text, ending, hash, size, total, r)
 	}, nil
 }
 
 func buildReadOnlyTailResult(path string, data []byte, size int64, lines int) ReadFileResult {
 	text, _, _ := normalizeText(data)
+	return formatReadOnlyTail(path, text, size, lines)
+}
+
+func formatReadOnlyTail(path, text string, size int64, lines int) ReadFileResult {
 	body := strings.TrimSuffix(text[read.LastLinesStart(text, lines):], "\n")
 	if len(body) > maxReadPreviewBytes {
 		body = tailString(body, maxReadPreviewBytes)
@@ -684,11 +691,12 @@ func buildReadOnlyTailResult(path string, data []byte, size int64, lines int) Re
 // buildTextReadResult formats an already decoded text snapshot.
 func buildTextReadResult(path string, data []byte, size int64, req ReadFileRequest) (ReadFileResult, error) {
 	text, ending, _ := normalizeText(data)
-	return formatTextReadResult(path, text, ending, read.HashBytes(data), size, req)
+	return formatTextReadResult(path, text, ending, read.HashBytes(data), size, read.CountLines(text), req)
 }
 
-func formatTextReadResult(path, text, ending, sha256Hex string, size int64, req ReadFileRequest) (ReadFileResult, error) {
+func formatTextReadResult(path, text, ending, sha256Hex string, size int64, total int, req ReadFileRequest) (ReadFileResult, error) {
 	preview, err := formatLineNumberReadPreviewRangeWithBudget(text, readRangeRequest{
+		totalLines:    total,
 		StartLine:     req.StartLine,
 		EndLine:       req.EndLine,
 		LineCount:     req.LineCount,
@@ -765,7 +773,10 @@ func formatLineNumberReadPreviewRangeWithBudget(content string, req readRangeReq
 	// Count visible lines without strings.Split. A split would allocate one
 	// string header per line (about 16 MiB for one million short lines) even
 	// when the caller requests only a tiny range near EOF.
-	total := read.CountLines(content)
+	total := req.totalLines
+	if total == 0 {
+		total = read.CountLines(content)
+	}
 
 	startLine := req.StartLine
 	if tailRequest {
@@ -833,7 +844,7 @@ func formatLineNumberReadPreviewRangeWithBudget(content string, req readRangeReq
 	}
 
 	var rangeStartOffset int
-	if tailRequest {
+	if total-start+1 < start-1 {
 		rangeStartOffset = read.LastLinesStart(content, total-start+1)
 	} else {
 		rangeStartOffset = read.LineStartOffset(content, start-1)

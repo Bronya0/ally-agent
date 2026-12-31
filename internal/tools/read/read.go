@@ -44,7 +44,13 @@ const MaxReadBytes = 32 * 1024 * 1024
 //     malformed/non-text UTF-16
 //   - E_NOT_UTF8: file is not valid UTF-8
 func ReadTextFile(path string) ([]byte, os.FileInfo, error) {
-	raw, info, err := ReadRawTextFile(path)
+	return ReadTextFileOrTail(path, false)
+}
+
+// ReadTextFileOrTail returns only the read-only tail for oversized files
+// when requested. The opened file's size distinguishes a tail from a full read.
+func ReadTextFileOrTail(path string, allowTail bool) ([]byte, os.FileInfo, error) {
+	raw, info, err := readRawTextFile(path, allowTail)
 	if err != nil {
 		return nil, info, err
 	}
@@ -52,9 +58,7 @@ func ReadTextFile(path string) ([]byte, os.FileInfo, error) {
 	return data, info, err
 }
 
-// ReadRawTextFile bounds the actual read, including files growing after Stat.
-// Editors retain these original bytes for encoding-preserving writes/rollback.
-func ReadRawTextFile(path string) ([]byte, os.FileInfo, error) {
+func openRegular(path string) (*os.File, os.FileInfo, error) {
 	pre, err := os.Stat(path)
 	if err != nil {
 		return nil, nil, toolerrors.PathError(path, err)
@@ -66,19 +70,66 @@ func ReadRawTextFile(path string) ([]byte, os.FileInfo, error) {
 	if err != nil {
 		return nil, nil, toolerrors.PathError(path, err)
 	}
-	defer f.Close()
 	info, err := f.Stat()
 	if err != nil {
+		f.Close()
 		return nil, nil, toolerrors.PathError(path, err)
 	}
+	if info.Mode().IsRegular() {
+		return f, info, nil
+	}
+	f.Close()
 	if info.IsDir() {
 		return nil, nil, toolerrors.New("E_IS_DIRECTORY", errors.New("path is a directory; use command to inspect its entries"))
 	}
-	if !info.Mode().IsRegular() {
-		return nil, nil, toolerrors.New("E_NOT_REGULAR_FILE", errors.New("path is not a regular file"))
+	return nil, nil, toolerrors.New("E_NOT_REGULAR_FILE", errors.New("path is not a regular file"))
+}
+
+// MatchesSnapshot verifies the exact bytes before commit or rollback without
+// allocating another full copy. Size alone cannot detect same-length changes.
+func MatchesSnapshot(path string, expected []byte) bool {
+	f, info, err := openRegular(path)
+	if err != nil {
+		return false
 	}
+	defer f.Close()
+	if info.Size() != int64(len(expected)) || len(expected) > MaxReadBytes {
+		return false
+	}
+	buf := make([]byte, min(len(expected)+1, 64*1024))
+	for len(expected) > 0 {
+		chunk := buf[:min(len(buf), len(expected))]
+		if _, err := io.ReadFull(f, chunk); err != nil || !bytes.Equal(chunk, expected[:len(chunk)]) {
+			return false
+		}
+		expected = expected[len(chunk):]
+	}
+	n, err := f.Read(buf[:1])
+	return n == 0 && err == io.EOF
+}
+
+// ReadRawTextFile returns original bytes for encoding-preserving writes and rollback.
+func ReadRawTextFile(path string) ([]byte, os.FileInfo, error) {
+	return readRawTextFile(path, false)
+}
+
+// FileTooLarge reports the normal read limit even when another range of
+// the same file was served from a read-only tail.
+func FileTooLarge(size int64) error {
+	return toolerrors.Newf("E_FILE_TOO_LARGE", "file is too large: %d bytes (max %d); use tailLines to read the end of a file this size", size, MaxReadBytes)
+}
+
+func readRawTextFile(path string, allowTail bool) ([]byte, os.FileInfo, error) {
+	f, info, err := openRegular(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer f.Close()
 	if info.Size() > MaxReadBytes {
-		return nil, nil, toolerrors.Newf("E_FILE_TOO_LARGE", "file is too large: %d bytes (max %d); use tailLines to read the end of a file this size", info.Size(), MaxReadBytes)
+		if allowTail {
+			return readRawTail(f, info)
+		}
+		return nil, nil, FileTooLarge(info.Size())
 	}
 	// Leave room for ReadFrom's final EOF probe without growing the buffer.
 	// Stat is only a sizing hint; the read limit still guards growing files.
@@ -88,6 +139,11 @@ func ReadRawTextFile(path string) ([]byte, os.FileInfo, error) {
 	}
 	data := buf.Bytes()
 	if len(data) > MaxReadBytes {
+		if allowTail {
+			if current, err := f.Stat(); err == nil && current.Size() > MaxReadBytes {
+				return readRawTail(f, current)
+			}
+		}
 		return nil, nil, toolerrors.Newf("E_FILE_TOO_LARGE", "file grew past %d bytes while reading", MaxReadBytes)
 	}
 	return data, info, nil
@@ -95,41 +151,22 @@ func ReadRawTextFile(path string) ([]byte, os.FileInfo, error) {
 
 const MaxTailBytes = 128 * 1024
 
-// ReadTextTail is a read-only escape hatch for large UTF-8 logs. It never
-// loads/hashes the entire file and is read-only.
-func ReadTextTail(path string) ([]byte, int64, error) {
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, 0, toolerrors.PathError(path, err)
+func readRawTail(f *os.File, info os.FileInfo) ([]byte, os.FileInfo, error) {
+	var header [2]byte
+	if _, err := f.ReadAt(header[:], 0); err != nil {
+		return nil, nil, err
 	}
-	if !info.Mode().IsRegular() {
-		return nil, 0, errors.New("tail requires a regular file")
+	if header == [2]byte{0xff, 0xfe} || header == [2]byte{0xfe, 0xff} {
+		return nil, nil, toolerrors.New("E_FILE_TOO_LARGE", errors.New("large-file tails require UTF-8; convert this UTF-16 log before reading"))
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, 0, err
+	data := make([]byte, MaxTailBytes)
+	if _, err := f.ReadAt(data, info.Size()-MaxTailBytes); err != nil {
+		return nil, nil, err
 	}
-	defer f.Close()
-	header := make([]byte, 2)
-	_, _ = f.ReadAt(header, 0)
-	if (header[0] == 0xff && header[1] == 0xfe) || (header[0] == 0xfe && header[1] == 0xff) {
-		return nil, 0, toolerrors.New("E_FILE_TOO_LARGE", errors.New("large-file tails require UTF-8; convert this UTF-16 log before reading"))
+	for len(data) > 0 && !utf8.RuneStart(data[0]) {
+		data = data[1:]
 	}
-	offset := max(int64(0), info.Size()-MaxTailBytes)
-	if _, err = f.Seek(offset, io.SeekStart); err != nil {
-		return nil, 0, err
-	}
-	data, err := io.ReadAll(io.LimitReader(f, MaxTailBytes))
-	if err != nil {
-		return nil, 0, err
-	}
-	if offset > 0 {
-		for len(data) > 0 && !utf8.RuneStart(data[0]) {
-			data = data[1:]
-		}
-	}
-	data, err = DecodeTextBytes(data)
-	return data, info.Size(), err
+	return data, info, nil
 }
 
 // EncodeLike restores the source encoding, BOM and line endings. The edit

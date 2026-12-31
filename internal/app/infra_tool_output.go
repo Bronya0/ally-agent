@@ -115,13 +115,13 @@ func retainToolTextOutput(workspace, output string) toolTextOutput {
 		r.OutputWarning = "No workspace available to retain the complete result."
 		return r
 	}
-	buf := &limitedBuffer{limit: maxModelToolOutput, tail: newRollingBuffer(maxModelToolOutput)}
+	buf := &limitedBuffer{limit: maxModelToolOutput}
 	tw := &teeWriter{primary: buf, spillDir: filepath.Join(workspace, ".tmp", "command-logs")}
 	buf.onTruncate = tw.startSpill
 	// Hide strings.Reader.WriteTo, which sends the whole string through a
 	// single []byte conversion when the destination isn't a StringWriter.
 	_, _ = io.Copy(tw, struct{ io.Reader }{strings.NewReader(output)})
-	r.OutputFilePath, r.OutputFileBytes = finalizeCommandSpill(tw, buf)
+	r.OutputFilePath, r.OutputFileBytes = finalizeCommandSpill(tw)
 	r.OutputWarning = commandLogWarning(tw, buf)
 	r.OutputFileIncomplete = r.OutputWarning != ""
 	return r

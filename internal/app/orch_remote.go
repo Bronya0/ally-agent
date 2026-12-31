@@ -577,7 +577,7 @@ func (a *App) remoteRunCommand(ctx context.Context, req RemoteRunCommandRequest)
 	}
 	cfg := a.remoteConnectionConfig(rt)
 	key, version := a.remotePoolIdentity(rt, cfg)
-	buf := &limitedBuffer{limit: maxToolOutput, tail: newRollingBuffer(maxToolOutput)}
+	buf := &limitedBuffer{limit: maxToolOutput, tail: newRollingBuffer(modelToolTailBytes)}
 	writer := &teeWriter{primary: buf}
 	if workspace := a.remoteLocalWorkspace(ctx); workspace != "" {
 		writer.spillDir = filepath.Join(workspace, ".tmp", "command-logs")
@@ -593,13 +593,13 @@ func (a *App) remoteRunCommand(ctx context.Context, req RemoteRunCommandRequest)
 	if err != nil && !status.Started && !unknown {
 		return CommandResult{}, remoteSSHError(fmt.Errorf("ssh %s: %w", rt.Host, err))
 	}
-	logPath, logSize := finalizeCommandSpill(writer, buf)
+	output, logPath, logSize := finishCommandOutput(writer)
 	logWarning := commandLogWarning(writer, buf)
 	result := CommandResult{
 		Command: req.Command, RemoteAlias: rt.Raw, Shell: status.Shell, ShellPath: status.Shell,
 		ExitCode: status.ExitCode, ExitSignal: status.Signal, DurationMS: status.Duration.Milliseconds(),
 		TimedOut: status.TimedOut, Cancelled: status.Cancelled, Truncated: buf.truncated,
-		Output: commandOutputPreview(buf, logPath), OutputFilePath: logPath, OutputFileBytes: logSize,
+		Output: output, OutputFilePath: logPath, OutputFileBytes: logSize,
 		OutputFileLocal: logPath != "", OutputFileIncomplete: logWarning != "" || unknown, OutputWarning: logWarning,
 		RemoteExitUnconfirmed: unknown,
 	}

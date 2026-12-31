@@ -3572,7 +3572,7 @@ func TestFinalizeCommandSpillClosesFileAndReportsPath(t *testing.T) {
 	if _, err := buf.Write([]byte("0123456789abcdef")); err != nil {
 		t.Fatal(err)
 	}
-	path, size := finalizeCommandSpill(tw, buf)
+	path, size := finalizeCommandSpill(tw)
 	if path == "" || size != 16 {
 		t.Fatalf("expected full-output spill of 16 bytes, got path=%q size=%d", path, size)
 	}

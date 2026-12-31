@@ -294,3 +294,24 @@ func TestEncodeLikeDoesNotSilentlyRepairUnpairedSurrogates(t *testing.T) {
 		}
 	}
 }
+
+func TestMatchesSnapshotChecksExactBytes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "original.txt")
+	data := bytes.Repeat([]byte("0123456789"), 15000)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !MatchesSnapshot(path, data) || MatchesSnapshot(path, data[:len(data)-1]) || MatchesSnapshot(path, append(data, 'x')) {
+		t.Fatal("snapshot length check failed")
+	}
+	data[len(data)-1] = 'x'
+	if MatchesSnapshot(path, data) {
+		t.Fatal("missed a same-length change at the end of a multi-chunk file")
+	}
+	if err := os.Truncate(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if !MatchesSnapshot(path, nil) || MatchesSnapshot(filepath.Dir(path), nil) {
+		t.Fatal("empty file was not distinguished from a directory")
+	}
+}

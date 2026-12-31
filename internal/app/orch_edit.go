@@ -30,6 +30,7 @@ type preparedFileEdit struct {
 	display string
 	before  []byte
 	after   []byte
+	changed bool
 	perm    os.FileMode
 	result  EditResult
 }
@@ -75,14 +76,11 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 	if err != nil {
 		return MultiEditResult{}, err
 	}
-	if _, err := workspaceRoots(cfg); err != nil {
-		return MultiEditResult{}, err
-	}
 	prepared := make([]preparedFileEdit, 0, len(plan.Files))
 	for i, filePlan := range plan.Files {
 		file := filePlan.Edit
 		resolved := filePlan.ResolvedPath
-		if _, err := resolveReadFilePath(cfg, resolved); err != nil {
+		if err := checkSensitiveRead(resolved); err != nil {
 			return MultiEditResult{}, withEditFileError(file.Path, err)
 		}
 		rawBefore, info, err := read.ReadRawTextFile(resolved)
@@ -111,7 +109,8 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 		}
 		diff, removed, added := edit.GenerateEditDiffPreviewWithCounts(text, applied.Content, maxToolOutput)
 		classification := "edit"
-		if bytes.Equal(after, rawBefore) {
+		changed := !bytes.Equal(after, rawBefore)
+		if !changed {
 			classification = "noop"
 		} else if len(after) > len(rawBefore) {
 			classification = "addition"
@@ -124,6 +123,7 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 			display: display,
 			before:  rawBefore,
 			after:   after,
+			changed: changed,
 			perm:    info.Mode().Perm(),
 			result: EditResult{
 				Path:              display,
@@ -153,8 +153,7 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 		var rollbackErrors []string
 		for i := len(committed) - 1; i >= 0; i-- {
 			item := prepared[committed[i]]
-			current, _, err := read.ReadRawTextFile(item.path)
-			if err != nil || !bytes.Equal(current, item.after) {
+			if !read.MatchesSnapshot(item.path, item.after) {
 				rollbackErrors = append(rollbackErrors, item.display+": changed again; rollback skipped to preserve concurrent edits")
 				continue
 			}
@@ -168,11 +167,10 @@ func (a *App) editFiles(ctx context.Context, cfg ConfigState, files []FileTextEd
 		return nil
 	}
 	for i, item := range prepared {
-		if bytes.Equal(item.before, item.after) {
+		if !item.changed {
 			continue
 		}
-		current, _, err := read.ReadRawTextFile(item.path)
-		if err != nil || !bytes.Equal(current, item.before) {
+		if !read.MatchesSnapshot(item.path, item.before) {
 			rollbackErr := rollback()
 			msg := fmt.Sprintf("file changed before commit: %s; inspect the current contents before retrying", item.display)
 			if rollbackErr != nil {

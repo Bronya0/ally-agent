@@ -447,7 +447,8 @@ func planLocalEditBatch(cfg ConfigState, files []FileTextEdits, mode localEditPl
 		})
 	}
 
-	if mode == localEditPlanForExecution {
+	// Only merged calls can exceed a per-file limit after initial validation.
+	if mode == localEditPlanForExecution && len(plan.Files) < len(files) {
 		for _, file := range plan.Files {
 			if err := validateModelEditToolRequest([]FileTextEdits{file.Edit}); err != nil {
 				return localEditBatchPlan{}, withEditFileError(file.Edit.Path, err)

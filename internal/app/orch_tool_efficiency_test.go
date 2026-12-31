@@ -85,7 +85,7 @@ func TestCommandPreviewRetainsFullOutputAndActualTail(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			output := "COMMAND_START\n" + tc.text + "\nFINAL_ERROR: build failed"
-			buf := &limitedBuffer{limit: maxToolOutput}
+			buf := &limitedBuffer{limit: maxToolOutput, tail: newRollingBuffer(commandOutputStreamingTailBytes)}
 			tw := &teeWriter{primary: buf, spillDir: t.TempDir()}
 			buf.onTruncate = tw.startSpill
 			// Multiple writes cover the transition from prefix capture to spill.
@@ -95,12 +95,11 @@ func TestCommandPreviewRetainsFullOutputAndActualTail(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			path, size := finalizeCommandSpill(tw, buf)
+			preview, path, size := finishCommandOutput(tw)
 			full, err := os.ReadFile(path)
 			if err != nil || string(full) != output || size != int64(len(output)) {
 				t.Fatalf("full output must be retrievable: path=%q size=%d err=%v", path, size, err)
 			}
-			preview := commandOutputPreview(buf, path)
 			if !utf8.ValidString(preview) || len(preview) > maxToolOutput {
 				t.Fatalf("preview must stay bounded UTF-8: bytes=%d", len(preview))
 			}
@@ -119,14 +118,14 @@ func TestCommandPreviewRetainsFullOutputAndActualTail(t *testing.T) {
 
 func TestCommandSpillSkipsOutputThatFitsModel(t *testing.T) {
 	for _, output := range []string{"small output", strings.Repeat("中", maxModelToolOutput/3)} {
-		buf := &limitedBuffer{limit: maxToolOutput}
+		buf := &limitedBuffer{limit: maxToolOutput, tail: newRollingBuffer(commandOutputStreamingTailBytes)}
 		dir := t.TempDir()
 		tw := &teeWriter{primary: buf, spillDir: dir}
 		buf.onTruncate = tw.startSpill
 		_, _ = tw.Write([]byte(output))
-		path, size := finalizeCommandSpill(tw, buf)
+		preview, path, size := finishCommandOutput(tw)
 		entries, err := os.ReadDir(dir)
-		if err != nil || path != "" || size != 0 || len(entries) != 0 || commandOutputPreview(buf, path) != output {
+		if err != nil || path != "" || size != 0 || len(entries) != 0 || preview != output {
 			t.Fatalf("output fitting the model should remain unchanged without a log: path=%q size=%d err=%v", path, size, err)
 		}
 	}

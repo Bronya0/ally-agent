@@ -93,25 +93,16 @@ func defaultConfigState() ConfigState {
 	return cfg
 }
 
-// detectedGitBashPath 缓存 Windows Git Bash 自动探测结果。mergeConfig 名义
-// 上是纯函数却会在每次请求时被 effectiveConfig() 调用，直接探测等于把磁盘
-// IO 埋进配置合并热路径；探测只依赖安装环境（不依赖用户配置），进程内
-// 缓存一次即可。用户手动设置的 gitBashPath 仍每次校验，不受此缓存影响。
+// Auto-detect once. Config merges must not search the filesystem. The
+// selected executable and Git installation are checked again at launch.
 var detectedGitBashPath = sync.OnceValue(func() string {
 	path, _ := findWindowsBash("")
 	return path
 })
 
-// resolveGitBashPath 把用户配置的 gitBashPath 解析为可执行的 shell 路径：
-// 手动配置优先且每次校验（用户可能修复路径后立即生效）；未配置时回落到
-// 进程内缓存一次的自动探测结果。
 func resolveGitBashPath(configured string) string {
-	if detected, _ := findWindowsBash(configured); detected != "" {
-		return detected
-	}
-	if strings.TrimSpace(configured) != "" {
-		// 用户配置存在但无效：保留原值，让启动警告与设置页能提示修复。
-		return configured
+	if path := strings.TrimSpace(configured); path != "" {
+		return path
 	}
 	if goruntime.GOOS == "windows" {
 		return detectedGitBashPath()
@@ -780,10 +771,10 @@ func (a *App) saveSettingsConfig(update func(*ConfigState) error) error {
 
 	// Validate gitBashPath on Windows: if set but invalid, warn the user.
 	if goruntime.GOOS == "windows" && gitBashPath != "" {
-		if info, err := os.Stat(resolveGitBashPath(gitBashPath)); err != nil || info.IsDir() {
+		if existingGitBashPath(gitBashPath) == "" {
 			a.emit("config:warning", map[string]any{
 				"field":   "gitBashPath",
-				"message": "The configured Git Bash path does not exist or is a directory. command will fall back to auto-detection or PowerShell.",
+				"message": "The configured Git Bash executable or its Git installation could not be found. Commands will use auto-detection or PowerShell.",
 			})
 		}
 	}

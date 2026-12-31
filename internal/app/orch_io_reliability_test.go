@@ -323,10 +323,14 @@ func TestLargeLogTailLocalAndRemoteShareReadOnlyContract(t *testing.T) {
 	if err := os.WriteFile(p, []byte(strings.Repeat("log line\n", 4*1024*1024)+"FINAL_ERROR\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	local, err := a.readFileWithConfig(a.config, ReadFileRequest{Path: "big.log", StartLine: -10})
-	if err != nil {
-		t.Fatal(err)
+	batch, err := a.batchReadFilesWithContext(t.Context(), a.config, BatchReadRequest{Files: []BatchReadFileRequest{
+		{Path: "big.log"}, {Path: "big.log", TailLines: 10}, {Path: "big.log", TailLines: 1},
+	}})
+	if err != nil || len(batch.Files) != 3 || batch.Files[0].ErrorCode != "E_FILE_TOO_LARGE" ||
+		batch.Files[2].Editable || !strings.HasSuffix(batch.Files[2].Content, "FINAL_ERROR") || strings.Contains(batch.Files[2].Content, "log line") {
+		t.Fatalf("mixed full and tail reads: %+v, %v", batch, err)
 	}
+	local := batch.Files[1]
 	server, alias, remotePath := newSFTPTestApp(t)
 	result, err := server.remoteReadFile(t.Context(), RemoteReadFileRequest{Alias: alias, Files: []BatchReadFileRequest{{Path: remotePath(p), TailLines: 10}}})
 	if err != nil || len(result.Files) != 1 || result.Files[0].Error != "" {
@@ -374,8 +378,8 @@ func TestCommandLogFailureKeepsTailAndReportsPartial(t *testing.T) {
 	if err != nil {
 		t.Fatal("capture failure must not break the child pipe")
 	}
-	p, _ := finalizeCommandSpill(tw, buf)
-	r := CommandResult{Output: commandOutputPreview(buf, p), OutputFilePath: p, OutputWarning: commandLogWarning(tw, buf), OutputFileIncomplete: true}
+	preview, p, _ := finishCommandOutput(tw)
+	r := CommandResult{Output: preview, OutputFilePath: p, OutputWarning: commandLogWarning(tw, buf), OutputFileIncomplete: true}
 	model := renderCommandResultForModel(r)
 	if r.OutputWarning == "" || !strings.Contains(model, "FINAL_ERROR") || !strings.Contains(model, ` partial="`) || strings.Contains(model, ` full="`) {
 		t.Fatalf("dishonest or stale output: %s", model)

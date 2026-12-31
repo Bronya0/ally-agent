@@ -29,7 +29,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"ally-dev/internal/tools/pathutil"
 	"ally-dev/internal/tools/read"
@@ -553,7 +552,7 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 	if goruntime.GOOS == "windows" && shell.name == "bash" {
 		cmd.Env = gitBashLocaleEnvironment(cmd.Env)
 	}
-	buf := &limitedBuffer{limit: maxToolOutput, tail: newRollingBuffer(maxToolOutput)}
+	buf := &limitedBuffer{limit: maxToolOutput, tail: newRollingBuffer(commandOutputStreamingTailBytes)}
 	// 完整输出延迟落盘：仅在内存缓冲首次溢出时创建工作区 .tmp/command-logs 下的 spill 文件，
 	// 把已缓冲前缀写入后继续边跑边写；未截断的小输出全程不碰磁盘。
 	tw := &teeWriter{primary: buf, spillDir: filepath.Join(root, ".tmp", "command-logs")}
@@ -676,14 +675,14 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 	}
 	close(outputDone)
 	outputWG.Wait()
-	outputFilePath, outputFileSize := finalizeCommandSpill(tw, buf)
+	output, outputFilePath, outputFileSize := finishCommandOutput(tw)
 	duration := time.Since(started).Milliseconds()
 	result := CommandResult{
 		Command:         req.Command,
 		Cwd:             filepath.ToSlash(cwd),
 		Shell:           shell.name,
 		ShellPath:       shell.path,
-		Output:          commandOutputPreview(buf, outputFilePath),
+		Output:          output,
 		ExitCode:        0,
 		TimedOut:        timedOut,
 		Cancelled:       parent.Err() != nil,
@@ -708,16 +707,25 @@ func (a *App) runCommandWithTimer(parent context.Context, cfg ConfigState, req C
 	return result, nil
 }
 
-// finalizeCommandSpill retains full output whenever the model would lose its
-// middle: reuse the overflow spill, or save the still-complete memory buffer.
-// Callers must invoke it only once the command path
-// stopped writing through the teeWriter. The process and its output pipes
-// have finished before the log is closed and published.
-func finalizeCommandSpill(tw *teeWriter, buf *limitedBuffer) (string, int64) {
-	retain := buf.truncated || len(decodeConsoleOutput(buf.String())) > maxModelToolOutput
-	if retain && tw.spill == nil && !buf.truncated {
-		tw.startSpill([]byte(buf.String()))
+// Call after stdout and stderr have drained. Reuse the decoded prefix for
+// both the retention decision and the preview. Logs always receive raw bytes.
+func finishCommandOutput(tw *teeWriter) (output, path string, size int64) {
+	buf := tw.primary
+	raw := buf.String()
+	output = decodeConsoleOutput(raw)
+	if !buf.truncated && len(output) > maxModelToolOutput {
+		tw.startSpill([]byte(raw))
 	}
+	path, size = finalizeCommandSpill(tw)
+	if buf.truncated {
+		const marker = "\n\n[... output omitted ...]\n\n"
+		tail := decodeConsoleOutput(buf.TailString(modelToolTailBytes))
+		output = utf8Prefix(output, maxToolOutput-len(tail)-len(marker)) + marker + tail
+	}
+	return output, path, size
+}
+
+func finalizeCommandSpill(tw *teeWriter) (string, int64) {
 	f := tw.spill
 	if f == nil {
 		return "", 0
@@ -726,10 +734,6 @@ func finalizeCommandSpill(tw *teeWriter, buf *limitedBuffer) (string, int64) {
 	defer releaseCommandLog(name)
 	if err := f.Close(); err != nil && tw.spillErr == nil {
 		tw.spillErr = err
-	}
-	if !retain {
-		_ = os.Remove(name)
-		return "", 0
 	}
 	// On codepage-936 systems the full output is commonly GBK while the
 	// model-facing cap keeps UTF-8 in memory; rewrite the spill as UTF-8 so
@@ -753,42 +757,6 @@ func commandLogWarning(tw *teeWriter, buf *limitedBuffer) string {
 		return ""
 	}
 	return "Full output could not be retained: " + utf8Prefix(err.Error(), 512) + ". The preview keeps the actual recent output; do not repeat side effects to recover logs."
-}
-
-// commandOutputPreview replaces the end of an overflowing prefix with the true
-// final output. Read only a bounded tail from the finalized UTF-8 spill; the
-// existing model compactor will then keep the command's actual final errors.
-func commandOutputPreview(buf *limitedBuffer, outputFilePath string) string {
-	output := decodeConsoleOutput(buf.String())
-	if buf.truncated && buf.tail != nil {
-		const marker = "\n\n[... output omitted ...]\n\n"
-		tail := decodeConsoleOutput(buf.TailString(modelToolTailBytes))
-		return utf8Prefix(output, maxToolOutput-len(tail)-len(marker)) + marker + tail
-	}
-	if !buf.truncated || outputFilePath == "" {
-		return output
-	}
-	f, err := os.Open(outputFilePath)
-	if err != nil {
-		return output
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil {
-		return output
-	}
-	offset := info.Size() - int64(modelToolTailBytes+utf8.UTFMax)
-	if offset < 0 {
-		offset = 0
-	}
-	tail := make([]byte, modelToolTailBytes+utf8.UTFMax)
-	n, err := f.ReadAt(tail, offset)
-	if err != nil && err != io.EOF {
-		return output
-	}
-	text := tailString(string(tail[:n]), modelToolTailBytes)
-	const marker = "\n\n[... output omitted; full log saved ...]\n\n"
-	return utf8Prefix(output, maxToolOutput-len(text)-len(marker)) + marker + text
 }
 
 // teeWriter mirrors command output to the capped buffer and, once the buffer
@@ -979,10 +947,10 @@ type shellInvocation struct {
 // On Linux/macOS it uses bash -c directly and ignores configuredPath.
 func commandShell(command, configuredPath string) shellInvocation {
 	if goruntime.GOOS == "windows" {
-		if bashPath, bashName := findWindowsBash(configuredPath); bashPath != "" {
-			return shellInvocation{name: bashName, path: bashPath, args: []string{"-c", command}}
+		shell := windowsShellInfo(configuredPath)
+		if shell.name == "bash" {
+			return shellInvocation{name: shell.name, path: shell.path, args: []string{"-c", command}}
 		}
-		shell := windowsPowerShell()
 		return shellInvocation{
 			name: shell.name,
 			path: shell.path,
@@ -1124,7 +1092,7 @@ func windowsShellInfo(configuredPath string) shellBinary {
 	if goruntime.GOOS != "windows" {
 		return shellBinary{name: "bash", path: "bash"}
 	}
-	if bashPath, _ := findWindowsBash(configuredPath); bashPath != "" {
+	if bashPath, _ := findWindowsBash(resolveGitBashPath(configuredPath)); bashPath != "" {
 		return shellBinary{name: "bash", path: bashPath}
 	}
 	return windowsPowerShell()

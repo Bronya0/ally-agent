@@ -66,7 +66,11 @@ func (b *limitedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.total += int64(len(p))
-	if b.tail != nil {
+	// Before overflow the prefix already contains the entire tail.
+	if b.tail != nil && (b.truncated || len(p) > b.limit-b.buf.Len()) {
+		if !b.truncated {
+			_, _ = b.tail.Write(b.buf.Bytes())
+		}
 		_, _ = b.tail.Write(p)
 	}
 	if b.limit <= 0 {
@@ -143,7 +147,7 @@ func (b *limitedBuffer) TailString(n int) string {
 		return ""
 	}
 	b.mu.Lock()
-	if b.tail != nil {
+	if b.truncated && b.tail != nil {
 		text, _, _ := b.tail.TailSnapshot(n)
 		b.mu.Unlock()
 		return text
