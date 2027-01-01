@@ -388,16 +388,16 @@ func (a *App) ForkSession(req ForkSessionRequest) (SessionSnapshot, error) {
 	if err = record.setPresentation(snapshot); err != nil {
 		return SessionSnapshot{}, err
 	}
-	a.sessionMu.Lock()
+	defer a.sessionRecordsMu.lock(id)()
+	defer a.beginSessionIndexMutation()()
 	path := a.sessionSnapshotPath(id)
 	err = writeDiskSessionRecord(path, record)
 	if err == nil {
-		err = a.upsertSessionIndexLocked(sessionIndexEntryFromSnapshot(snapshot))
+		err = a.upsertSessionIndex(sessionIndexEntryFromSnapshot(snapshot))
 		if err != nil {
 			_ = os.Remove(path)
 		}
 	}
-	a.sessionMu.Unlock()
 	if err != nil {
 		return SessionSnapshot{}, fmt.Errorf("save fork: %w", err)
 	}

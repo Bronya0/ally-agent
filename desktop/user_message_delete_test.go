@@ -131,7 +131,7 @@ func TestDeletePromptLocatesRepeatedQuestionsAfterSummary(t *testing.T) {
 		}
 		conv.Messages = append(conv.Messages, searchMessage("user", "repeat"))
 		a.confirmDeleteUserMessage(a.deletePrompt)
-		if conv.deletingHistory || a.persistTail != nil {
+		if conv.deletingHistory || len(a.persistTails) != 0 {
 			t.Fatal("started a destructive write with a stale prompt position")
 		}
 	}

@@ -646,13 +646,10 @@ func (a *desktop) confirmDeleteUserMessage(d *deletePromptState) {
 		return
 	}
 	t.deletingHistory = true
-	previous, done := a.persistTail, make(chan struct{})
-	a.persistTail = done
+	previous, done := a.reserveSessionWrites(t.ID)
 	go func() {
 		defer close(done)
-		if previous != nil {
-			<-previous
-		}
+		waitSessionWrites(previous)
 		_, err := a.core.TruncateSessionHistory(request)
 		a.win.Update(func() {
 			if a.finishChatHistoryDeletion(t, index, err) {

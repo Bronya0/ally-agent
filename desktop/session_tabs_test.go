@@ -127,7 +127,7 @@ func TestClearingSavedDraftSurvivesSessionEviction(t *testing.T) {
 				tab.Messages = []map[string]any{{"role": "user", "content": "kept"}}
 			}
 			a.persist(tab)
-			<-a.persistTail
+			<-a.persistTails[tab.ID]
 			if saved, err := a.core.LoadSession(tab.ID); err != nil || saved.Draft != tab.Draft {
 				t.Fatalf("failed to seed saved draft: %q, %v", saved.Draft, err)
 			}
@@ -138,7 +138,7 @@ func TestClearingSavedDraftSurvivesSessionEviction(t *testing.T) {
 				a.rememberSession(tab)
 				a.rememberSession(&conversation{ID: "next", Workspace: tab.Workspace})
 			}
-			<-a.persistTail
+			<-a.persistTails[tab.ID]
 			saved, err := a.core.LoadSession(tab.ID)
 			if err != nil || saved.Draft != "" || len(saved.Messages) != len(tab.Messages) {
 				t.Fatalf("reopening after eviction: draft=%q messages=%d err=%v", saved.Draft, len(saved.Messages), err)
@@ -239,8 +239,8 @@ func TestClosingDraftOnlyTabPublishesRecoverableSession(t *testing.T) {
 		}
 	}()
 	a.detachWorkspaceTab(0)
-	if a.persistTail != nil {
-		<-a.persistTail
+	if a.persistTails[draft.ID] != nil {
+		<-a.persistTails[draft.ID]
 	}
 	if a.current() != next || len(a.tabs) != 1 || a.openSessions[draft.ID] != draft {
 		t.Fatal("fixture did not close the draft tab")
@@ -262,10 +262,10 @@ func TestClosingDraftOnlyTabPublishesRecoverableSession(t *testing.T) {
 	if err != nil || saved.Draft != draft.Draft || len(saved.Messages) != 0 {
 		t.Fatalf("recoverable draft=%q messages=%d err=%v", saved.Draft, len(saved.Messages), err)
 	}
-	previous := a.persistTail
+	previous := a.persistTails[draft.ID]
 	a.rememberSession(draft)
 	a.rememberSession(&conversation{ID: "empty", Workspace: workspace})
-	if a.persistTail != previous {
+	if a.persistTails[draft.ID] != previous {
 		t.Fatal("remembering an existing draft or empty tab queued another snapshot")
 	}
 	a.setSessionIndex(index)
@@ -304,7 +304,7 @@ func TestClosedTemporaryDraftReopensWithFreshWorkspace(t *testing.T) {
 			if path := a.detachWorkspaceTab(0); path != root {
 				t.Fatalf("expected last temp root %q, got %q", root, path)
 			}
-			<-a.persistTail
+			<-a.persistTails[draft.ID]
 			if removed {
 				if err := core.DeleteTempWorkspace(root); err != nil {
 					t.Fatal(err)
@@ -329,7 +329,7 @@ func TestClosedTemporaryDraftReopensWithFreshWorkspace(t *testing.T) {
 			if info, err := os.Stat(newRoot); err != nil || !info.IsDir() {
 				t.Fatal("reopened root is missing")
 			}
-			<-a.persistTail
+			<-a.persistTails[draft.ID]
 			saved, err := core.LoadSession(draft.ID)
 			if err != nil || saved.Workspace != newRoot || saved.Draft != draft.Draft {
 				t.Fatalf("restored workspace not persisted: %q %v", saved.Workspace, err)

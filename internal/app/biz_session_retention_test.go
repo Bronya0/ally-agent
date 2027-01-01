@@ -74,9 +74,9 @@ func TestCompleteSessionIndex(t *testing.T) {
 	for i := range rows {
 		rows[i] = SessionIndexEntry{ID: fmt.Sprint(i), Workspace: a.config.Workspace, UpdatedAt: int64(i + 1)}
 	}
-	a.sessionMu.Lock()
+	a.sessionIndexMu.Lock()
 	err := a.writeNormalizedSessionIndexLocked(normalizeSessionIndexEntries(rows))
-	a.sessionMu.Unlock()
+	a.sessionIndexMu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}

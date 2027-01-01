@@ -24,10 +24,12 @@ func desktopExtraRootsTestApp(t *testing.T) (*desktop, backend.ModelConfig) {
 
 func waitExtraRootsWrites(t *testing.T, a *desktop) {
 	t.Helper()
-	if a.persistTail == nil {
+	if len(a.persistTails) == 0 {
 		t.Fatal("no session write queued")
 	}
-	<-a.persistTail
+	for _, tail := range a.persistTails {
+		<-tail
+	}
 	if err := a.writeFailures.take(); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +38,7 @@ func waitExtraRootsWrites(t *testing.T, a *desktop) {
 func TestChatConfigCarriesSessionExtraRoots(t *testing.T) {
 	a, model := desktopExtraRootsTestApp(t)
 	t.Cleanup(func() {
-		if a.persistTail != nil {
+		if len(a.persistTails) != 0 {
 			waitExtraRootsWrites(t, a)
 		}
 	})
@@ -77,7 +79,7 @@ func TestExtraRootsUICommitsOnlyAfterPublish(t *testing.T) {
 	if err := a.setExtraRoots(tab, []string{t.TempDir()}); err == nil {
 		t.Fatal("empty session ID was accepted")
 	}
-	if len(tab.ExtraRoots) != 0 || a.persistTail != nil {
+	if len(tab.ExtraRoots) != 0 || len(a.persistTails) != 0 {
 		t.Fatal("UI displayed or queued roots that were not published")
 	}
 }
@@ -226,7 +228,7 @@ func TestSuccessfulRootsWriteDoesNotHideUnsavedSessionAtQuit(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := waitWindowWrites(ctx, []<-chan struct{}{a.persistTail}, &a.writeFailures); err == nil || !strings.Contains(err.Error(), captureErr.Error()) {
+	if err := waitWindowWrites(ctx, []<-chan struct{}{a.persistTails[tab.ID]}, &a.writeFailures); err == nil || !strings.Contains(err.Error(), captureErr.Error()) {
 		t.Fatalf("successful roots write hid the full snapshot error: %v", err)
 	}
 	saved, err := a.core.LoadSession(tab.ID)
@@ -264,9 +266,9 @@ func TestOlderSnapshotCompletionDoesNotMakeNewerSessionDisposable(t *testing.T) 
 	tab := &conversation{ID: "ordered-snapshots", Workspace: t.TempDir()}
 	tab.Messages = []map[string]any{{"role": "user", "content": "first version"}}
 	a.persist(tab)
-	older := a.persistTail
+	older := a.persistTails[tab.ID]
 	gate := make(chan struct{})
-	a.queueSessionWrite("test gate", func() error {
+	a.queueSessionWrite(tab.ID, "test gate", func() error {
 		<-gate
 		return nil
 	})

@@ -117,12 +117,16 @@ func (a *desktop) captureWindowWrites() []<-chan struct{} {
 	for _, t := range a.openSessions {
 		store(t)
 	}
-	return []<-chan struct{}{a.configSaveTail, a.persistTail, a.prefsSaveTail, a.sshAuthTail}
+	tails := []<-chan struct{}{a.configSaveTail, a.prefsSaveTail, a.sshAuthTail}
+	for _, tail := range a.persistTails {
+		tails = append(tails, tail)
+	}
+	return tails
 }
 
 // Keep receiving the transcript of work already in flight. The model's
-// checkpoint and the richer desktop snapshot are separate files; the final
-// window save must run after the UI handles those runs' terminal results.
+// checkpoint and the richer desktop snapshot are saved separately in one record;
+// the final window save must follow the UI's terminal results.
 type quitTranscriptDrain struct {
 	sessions map[string]*conversation
 	deadline time.Time

@@ -219,9 +219,9 @@ func TestHeadlessIndex(t *testing.T) {
 	for i := range 2100 {
 		entries = append(entries, SessionIndexEntry{ID: fmt.Sprintf("newer-%d", i), UpdatedAt: ts, CreatedAt: ts, Workspace: c.a.config.Workspace})
 	}
-	c.a.sessionMu.Lock()
+	c.a.sessionIndexMu.Lock()
 	err := c.a.writeNormalizedSessionIndexLocked(normalizeSessionIndexEntries(entries))
-	c.a.sessionMu.Unlock()
+	c.a.sessionIndexMu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}

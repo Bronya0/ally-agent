@@ -44,8 +44,7 @@ func (a *App) SaveSessionExtraRoots(sessionID string, roots []string) error {
 		return errors.New("session storage is not initialized")
 	}
 	roots = normalizeExtraRoots(roots)
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	defer a.sessionRecordsMu.lock(sessionID)()
 	snapshot, err := a.readSessionSnapshot(sessionID)
 	if err == nil {
 		snapshot = normalizeSessionSnapshot(snapshot, sessionID)
@@ -57,17 +56,15 @@ func (a *App) SaveSessionExtraRoots(sessionID string, roots []string) error {
 	}
 	// A legacy/index-only session has no snapshot to patch. Update the index
 	// or fail rather than recreating a session that has been deleted.
-	entries, err := a.readSessionIndexLocked()
+	entry, found, err := a.sessionIndexEntry(sessionID)
 	if err != nil {
 		return err
 	}
-	for _, entry := range entries {
-		if entry.ID == sessionID {
-			entry.ExtraRoots = roots
-			return a.upsertSessionIndexLocked(entry)
-		}
+	if !found {
+		return os.ErrNotExist
 	}
-	return os.ErrNotExist
+	entry.ExtraRoots = roots
+	return a.upsertSessionIndex(entry)
 }
 
 type liveExtraRoots struct {

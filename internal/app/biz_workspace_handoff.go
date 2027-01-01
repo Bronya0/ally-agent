@@ -100,19 +100,18 @@ func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID stri
 	hasInput := strings.TrimSpace(req.Message) != "" || len(req.Attachments) != 0
 	readPrevious := enabled && fresh && len(req.Messages) == 0 && hasInput && !a.hasWorkspaceHandoffHistory(req.SessionID)
 
-	// Capture and deletion share sessionMu so a deleted source cannot leave
+	// Capture and deletion share sessionHandoffMu so a deleted source cannot leave
 	// a new copy after its dependent handoffs have been cleaned up. The source
-	// history is decompressed outside the lock: it can be large, and sessionMu
-	// also guards every session save and the session list.
+	// history is decompressed outside the handoff lock: it can be large.
 	sessionPath := a.sessionHandoffPath(req.SessionID)
-	a.sessionMu.Lock()
+	a.sessionHandoffMu.Lock()
 	if !enabled {
 		_ = os.Remove(path)
 		if legacyPath != "" {
 			_ = os.Remove(legacyPath)
 		}
 		_ = os.Remove(sessionPath)
-		a.sessionMu.Unlock()
+		a.sessionHandoffMu.Unlock()
 		return "", ""
 	}
 	record, readErr := readSessionHandoffRecord(sessionPath)
@@ -131,7 +130,7 @@ func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID stri
 	if legacyPath != "" {
 		_ = os.Remove(legacyPath)
 	}
-	a.sessionMu.Unlock()
+	a.sessionHandoffMu.Unlock()
 	if markerErr != nil {
 		return stored, ""
 	}
@@ -143,6 +142,7 @@ func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID stri
 	}
 	// Read one saved history without restoring its provider state into this
 	// session. A stale marker (truncation, deletion, corruption) is unusable.
+	defer a.sessionRecordsMu.lock(previous.SessionID)()
 	history, _ := a.readHistoryFromDisk(previous.SessionID)
 	content := previous.content(history)
 	if workspaceHandoffDigest(content) != previous.Digest {
@@ -157,12 +157,12 @@ func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID stri
 		return "", path
 	}
 	// Re-check the source under the lock: deleting a session removes its
-	// history before it cleans the copies derived from it, so a source that
+	// history and derived copies under the same lock, so a source that
 	// still has history here cannot have missed that cleanup. The receiving
 	// session needs no such check: it has an active run, and release refuses
 	// a session with a running run.
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	a.sessionHandoffMu.Lock()
+	defer a.sessionHandoffMu.Unlock()
 	if !a.sessionHistoryPresent(previous.SessionID) {
 		return "", path
 	}
@@ -173,7 +173,7 @@ func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID stri
 }
 
 // sessionHistoryPresent reports whether a session's saved history still exists.
-// Deletion removes those files while holding sessionMu.
+// Deletion removes those files while holding sessionHandoffMu.
 func (a *App) sessionHistoryPresent(sessionID string) bool {
 	exists, _ := a.storedSessionHistoryExists(sessionID)
 	return exists
@@ -230,9 +230,9 @@ func readSessionHandoffRecord(path string) (sessionHandoffRecord, error) {
 
 func (a *App) dropSessionWorkspaceHandoff(sessionID string) {
 	if path := a.sessionHandoffPath(sessionID); path != "" {
-		a.sessionMu.Lock()
+		a.sessionHandoffMu.Lock()
 		err := os.Remove(path)
-		a.sessionMu.Unlock()
+		a.sessionHandoffMu.Unlock()
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			a.logAppError("remove workspace handoff", "session", sessionID, "error", err)
 		}
@@ -245,8 +245,8 @@ func (a *App) loadSessionHandoffRecord(sessionID string) sessionHandoffRecord {
 		return sessionHandoffRecord{}
 	}
 	// An open reader can prevent deletion on Windows.
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	a.sessionHandoffMu.Lock()
+	defer a.sessionHandoffMu.Unlock()
 	record, _ := readSessionHandoffRecord(path)
 	return record
 }
@@ -254,7 +254,7 @@ func (a *App) loadSessionHandoffRecord(sessionID string) sessionHandoffRecord {
 // deleteSessionWorkspaceHandoffsLocked removes copies received by this session
 // and copies of its answers. A record without a source cannot be attributed.
 // Records that cannot be read are skipped and returned instead of failing the
-// deletion: the caller logs them once sessionMu is free.
+// deletion: the caller logs them once sessionHandoffMu is free.
 func (a *App) deleteSessionWorkspaceHandoffsLocked(sessionID string) ([]string, error) {
 	ownPath := a.sessionHandoffPath(sessionID)
 	dir := filepath.Dir(ownPath)
@@ -316,8 +316,8 @@ func (a *App) finishWorkspaceHandoff(f runFinish) {
 	if content == "" {
 		return
 	}
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	a.sessionHandoffMu.Lock()
+	defer a.sessionHandoffMu.Unlock()
 	marker := readWorkspaceHandoffMarker(f.handoffPath)
 	if marker.RunID != f.runID || marker.SessionID != f.sessionID {
 		return

@@ -295,7 +295,8 @@ type desktop struct {
 	pageEpoch                                           int
 	sessionNavigationSequence                           uint64
 	pendingSessionOpenID                                string
-	persistTail                                         chan struct{}
+	persistTails                                        map[string]chan struct{}
+	sessionIndexRevision                                uint64
 	sshAuthTail                                         chan struct{}
 	sshRefreshSeq                                       uint64
 	sshRefreshPending                                   map[string]bool
@@ -545,7 +546,7 @@ func Run() {
 					return
 				}
 				autostart, autostartInitialized, autostartErr := initializeAutostart(a.core, prefs.AutostartInitialized)
-				sessions, _ := a.core.ListSessionIndex()
+				sessions, revision, _ := a.core.SessionIndexSnapshot()
 				workspace := startupWorkspace(prefs.RecentWorkspaces, sessions, cfg.Workspace)
 				skills, skillErr := a.core.SkillStateForWorkspace(workspace, false)
 				tools := a.core.ListBuiltinTools()
@@ -580,7 +581,7 @@ func Run() {
 					a.builtinToolCount = enabledBuiltinToolCount(tools)
 					a.refreshMCPInventory()
 					a.setMCPServers(servers)
-					a.setSessionIndex(sessions)
+					a.applySessionIndex(sessions, revision)
 					for _, tab := range a.tabs {
 						a.loadWorkspaceInputHistory(tab)
 					}
@@ -1461,7 +1462,7 @@ func (a *desktop) persist(t *conversation) {
 	s, captureErr := snapshotForPersistence(t)
 	write, roots := t.queueSnapshot(&s), t.rootsWrite
 	id := t.ID
-	a.queueSessionWrite("session:"+id, func() error {
+	a.queueSessionWrite(id, "session:"+id, func() error {
 		defer write.pending.Store(nil)
 		if captureErr != nil {
 			return captureErr
@@ -1483,7 +1484,7 @@ func (a *desktop) persistSessionExtraRoots(t *conversation) {
 	write := new(sessionWriteTicket)
 	t.rootsWrite = write
 	id, roots := t.ID, slices.Clone(t.ExtraRoots)
-	a.queueSessionWrite("session-roots:"+id, func() error {
+	a.queueSessionWrite(id, "session-roots:"+id, func() error {
 		if err := a.core.SaveSessionExtraRoots(id, roots); err != nil {
 			return err
 		}
@@ -1492,17 +1493,43 @@ func (a *desktop) persistSessionExtraRoots(t *conversation) {
 	})
 }
 
-// Grant edits and snapshots must reach disk in the same order, including
-// edits made while the transcript is still streaming.
-func (a *desktop) queueSessionWrite(resource string, write func() error) {
-	previous := a.persistTail
+// Reserve the tails on the UI thread. A multi-session deletion waits for
+// exactly its targets, while independent sessions never queue behind each other.
+func (a *desktop) reserveSessionWrites(ids ...string) ([]<-chan struct{}, chan struct{}) {
+	if a.persistTails == nil {
+		a.persistTails = make(map[string]chan struct{})
+	}
+	// Closed tails need not survive the next reservation.
+	for id, tail := range a.persistTails {
+		select {
+		case <-tail:
+			delete(a.persistTails, id)
+		default:
+		}
+	}
+	previous := make([]<-chan struct{}, 0, len(ids))
 	done := make(chan struct{})
-	a.persistTail = done
+	for _, id := range ids {
+		if tail := a.persistTails[id]; tail != nil && tail != done {
+			previous = append(previous, tail)
+		}
+		a.persistTails[id] = done
+	}
+	return previous, done
+}
+
+func waitSessionWrites(tails []<-chan struct{}) {
+	for _, tail := range tails {
+		<-tail
+	}
+}
+
+// Grant edits and snapshots for the same session must reach disk in order.
+func (a *desktop) queueSessionWrite(id, resource string, write func() error) {
+	previous, done := a.reserveSessionWrites(id)
 	go func() {
 		defer close(done)
-		if previous != nil {
-			<-previous
-		}
+		waitSessionWrites(previous)
 		err := write()
 		a.writeFailures.record(resource, err)
 		if a.win == nil {
@@ -1512,8 +1539,8 @@ func (a *desktop) queueSessionWrite(resource string, write func() error) {
 			a.fail(err)
 			return
 		}
-		if list, err := a.core.ListSessionIndex(); err == nil {
-			a.win.Update(func() { a.setSessionIndex(list) })
+		if list, revision, err := a.core.SessionIndexSnapshot(); err == nil {
+			a.win.Update(func() { a.applySessionIndex(list, revision) })
 		}
 	}()
 }
@@ -1545,7 +1572,7 @@ func (a *desktop) openSession(id string) {
 	}
 	a.pendingSessionOpenID = id
 	// An immediate reopen must not outrun an evicted draft's write.
-	previous := a.persistTail
+	previous := a.persistTails[id]
 	go func() {
 		if previous != nil {
 			<-previous

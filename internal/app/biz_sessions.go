@@ -85,12 +85,20 @@ type SessionSnapshot struct {
 // ListSessionIndex is the startup fast path: no directory scans or snapshot
 // decompression. Runtime maintenance repairs orphaned/legacy records later.
 func (a *App) ListSessionIndex() ([]SessionIndexEntry, error) {
+	entries, _, err := a.SessionIndexSnapshot()
+	return entries, err
+}
+
+// SessionIndexSnapshot includes a revision so concurrent desktop writers
+// cannot publish an older list after a newer one.
+func (a *App) SessionIndexSnapshot() ([]SessionIndexEntry, uint64, error) {
 	if err := a.ensureInitialized(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
-	return a.readSessionIndexLocked()
+	a.sessionIndexMu.Lock()
+	defer a.sessionIndexMu.Unlock()
+	entries, err := a.readSessionIndexLocked()
+	return entries, a.sessionIndexRevision, err
 }
 
 // ListSessions retains the explicit recovery path for API/manual callers.
@@ -110,10 +118,10 @@ func (a *App) repairSessionIndex(ctx context.Context) ([]SessionIndexEntry, erro
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		a.sessionMu.Lock()
+		a.sessionIndexMu.Lock()
 		entries, err := a.readSessionIndexLocked()
 		revision := a.sessionIndexRevision
-		a.sessionMu.Unlock()
+		a.sessionIndexMu.Unlock()
 		if err != nil {
 			return nil, err
 		}
@@ -142,9 +150,9 @@ func (a *App) repairSessionIndex(ctx context.Context) ([]SessionIndexEntry, erro
 }
 
 func (a *App) commitSessionIndexRepair(revision uint64, entries []SessionIndexEntry, changed bool) (bool, error) {
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
-	if revision != a.sessionIndexRevision {
+	a.sessionIndexMu.Lock()
+	defer a.sessionIndexMu.Unlock()
+	if revision != a.sessionIndexRevision || a.sessionIndexPending != 0 {
 		return false, nil
 	}
 	if changed {
@@ -154,7 +162,30 @@ func (a *App) commitSessionIndexRepair(revision uint64, entries []SessionIndexEn
 	return true, nil
 }
 
-// All expensive discovery/decompression runs without sessionMu. The commit
+// A fork, rename or deletion can change files before publishing its index
+// transaction, and may roll them back on error. Reject repair scans spanning
+// that window without holding the index mutex over record IO.
+func (a *App) beginSessionIndexMutation() func() {
+	a.sessionIndexMu.Lock()
+	a.sessionIndexPending++
+	a.bumpSessionIndexRevisionLocked()
+	a.sessionIndexMu.Unlock()
+	return func() {
+		a.sessionIndexMu.Lock()
+		a.sessionIndexPending--
+		a.bumpSessionIndexRevisionLocked()
+		a.sessionIndexMu.Unlock()
+	}
+}
+
+func (a *App) bumpSessionIndexRevisionLocked() {
+	a.sessionIndexRevision++
+	if cache := a.sessionIndexCache; cache != nil && cache.revision == a.sessionIndexRevision-1 {
+		cache.revision = a.sessionIndexRevision
+	}
+}
+
+// All expensive discovery/decompression runs without sessionIndexMu. The commit
 // checks its input revision before publishing, including concurrent deletions.
 func (a *App) reconcileSessionEntries(ctx context.Context, entries []SessionIndexEntry) ([]SessionIndexEntry, bool, error) {
 	changed := false
@@ -271,8 +302,7 @@ func (a *App) LoadSession(sessionID string) (SessionSnapshot, error) {
 		return SessionSnapshot{}, errors.New("session id is required")
 	}
 
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	defer a.sessionRecordsMu.lock(sessionID)()
 	return a.loadSessionLocked(sessionID)
 }
 
@@ -291,8 +321,7 @@ func (a *App) LoadSessionPrompts(sessionID string, limit int) ([]string, error) 
 	if limit == 0 {
 		return nil, nil
 	}
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	defer a.sessionRecordsMu.lock(sessionID)()
 	if path := a.sessionSnapshotPath(sessionID); path != "" {
 		prompts, err := readDiskSessionPrompts(path, limit)
 		if errors.Is(err, os.ErrNotExist) {
@@ -336,13 +365,10 @@ func (a *App) loadSessionLocked(sessionID string) (SessionSnapshot, error) {
 	}
 
 	history := a.loadSessionHistoryCopy(sessionID)
-	// Recovery only needs one row. Borrow the immutable cache under sessionMu;
-	// copy its mutable roots before returning them to a caller.
-	entries, _ := a.sessionIndexViewLocked()
-	pos := slices.IndexFunc(entries, func(e SessionIndexEntry) bool { return e.ID == sessionID })
+	// Recovery only needs one row, not the full index.
+	entry, found, _ := a.sessionIndexEntry(sessionID)
 	if len(history) == 0 {
-		if pos >= 0 {
-			entry := entries[pos]
+		if found {
 			return SessionSnapshot{
 				ID:          entry.ID,
 				Title:       entry.Title,
@@ -365,8 +391,7 @@ func (a *App) loadSessionLocked(sessionID string) (SessionSnapshot, error) {
 	}
 	snapshot := legacySessionSnapshot(sessionID, history)
 	a.restoreGeneratedImageAttachments(&snapshot, history)
-	if pos >= 0 {
-		entry := entries[pos]
+	if found {
 		snapshot.Title = entry.Title
 		snapshot.Workspace = entry.Workspace
 		snapshot.ExtraRoots = entry.ExtraRoots // normalizeSessionSnapshot clones them below
@@ -398,8 +423,7 @@ func (a *App) syncSessionIndexFromHistory(sessionID string) error {
 	}
 	// Keep the read and write together so a concurrent grant or revocation
 	// cannot be undone by a history refresh with outdated session metadata.
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	defer a.sessionRecordsMu.lock(sessionID)()
 	snapshot, err := a.loadSessionLocked(sessionID)
 	if err != nil {
 		return err
@@ -476,12 +500,11 @@ func (a *App) SaveSession(snapshot SessionSnapshot) error {
 		return errors.New("session storage is not initialized")
 	}
 
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	defer a.sessionRecordsMu.lock(snapshot.ID)()
 	return a.saveSessionLocked(snapshot)
 }
 
-// saveSessionLocked persists a normalized snapshot while sessionMu is held.
+// saveSessionLocked persists a normalized snapshot with its record lock held.
 func (a *App) saveSessionLocked(snapshot SessionSnapshot) error {
 	return a.writeSessionSnapshotLocked(snapshot)
 }
@@ -500,7 +523,7 @@ func (a *App) writeSessionSnapshotLocked(snapshot SessionSnapshot) error {
 	if err := writeDiskSessionRecord(a.sessionSnapshotPath(snapshot.ID), record); err != nil {
 		return err
 	}
-	return a.upsertSessionIndexLocked(sessionIndexEntryFromSnapshot(snapshot))
+	return a.upsertSessionIndex(sessionIndexEntryFromSnapshot(snapshot))
 }
 
 type snapshotByteCount int64
@@ -523,6 +546,29 @@ func checkSessionSnapshotSize(snapshot SessionSnapshot, maxBytes int) error {
 	return nil
 }
 
+// The caller owns the record lock; the shared index is a separate transaction.
+func (a *App) upsertSessionIndex(entry SessionIndexEntry) error {
+	a.sessionIndexMu.Lock()
+	defer a.sessionIndexMu.Unlock()
+	return a.upsertSessionIndexLocked(entry)
+}
+
+func (a *App) sessionIndexEntry(id string) (SessionIndexEntry, bool, error) {
+	a.sessionIndexMu.Lock()
+	defer a.sessionIndexMu.Unlock()
+	entries, err := a.sessionIndexViewLocked()
+	if err != nil {
+		return SessionIndexEntry{}, false, err
+	}
+	for _, entry := range entries {
+		if entry.ID == id {
+			entry.ExtraRoots = cloneStringSlice(entry.ExtraRoots)
+			return entry, true, nil
+		}
+	}
+	return SessionIndexEntry{}, false, nil
+}
+
 // Both the cache and the incoming entry are normalized. Reuse the sorted rows
 // without cloning every workspace's roots or rebuilding the deduplication map.
 func (a *App) upsertSessionIndexLocked(entry SessionIndexEntry) error {
@@ -536,8 +582,7 @@ func (a *App) upsertSessionIndexLocked(entry SessionIndexEntry) error {
 		for i := range entries {
 			if entries[i].ID == entry.ID && reflect.DeepEqual(entries[i], entry) {
 				// A changed snapshot still invalidates any pending background repair.
-				a.sessionIndexRevision++
-				cache.revision = a.sessionIndexRevision
+				a.bumpSessionIndexRevisionLocked()
 				return nil
 			}
 		}
@@ -563,21 +608,11 @@ func (a *App) RenameSession(sessionID, title string) error {
 	if a.sessionsDir == "" {
 		return errors.New("session storage is not initialized")
 	}
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
-	entries, err := a.readSessionIndexLocked()
-	if err != nil {
+	defer a.sessionRecordsMu.lock(sessionID)()
+	defer a.beginSessionIndexMutation()()
+	if _, found, err := a.sessionIndexEntry(sessionID); err != nil {
 		return err
-	}
-	found := false
-	for i := range entries {
-		if entries[i].ID == sessionID {
-			entries[i].Title = title
-			found = true
-			break
-		}
-	}
-	if !found {
+	} else if !found {
 		return os.ErrNotExist
 	}
 	path := a.sessionSnapshotPath(sessionID)
@@ -604,40 +639,61 @@ func (a *App) RenameSession(sessionID, title string) error {
 	} else if !errors.Is(readErr, os.ErrNotExist) {
 		return readErr
 	}
+	return commitSessionRename(path, newSnapshot, oldSnapshot, hasSnapshot, func() error {
+		return a.renameSessionIndex(sessionID, title)
+	})
+}
+
+// Re-read the current index after record IO: other sessions may have changed.
+func (a *App) renameSessionIndex(sessionID, title string) error {
+	a.sessionIndexMu.Lock()
+	defer a.sessionIndexMu.Unlock()
+	entries, err := a.readSessionIndexLocked()
+	if err != nil {
+		return err
+	}
+	found := false
+	for i := range entries {
+		if entries[i].ID == sessionID {
+			entries[i].Title = title
+			found = true
+			break
+		}
+	}
+	if !found {
+		return os.ErrNotExist
+	}
 	indexPath := a.sessionIndexPath()
 	oldIndex, indexErr := os.ReadFile(indexPath)
 	hasIndex := indexErr == nil
 	if indexErr != nil && !errors.Is(indexErr, os.ErrNotExist) {
 		return indexErr
 	}
-	return commitSessionRename(path, newSnapshot, oldSnapshot, hasSnapshot, indexPath, oldIndex, hasIndex, func() error {
-		return a.writeNormalizedSessionIndexLocked(entries)
-	})
+	if err := a.writeNormalizedSessionIndexLocked(entries); err != nil {
+		restoreSessionFile(indexPath, oldIndex, hasIndex)
+		return err
+	}
+	return nil
 }
 
-func commitSessionRename(snapshotPath string, newSnapshot, oldSnapshot []byte, hasSnapshot bool, indexPath string, oldIndex []byte, hasIndex bool, writeIndex func() error) error {
+func commitSessionRename(snapshotPath string, newSnapshot, oldSnapshot []byte, hasSnapshot bool, writeIndex func() error) error {
 	if len(newSnapshot) != 0 {
 		if err := writeCompressedJSONAtomic(snapshotPath, newSnapshot); err != nil {
 			return err
 		}
 	}
 	if err := writeIndex(); err != nil {
-		rollbackSessionRenameFiles(snapshotPath, oldSnapshot, hasSnapshot, indexPath, oldIndex, hasIndex)
+		restoreSessionFile(snapshotPath, oldSnapshot, hasSnapshot)
 		return fmt.Errorf("save renamed session index: %w", err)
 	}
 	return nil
 }
 
-func rollbackSessionRenameFiles(snapshotPath string, oldSnapshot []byte, hasSnapshot bool, indexPath string, oldIndex []byte, hasIndex bool) {
-	if hasSnapshot {
-		_ = writeAtomicBytes(snapshotPath, oldSnapshot, 0o600)
+func restoreSessionFile(path string, old []byte, existed bool) {
+	if existed {
+		_ = writeAtomicBytes(path, old, 0o600)
 	} else {
-		_ = os.Remove(snapshotPath)
-	}
-	if hasIndex {
-		_ = writeAtomicBytes(indexPath, oldIndex, 0o600)
-	} else {
-		_ = os.Remove(indexPath)
+		_ = os.Remove(path)
 	}
 }
 
@@ -655,14 +711,13 @@ func (a *App) SaveSessionIndex(entry SessionIndexEntry) error {
 		return errors.New("session storage is not initialized")
 	}
 
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
-	return a.upsertSessionIndexLocked(entry)
+	defer a.sessionRecordsMu.lock(entry.ID)()
+	return a.upsertSessionIndex(entry)
 }
 
 func (a *App) deleteSessionRecords(sessionID string) error {
-	// Skipped handoff records are logged after sessionMu is released: the error
-	// logger takes a.mu, and nothing holding a.mu takes sessionMu. The logging
+	// Skipped handoff records are logged after storage locks are released: the error
+	// logger takes a.mu, and nothing holding a.mu takes the storage locks. The logging
 	// defer is registered first, so it runs after the unlock defer.
 	var unreadable []string
 	defer func() {
@@ -671,8 +726,10 @@ func (a *App) deleteSessionRecords(sessionID string) error {
 		}
 	}()
 
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	defer a.sessionRecordsMu.lock(sessionID)()
+	defer a.beginSessionIndexMutation()()
+	a.sessionHandoffMu.Lock()
+	defer a.sessionHandoffMu.Unlock()
 
 	// Clean up the derived copies before deleting their source history.
 	if a.sessionsDir != "" {
@@ -695,7 +752,6 @@ func (a *App) deleteSessionRecords(sessionID string) error {
 	if err := os.Remove(a.apiRunPath(sessionID)); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	a.sessionIndexRevision++
 	// Keep the latest transcript if removing a retained legacy copy fails.
 	// It also continues to mask that legacy snapshot on subsequent opens.
 	for _, path := range []string{a.legacySessionSnapshotPath(sessionID), a.sessionSnapshotPath(sessionID)} {
@@ -703,6 +759,8 @@ func (a *App) deleteSessionRecords(sessionID string) error {
 			return err
 		}
 	}
+	a.sessionIndexMu.Lock()
+	defer a.sessionIndexMu.Unlock()
 	entries, err := a.readSessionIndexLocked()
 	if err != nil {
 		return err
@@ -755,7 +813,7 @@ func (a *App) readSessionIndexLocked() ([]SessionIndexEntry, error) {
 	return cloneSessionIndexEntries(entries), nil
 }
 
-// Read-only and valid only while sessionMu is held.
+// Read-only and valid only while sessionIndexMu is held.
 func (a *App) sessionIndexViewLocked() ([]SessionIndexEntry, error) {
 	cache, err := a.sessionIndexCacheLocked()
 	if err != nil {
@@ -772,7 +830,7 @@ func (a *App) sessionIndexViewLocked() ([]SessionIndexEntry, error) {
 
 // sessionIndexCacheLocked returns the parsed index that matches the file on
 // disk, re-reading it when the cached copy no longer does. It returns nil when
-// there is no index file at all. sessionMu must be held, and the returned
+// there is no index file at all. sessionIndexMu must be held, and the returned
 // cache with its entries is read-only.
 func (a *App) sessionIndexCacheLocked() (*sessionIndexCache, error) {
 	path := a.sessionIndexPath()
@@ -1362,8 +1420,7 @@ func (a *App) writeSessionHistory(sessionID string, payload any) error {
 	if err != nil {
 		return err
 	}
-	a.sessionMu.Lock()
-	defer a.sessionMu.Unlock()
+	defer a.sessionRecordsMu.lock(sessionID)()
 	record, err := a.loadSessionRecordForSave(sessionID)
 	if err != nil {
 		return err

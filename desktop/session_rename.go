@@ -2,7 +2,6 @@
 package desktop
 
 import (
-	"slices"
 	"strings"
 
 	"ally-dev/desktop/uikit"
@@ -50,21 +49,17 @@ func (a *desktop) submitSessionRename() {
 	id, title, generation := s.ID, strings.TrimSpace(s.Title.Peek()), s.generation
 	s.Busy.Set(true)
 	s.Error.Set("")
-	previous, done := a.persistTail, make(chan struct{})
-	a.persistTail = done
+	previous, done := a.reserveSessionWrites(id)
 	go func() {
 		defer close(done)
-		if previous != nil {
-			<-previous
-		}
+		waitSessionWrites(previous)
 		err := a.core.RenameSession(id, title)
-		if err == nil {
-			if list, loadErr := a.core.ListSessionIndex(); loadErr == nil {
-				for _, entry := range list {
-					if entry.ID == id {
-						title = entry.Title
-						break
-					}
+		list, revision, loadErr := a.core.SessionIndexSnapshot()
+		if err == nil && loadErr == nil {
+			for _, entry := range list {
+				if entry.ID == id {
+					title = entry.Title
+					break
 				}
 			}
 		}
@@ -90,18 +85,13 @@ func (a *desktop) submitSessionRename() {
 					known = tab
 				}
 			}
-			if known != nil && a.persistTail != done {
+			if known != nil && a.persistTails[id] != done {
 				// A snapshot queued while the rename was in flight still has
 				// the previous title. Follow it with the current title.
 				a.persist(known)
 			}
-			for i, entry := range a.sessions {
-				if entry.ID == id {
-					entries := slices.Clone(a.sessions)
-					entries[i].Title = title
-					a.setSessionIndex(entries)
-					break
-				}
+			if loadErr == nil {
+				a.applySessionIndex(list, revision)
 			}
 		})
 	}()

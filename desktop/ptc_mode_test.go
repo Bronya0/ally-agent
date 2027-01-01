@@ -283,7 +283,7 @@ func TestPTCProbeRemembersOnlyLatestSuccessfulChoice(t *testing.T) {
 		if a.prefsSaveTail != nil {
 			<-a.prefsSaveTail
 		}
-		if a.persistTail != nil {
+		if len(a.persistTails) != 0 {
 			waitExtraRootsWrites(t, a)
 		}
 	})

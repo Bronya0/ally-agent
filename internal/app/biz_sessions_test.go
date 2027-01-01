@@ -79,7 +79,7 @@ func TestCommitSessionRenameRollsBackOnIndexWriteFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeErr := errors.New("simulated index write failure")
-	err = commitSessionRename(snapshotPath, newJSON, oldSnapshot, true, indexPath, oldIndex, true, func() error { return writeErr })
+	err = commitSessionRename(snapshotPath, newJSON, oldSnapshot, true, func() error { return writeErr })
 	if !errors.Is(err, writeErr) {
 		t.Fatalf("commit error = %v", err)
 	}
@@ -792,9 +792,9 @@ func TestSessionWorkspacePreservesExactDirectoryName(t *testing.T) {
 	}
 
 	// Force disk reload, as after restarting the app.
-	app.sessionMu.Lock()
+	app.sessionIndexMu.Lock()
 	app.sessionIndexCache = nil
-	app.sessionMu.Unlock()
+	app.sessionIndexMu.Unlock()
 
 	entries, err := app.ListSessionIndex()
 	if err != nil || len(entries) != 2 {

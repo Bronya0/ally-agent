@@ -242,7 +242,7 @@ func (a *App) readSessionSnapshot(id string) (SessionSnapshot, error) {
 	return record.presentation()
 }
 
-// Caller holds sessionMu. Never copy the old provider payload into a
+// Caller holds the session record lock. Never copy the old provider payload into a
 // presentation-only save: old histories may use obsolete projection rules.
 // They stay readable until a normal model checkpoint supplies new data.
 func (a *App) loadSessionRecordForSave(id string) (diskSessionRecord, error) {

@@ -138,15 +138,12 @@ func (a *desktop) forkConversation(t *conversation, index int) {
 	// mutation from shifting the selected ordinal. The source stays open.
 	t.deletingHistory, t.forkingHistory = true, true
 	t.publishFooter()
-	previous, done := a.persistTail, make(chan struct{})
-	a.persistTail = done
+	previous, done := a.reserveSessionWrites(t.ID)
 	go func() {
 		defer close(done)
-		if previous != nil {
-			<-previous
-		}
+		waitSessionWrites(previous)
 		s, err := a.core.ForkSession(request)
-		indexRows, indexErr := a.core.ListSessionIndex()
+		indexRows, revision, indexErr := a.core.SessionIndexSnapshot()
 		a.win.Update(func() {
 			t.deletingHistory, t.forkingHistory = false, false
 			t.publishFooter()
@@ -155,7 +152,7 @@ func (a *desktop) forkConversation(t *conversation, index int) {
 				return
 			}
 			if indexErr == nil {
-				a.setSessionIndex(indexRows)
+				a.applySessionIndex(indexRows, revision)
 			}
 			if !a.ownsSessionNavigation(sequence) {
 				a.notify(locales.Text("已创建对话分支"))

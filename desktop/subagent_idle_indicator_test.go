@@ -102,7 +102,7 @@ func TestWaitingForChildrenKeepsStatsWithEachReply(t *testing.T) {
 	tab := &conversation{ID: "delegated", RunID: "current", Busy: true}
 	a.tabs = []*conversation{tab}
 	t.Cleanup(func() {
-		if a.persistTail != nil {
+		if len(a.persistTails) != 0 {
 			waitExtraRootsWrites(t, a)
 		}
 	})

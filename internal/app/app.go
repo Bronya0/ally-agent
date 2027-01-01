@@ -234,8 +234,11 @@ type App struct {
 	histories            map[string][]openai.ChatCompletionMessage
 	liveToolContext      map[string]map[string]string // model projection only, while tools/run are in flight
 	sessionMutations     map[string]bool              // guarded by mu, present during API admission, true while releasing
-	sessionMu            sync.Mutex
-	sessionIndexRevision uint64 // guarded by sessionMu; rejects stale background repairs
+	sessionRecordsMu     sessionRecordLocks
+	sessionHandoffMu     sync.Mutex
+	sessionIndexMu       sync.Mutex
+	sessionIndexRevision uint64 // guarded by sessionIndexMu; rejects stale background repairs
+	sessionIndexPending  int    // rollback-capable record/index transactions
 	sessionIndexCache    *sessionIndexCache
 	initialized          bool
 

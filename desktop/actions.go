@@ -52,15 +52,16 @@ func (a *desktop) deleteConfirmedSessions(ids []string, apply func(deleted, fail
 	if !a.beginSessionDeletion(ids) {
 		return
 	}
-	previous, done := a.persistTail, make(chan struct{})
-	a.persistTail = done
+	previous, done := a.reserveSessionWrites(ids...)
 	go func() {
 		defer close(done)
-		if previous != nil {
-			<-previous
-		}
+		waitSessionWrites(previous)
 		deleted, failures := a.deleteWorkspaceSessions(ids, a.core.DeleteSession)
+		list, revision, indexErr := a.core.SessionIndexSnapshot()
 		a.win.Update(func() {
+			if indexErr == nil {
+				a.applySessionIndex(list, revision)
+			}
 			for _, id := range ids {
 				delete(a.sessionDeleting, id)
 			}
@@ -118,6 +119,15 @@ func (a *desktop) forgetSessions(ids []string) {
 		}
 	}
 	a.setSessionIndex(slices.DeleteFunc(slices.Clone(a.sessions), func(entry backend.SessionIndexEntry) bool { return removed[entry.ID] }))
+}
+
+// A slower worker may deliver an older index after a newer save.
+func (a *desktop) applySessionIndex(list []backend.SessionIndexEntry, revision uint64) {
+	if revision < a.sessionIndexRevision {
+		return
+	}
+	a.sessionIndexRevision = revision
+	a.setSessionIndex(list)
 }
 
 // setSessionIndex publishes the same index to history lookups and the mounted tree.
