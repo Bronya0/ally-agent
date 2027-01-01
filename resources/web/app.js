@@ -54,7 +54,11 @@ async function api(path, body, method = body === undefined ? 'GET' : 'POST', key
   const res = await request(path, {method, headers, body:JSON.stringify(body)});
   const result = await res.json();
   if (res.status === 409 && path.startsWith('/ssh/authorizations')) throw new Error('其他设备已更新授权，请重新打开 SSH 列表');
-  if (!res.ok || !result.ok) throw new Error(res.status === 401 ? 'Token 无效，请重新输入' : result.error || res.statusText);
+  if (!res.ok || !result.ok) {
+    const error = new Error(res.status === 401 ? 'Token 无效，请重新输入' : result.error || res.statusText);
+    error.status = res.status;
+    throw error;
+  }
   return result.data;
 }
 function disconnect() {
@@ -134,9 +138,12 @@ function resizeDraft() {
   draft.style.height = draft.scrollHeight + 'px';
 }
 draft.oninput = () => {
-  if (current) current.draft = draft.value;
+  if (current) {
+    current.draft = draft.value;
+    current.retry = null;
+  }
   resizeDraft();
-  renderControls();
+  renderSend(current,modelFor(current));
 };
 function follow() {
   if (current?.follow) chat.scrollTop = chat.scrollHeight;
@@ -159,6 +166,16 @@ function fitKeyboard() {
 window.visualViewport?.addEventListener('resize',fitKeyboard);
 window.visualViewport?.addEventListener('scroll',fitKeyboard);
 fitKeyboard();
+function renderSend(s,model) {
+  $('send').hidden = !!s?.runId && !draft.value.trim();
+  $('send').disabled = !online || !model || !s || s.sending || s.compacting || !draft.value.trim();
+  $('send').ariaLabel = s?.retry ? '重试原任务' : s?.runId ? '追加发送' : '发送';
+  $('retry').hidden = !s?.retry;
+}
+function renderStatus(s) {
+  const text = s?.compacting ? '正在压缩上下文…' : s?.status || '';
+  if ($('status').textContent !== text) $('status').textContent = text;
+}
 function renderControls() {
   const s = current, model = modelFor(s);
   const working = [...sessions.values()].filter(x => x.runId);
@@ -172,9 +189,7 @@ function renderControls() {
   $('model').disabled = $('effort').disabled = !!(s?.runId || s?.sending || !s);
   $('stop').hidden = !s?.runId;
   $('stop').disabled = !online || !!s?.stopping;
-  $('send').hidden = !!s?.runId && !draft.value.trim();
-  $('send').disabled = !online || !model || !s || s.sending || s.compacting || !draft.value.trim();
-  $('send').ariaLabel = s?.runId ? '追加发送' : '发送';
+  renderSend(s,model);
   $('ask').hidden = !s?.waitingForAnswer;
   $('plan').hidden = !s?.plan.length;
   if (s?.plan.length) {
@@ -188,7 +203,7 @@ function renderControls() {
   $('context').disabled = !s;
   $('ssh').textContent = 'SSH ' + (s?.ssh ?? '–');
   $('ssh').disabled = !s?.workspace;
-  $('status').textContent = s?.compacting ? '正在压缩上下文…' : s?.status || '';
+  renderStatus(s);
   if (sheet.open && listMode && !listTimer) listTimer = setTimeout(() => {
     listTimer = null;
     if (sheet.open && listMode) drawList();
@@ -232,7 +247,7 @@ async function load(s) {
     } catch (err) { if (stillHere()) notice(err.message); }
   };
   auxiliary(path+'/todos', data => { if (s.plan === oldPlan) s.plan = data.todos || []; });
-  if (s.workspace) auxiliary('/ssh/authorizations'+sshQuery(s), data => { s.ssh = data.allowed.length; });
+  if (s.workspace) action(() => refreshSSH(s))();
   action(() => contextMeter(s))();
   const snapshot = await api(path+'/messages');
   if (!stillHere()) return;
@@ -364,8 +379,10 @@ function renderLive(s) {
   for (const [index,m] of s.live.entries()) {
     const old = box.children[index];
     if (old?.message === m && !m.dirty) continue;
-    if (old?.message === m && m.writing) old.textContent = m.content;
-    else {
+    if (old?.message === m && m.writing) {
+      const text = old.firstChild;
+      text.appendData(m.content.slice(text.length));
+    } else {
       const el = row(m);
       el.message = m;
       if (old?.open && old.message === m) el.open = true;
@@ -376,13 +393,17 @@ function renderLive(s) {
   }
   while (box.children.length > s.live.length) box.lastChild.remove();
 }
-let frame;
-function schedule() {
+// A frame may contain both a text delta and a run state change.
+let frame, controlsDirty = false;
+function schedule(updateControls) {
+  controlsDirty ||= updateControls;
   if (frame) return;
   frame = requestAnimationFrame(() => {
     frame = null;
     if (current?.runId) renderLive(current);
-    renderControls();
+    if (controlsDirty) renderControls();
+    else renderStatus(current);
+    controlsDirty = false;
     follow();
   });
 }
@@ -405,6 +426,10 @@ function toolEvent(s,name,p) {
   s.status = m.pending ? toolInfo(m).purpose || m.name || '正在执行…' : '正在工作…';
 }
 function consume({name,payload:p}, replay) {
+  if (name === 'ssh:clusters-changed') {
+    if (!replay && current?.workspace) action(() => refreshSSH(current))();
+    return;
+  }
   if (!p?.sessionId) return;
   if (replay && (!p.runId || p.runId !== sessions.get(p.sessionId)?.runId)) return;
   const s = session(p.sessionId);
@@ -440,6 +465,11 @@ function consume({name,payload:p}, replay) {
   } else if (name === 'run:retry') {
     s.live = s.live.filter((m,i) => i < s.attempt || m.role === 'user');
     s.status = '正在重试…';
+  } else if (name === 'run:waiting_children') {
+    finishText(s.live.at(-1));
+    s.status = p.parentInterrupted ? '主代理已停止，正在等待子代理' : '正在等待子代理…';
+  } else if (name === 'run:inject') {
+    s.status = '已收到追加消息，继续执行…';
   } else if (name === 'run:queued') {
     finishText(s.live.at(-1));
     s.live.push({role:'user',content:p.input});
@@ -463,7 +493,8 @@ function consume({name,payload:p}, replay) {
     }
   }
   if (s.live.length > 240) { s.live.splice(0,40); s.attempt = Math.max(0,s.attempt-40); }
-  if (name !== 'run:stream' || s === current) schedule();
+  const delta = name === 'run:stream' || name === 'tool:update';
+  if (!delta || s === current) schedule(!delta);
 }
 async function connect(initial = false) {
   clearTimeout(reconnect);
@@ -519,27 +550,33 @@ document.addEventListener('visibilitychange',() => {
   if (!document.hidden && !main.hidden) connect();
 });
 bind('send',async () => {
-  const s = current, text = draft.value, run = s.runId;
+  const s = current, text = draft.value;
+  // The server may have accepted a task even if the phone lost its response.
+  // An explicit retry must reuse the original request, even during a live run.
+  const retry = s.retry, run = retry ? '' : s.runId;
   if (!text.trim() || s.sending || !online) return;
   s.sending = true;
   s.follow = true;
   renderControls();
-  const body = {message:text.trim()};
-  if (!run) {
+  const body = retry?.body || {message:text.trim()};
+  if (!run && !retry) {
     body.modelId = modelFor(s).modelId;
     if (s.effort) body.reasoningEffort = s.effort;
   }
+  const key = run ? null : retry?.key || crypto.getRandomValues(new Uint32Array(4)).join('-');
   try {
-    const key = run ? null : crypto.getRandomValues(new Uint32Array(4)).join('-');
     const reply = await api(sessionPath(s)+'/messages'+(run?'?runId='+enc(run):''),body,'POST',key);
     if (s.draft === text) {
+      s.retry = null;
       s.draft = '';
       if (s === current) { draft.value = ''; resizeDraft(); }
     }
     if (reply.queued) notice('已追加到当前任务');
   } catch (err) {
-    await refreshList();
-    throw err;
+    action(refreshList)();
+    if (err.status) throw err;
+    if (key && s.draft === text) s.retry = {body,key};
+    notice(run ? '追加结果未知，请先核对会话，避免重复发送' : '发送结果未知，请核对会话');
   } finally { s.sending = false; renderControls(); }
 });
 bind('stop',async () => {
@@ -639,7 +676,7 @@ bind('model',() => {
   const s = current;
   openSheet('模型');
   for (const m of models) {
-    const el = button('',() => {s.modelId=m.modelId;s.effort='';sheet.close();renderControls();},
+    const el = button('',() => {s.modelId=m.modelId;s.effort='';s.retry=null;sheet.close();renderControls();},
       'item'+(modelFor(s) === m?' selected':''));
     const info = node('div','grow',m.displayName || m.model);
     info.append(node('small','',m.providerName+' · '+m.model));
@@ -651,7 +688,7 @@ bind('effort',() => {
   const s = current;
   openSheet('思考等级');
   for (const level of ['auto','off','low','medium','high','xhigh','max']) {
-    panel.append(button(level,() => {s.effort=level;sheet.close();renderControls();},
+    panel.append(button(level,() => {s.effort=level;s.retry=null;sheet.close();renderControls();},
       'item'+($('effort').textContent === level?' selected':'')));
   }
 });
@@ -706,6 +743,15 @@ function option(text, detail, checked) {
   panel.append(el);
   return box;
 }
+let sshVersion = 0;
+async function refreshSSH(s) {
+  const version = ++sshVersion;
+  const data = await api('/ssh/authorizations'+sshQuery(s));
+  if (version === sshVersion && current === s) {
+    s.ssh = data.allowed.length;
+    renderControls();
+  }
+}
 bind('ssh',async () => {
   const s = current, here = openSheet('SSH 工作区授权');
   const query = sshQuery(s);
@@ -720,7 +766,10 @@ bind('ssh',async () => {
     save.disabled = true;
     try {
       const data = await api('/ssh/authorizations'+query,{allowed:ids,expectedAllowed:allowed},'PUT');
-      for (const item of sessions.values()) if (item.workspace === s.workspace) item.ssh = data.allowed.length;
+      if (current?.workspace === s.workspace) {
+        ++sshVersion;
+        current.ssh = data.allowed.length;
+      }
       if (here()) sheet.close();
       renderControls();
     } finally {save.disabled = false;}

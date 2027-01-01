@@ -1859,7 +1859,9 @@ var sourceKeys = map[string]string{
 	"只监听选中的 IPv4 地址，仅允许同网段设备使用 HTTPS 访问。":                       "ui_web_network",
 	"仅本次运行有效。自动启用本机 API 并共用端口和 Token，关闭后恢复原状态。":                 "ui_web_runtime",
 	"用手机在同一局域网内访问 Ally。仅在可信网络开启，持有 Token 的设备可读取会话、执行任务和授权 SSH。": "ui_web_scope",
-	"复制 API Token": "ui_web_token",
-	"每工作区会话数量":     "ui_workspace_session_limit",
+	"复制 API Token":  "ui_web_token",
+	"手机访问地址":        "ui_web_url",
+	"手机访问地址（启用后可用）": "ui_web_url_preview",
+	"每工作区会话数量":      "ui_workspace_session_limit",
 	"默认 200，0 表示不限。正常退出时自动删除超出数量的旧会话，保留打开的会话和草稿。": "ui_workspace_session_limit_note",
 }

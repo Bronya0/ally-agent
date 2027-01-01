@@ -2044,6 +2044,8 @@
   "ui_web_enabled": "웹 접속 허용",
   "ui_web_scope": "신뢰할 수 있는 같은 네트워크에서 휴대폰으로 Ally를 사용하세요. 토큰이 있는 기기는 대화 열람, 작업 실행 및 SSH 권한 부여가 가능합니다.",
   "ui_web_runtime": "Ally 종료 시까지 유효합니다. 필요하면 로컬 API를 시작하고 포트와 토큰을 공유합니다. 끄면 이전 상태로 돌아갑니다.",
+  "ui_web_url": "모바일 접속 주소",
+  "ui_web_url_preview": "모바일 접속 주소 (활성화 후 사용 가능)",
   "ui_web_address": "LAN 주소",
   "ui_web_network": "선택한 IPv4 주소에서만 수신하며 같은 서브넷의 기기만 HTTPS로 연결할 수 있습니다.",
   "ui_web_missing": "LAN IPv4 주소를 찾지 못했습니다. 네트워크에 연결한 후 새로고침하세요.",

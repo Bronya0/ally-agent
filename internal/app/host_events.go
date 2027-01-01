@@ -30,8 +30,8 @@ func (s appEventSink) Emit(name string, payload any) {
 func (a *App) emit(name string, payload any) {
 	if web := a.webEvents.Load(); web != nil {
 		switch name {
-		case "run:start", "run:attempt", "run:retry", "run:stream", "run:context", "run:inject", "run:queued", "run:compacted", "run:error", "run:done",
-			"plan:update", "ask:ready", "ask:closed", "tool:start", "tool:update", "tool:execute", "tool:result", "tool:error":
+		case "run:start", "run:attempt", "run:retry", "run:stream", "run:inject", "run:waiting_children", "run:compacted", "run:error", "run:done",
+			"ssh:clusters-changed", "plan:update", "ask:ready", "ask:closed", "tool:start", "tool:update", "tool:execute", "tool:result", "tool:error":
 			web.Emit(name, payload)
 		}
 	}
@@ -100,8 +100,16 @@ func (a *App) emitRunStart(runID string, req ChatRequest, cfg ConfigState) {
 	a.emit("run:start", start)
 }
 
+// Every accepted input reaches the browser. The native composer already
+// renders its own submissions and only needs to receive those from the API.
+func (a *App) emitQueuedWebInput(sessionID, runID, message string) {
+	if web := a.webEvents.Load(); web != nil {
+		web.Emit("run:queued", map[string]any{"runId": runID, "sessionId": sessionID, "input": message})
+	}
+}
+
 func (a *App) emitQueuedAPIInput(sessionID, runID, message string) {
-	if _, native := a.events.(nativeEventSink); native || a.webEvents.Load() != nil {
-		a.emit("run:queued", map[string]any{"runId": runID, "sessionId": sessionID, "input": message})
+	if native, ok := a.events.(nativeEventSink); ok {
+		native.Emit("run:queued", map[string]any{"runId": runID, "sessionId": sessionID, "input": message})
 	}
 }

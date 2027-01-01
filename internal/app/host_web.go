@@ -26,7 +26,22 @@ import (
 type WebServiceState struct {
 	IP, URL, Fingerprint string
 	Addresses            []string
+	Port                 int
 }
+
+// AccessURL uses the actual listener while running. Before startup the
+// selected interface and saved API port determine the preview.
+func (s WebServiceState) AccessURL(selectedIP string) string {
+	if s.URL != "" {
+		return s.URL
+	}
+	if selectedIP == "" || s.Port == 0 {
+		return ""
+	}
+	return webURL(net.JoinHostPort(selectedIP, strconv.Itoa(s.Port)))
+}
+
+func webURL(addr string) string { return "https://" + addr + "/" }
 
 type webServer struct {
 	state      WebServiceState
@@ -55,6 +70,9 @@ func (a *App) GetWebServiceState() WebServiceState {
 		return web.state
 	}
 	var state WebServiceState
+	if api, err := a.GetApiServiceState(); err == nil {
+		state.Port = api.Port
+	}
 	for _, p := range webNetworks() {
 		state.Addresses = append(state.Addresses, p.Addr().String())
 	}
@@ -94,7 +112,8 @@ func (a *App) startWebLocked(network netip.Prefix, listen func(string, string) (
 		return errors.New("请先在 API 设置中重新生成随机 Token，当前 Token 过短")
 	}
 	ip := network.Addr()
-	addr := net.JoinHostPort(ip.String(), strconv.Itoa(normalizeApiPort(settings.Port)))
+	port := normalizeApiPort(settings.Port)
+	addr := net.JoinHostPort(ip.String(), strconv.Itoa(port))
 	cert, err := webCertificate(ip)
 	if err != nil {
 		return err
@@ -124,7 +143,7 @@ func (a *App) startWebLocked(network netip.Prefix, listen func(string, string) (
 		owner:      a,
 		startedAPI: startedAPI,
 		cancel:     cancel,
-		state:      WebServiceState{IP: ip.String(), URL: "https://" + addr, Fingerprint: fmt.Sprintf("%X", sha256.Sum256(cert.Certificate[0]))},
+		state:      WebServiceState{IP: ip.String(), Port: port, URL: webURL(addr), Fingerprint: fmt.Sprintf("%X", sha256.Sum256(cert.Certificate[0]))},
 		server: &http.Server{
 			Handler:           a.webHandler(addr, network, sink),
 			BaseContext:       func(net.Listener) context.Context { return ctx },

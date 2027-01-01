@@ -2044,6 +2044,8 @@
   "ui_web_enabled": "Enable web access",
   "ui_web_scope": "Use Ally on your phone over a trusted LAN. Anyone with the token can read chats, run tasks and grant SSH access.",
   "ui_web_runtime": "Until Ally exits. Starts the local API if needed, shares its port and token, and restores its previous state when disabled.",
+  "ui_web_url": "Mobile access URL",
+  "ui_web_url_preview": "Mobile access URL (available when enabled)",
   "ui_web_address": "LAN address",
   "ui_web_network": "Listens only on the selected IPv4 address. Only devices on this subnet can connect via HTTPS.",
   "ui_web_missing": "No LAN IPv4 address found. Connect to the network and refresh.",

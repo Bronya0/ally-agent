@@ -2044,6 +2044,8 @@
   "ui_web_enabled": "Web アクセスを有効にする",
   "ui_web_scope": "同じ LAN 内のスマートフォンから Ally を利用できます。トークンで会話の閲覧、タスク実行、SSH 許可が可能なため、信頼できるネットワークでのみ有効にしてください。",
   "ui_web_runtime": "Ally の終了まで有効です。必要に応じてローカル API を起動し、ポートとトークンを共有します。無効にすると元の状態に戻ります。",
+  "ui_web_url": "スマートフォン用 URL",
+  "ui_web_url_preview": "スマートフォン用 URL（有効化後に利用可能）",
   "ui_web_address": "LAN アドレス",
   "ui_web_network": "選択した IPv4 アドレスでのみ待ち受け、同じサブネットからの HTTPS 接続のみ許可します。",
   "ui_web_missing": "LAN の IPv4 アドレスがありません。接続後に更新してください。",

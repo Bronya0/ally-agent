@@ -91,6 +91,10 @@ func TestWebTLSAndAPILifecycle(t *testing.T) {
 	}
 	// Exercise the real TLS listener without opening a port on the LAN.
 	network := netip.MustParsePrefix("192.168.9.2/24")
+	wantURL := fmt.Sprintf("https://%s:%d/", network.Addr(), port)
+	if preview := a.GetWebServiceState().AccessURL(network.Addr().String()); preview != wantURL {
+		t.Fatalf("wrong access URL preview %q", preview)
+	}
 	var endpoint string
 	start := func() {
 		t.Helper()
@@ -107,6 +111,9 @@ func TestWebTLSAndAPILifecycle(t *testing.T) {
 		}
 	}
 	start()
+	if active := a.GetWebServiceState(); active.URL != wantURL || active.AccessURL("192.168.1.3") != wantURL {
+		t.Fatalf("wrong active web address: %s", active.URL)
+	}
 	saved := mustLoadApiSettings(t)
 	sink := a.webEvents.Load()
 	if saved.Enabled || saved.Token == "" || sink == nil || sink.token != saved.Token || !runningApiServiceState().Enabled {
@@ -181,6 +188,41 @@ func TestWebOversizedToolKeepsDescriptionAndTiming(t *testing.T) {
 		if len(event.Payload) > maxNetworkPayloadBytes || json.Unmarshal(event.Payload, &m) != nil || m["truncated"] != true || m["toolCallId"] != "e" || m["name"] != "edit" ||
 			(i == 0 && m["purpose"] != "fix") || (i == 1 && m["durationMs"] != float64(42)) {
 			t.Fatalf("missing tool metadata or exceeded bound for %s", event.Name)
+		}
+	}
+}
+
+func TestWebQueuedInputRouting(t *testing.T) {
+	h, a, token := newApiTestHandler(t)
+	sink, err := newNetworkEventSink("192.168.9.2:47821", "only-for-web-tests", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.webEvents.Store(sink)
+	var native []string
+	a.events = nativeEventSink{send: func(name string, p any) {
+		if name == "run:queued" {
+			native = append(native, p.(map[string]any)["input"].(string))
+		}
+	}}
+	a.runSessions["r"] = "s"
+	a.runInputs["r"] = make(chan runInput, 2)
+	if err := a.InjectRunMessage("r", "desktop"); err != nil {
+		t.Fatal(err)
+	}
+	rec, data := apiRequest(t, h, "POST", "/api/v1/sessions/s/messages?runId=r", token, `{"message":"phone"}`)
+	apiRequireOK(t, rec, data)
+	if err := a.InjectRunMessage("r", "full"); err == nil {
+		t.Fatal("queue limit ignored")
+	}
+	events, _ := sink.ring.since(0)
+	if len(events) != 2 || len(native) != 1 || native[0] != "phone" {
+		t.Fatalf("web received %d events, native got %v", len(events), native)
+	}
+	for i, want := range []string{"desktop", "phone"} {
+		var payload map[string]string
+		if events[i].Name != "run:queued" || json.Unmarshal(events[i].Payload, &payload) != nil || payload["runId"] != "r" || payload["sessionId"] != "s" || payload["input"] != want {
+			t.Fatalf("wrong queued input %s", events[i].Payload)
 		}
 	}
 }

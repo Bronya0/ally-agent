@@ -2044,6 +2044,8 @@
   "ui_web_enabled": "启用 Web 端",
   "ui_web_scope": "用手机在同一局域网内访问 Ally。仅在可信网络开启，持有 Token 的设备可读取会话、执行任务和授权 SSH。",
   "ui_web_runtime": "仅本次运行有效。自动启用本机 API 并共用端口和 Token，关闭后恢复原状态。",
+  "ui_web_url": "手机访问地址",
+  "ui_web_url_preview": "手机访问地址（启用后可用）",
   "ui_web_address": "局域网地址",
   "ui_web_network": "只监听选中的 IPv4 地址，仅允许同网段设备使用 HTTPS 访问。",
   "ui_web_missing": "未找到局域网 IPv4 地址，请连接网络后刷新。",

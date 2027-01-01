@@ -63,6 +63,22 @@ func (a *desktop) settingsWeb() {
 			a.settingsRow("web-enabled", locales.Text("启用 Web 端"), locales.Text("仅本次运行有效。自动启用本机 API 并共用端口和 Token，关闭后恢复原状态。"), 40, func() ui.Element {
 				return uikit.Switch(&enabled, locales.Text("启用 Web 端")).Key("web-switch").Disabled(v.busy || !enabled && len(v.Addresses) == 0).OnChange(func() { a.updateWeb(&enabled) })
 			})
+			ui.DynamicOn(func() string { return v.AccessURL(api.webIP.Get()) }, func(url string) {
+				if url == "" || !enabled && len(v.Addresses) == 0 {
+					return
+				}
+				label := locales.Text("手机访问地址")
+				if !enabled {
+					label = locales.Text("手机访问地址（启用后可用）")
+				}
+				uikit.TitleText(label, uikit.TitleItem)
+				uikit.CommandValue(url, monoFamily, func() {
+					settingsAction(locales.Text("复制地址")).OnClick(func() {
+						c.WriteClipboard(url)
+						c.Toast(locales.Text("已复制"))
+					})
+				})
+			})
 			if !enabled {
 				if len(v.Addresses) > 0 {
 					options := make([]uikit.Option, 0, len(v.Addresses))
@@ -78,12 +94,8 @@ func (a *desktop) settingsWeb() {
 				settingsAction(locales.Text("刷新")).Disabled(v.busy).OnClick(func() { a.updateWeb(nil) })
 				return
 			}
-			if v.qr != nil {
-				ui.Image(v.qr).Fit(ui.Contain).Style(s.Width(180), s.Height(180))
-			}
 			ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(gapField)).Children(func() {
-				ui.Text(v.URL)
-				settingsAction(locales.Text("复制地址")).OnClick(func() { c.WriteClipboard(v.URL) })
+				settingsAction(locales.Text("在浏览器打开")).OnClick(func() { c.OpenURL(v.URL) })
 				settingsAction(locales.Text("复制 API Token")).OnClick(func() {
 					if state, err := a.core.GetApiServiceState(); err == nil && state.Enabled {
 						c.WriteClipboard(state.Token)
@@ -91,6 +103,9 @@ func (a *desktop) settingsWeb() {
 					}
 				})
 			})
+			if v.qr != nil {
+				ui.Image(v.qr).Fit(ui.Contain).Style(s.Width(180), s.Height(180))
+			}
 			fieldNote(locales.Text("扫码仅包含地址。每次启用都会生成自签名证书，请先在手机浏览器核对证书 SHA-256 指纹，再输入 API Token。无法核对时请勿继续。"), a.secondaryInk())
 			fieldNote(v.Fingerprint[:32]+"\n"+v.Fingerprint[32:], a.secondaryInk())
 		})

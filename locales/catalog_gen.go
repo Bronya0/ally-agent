@@ -22284,6 +22284,30 @@ func (msgs Messages) UiWebRuntime() string {
 	return Catalog.Format(msgs.locale, "ui_web_runtime", nil)
 }
 
+// UiWebUrl says "Mobile access URL"
+// in the language the app shows.
+func UiWebUrl() string {
+	return Catalog.Say("ui_web_url", nil)
+}
+
+// UiWebUrl says "Mobile access URL"
+// in the language of msgs.
+func (msgs Messages) UiWebUrl() string {
+	return Catalog.Format(msgs.locale, "ui_web_url", nil)
+}
+
+// UiWebUrlPreview says "Mobile access URL (available when enabled)"
+// in the language the app shows.
+func UiWebUrlPreview() string {
+	return Catalog.Say("ui_web_url_preview", nil)
+}
+
+// UiWebUrlPreview says "Mobile access URL (available when enabled)"
+// in the language of msgs.
+func (msgs Messages) UiWebUrlPreview() string {
+	return Catalog.Format(msgs.locale, "ui_web_url_preview", nil)
+}
+
 // UiWebAddress says "LAN address"
 // in the language the app shows.
 func UiWebAddress() string {

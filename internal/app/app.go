@@ -1967,7 +1967,16 @@ func (a *App) InjectRunMessage(runID string, text string, attachments ...Attachm
 		return errors.New("message is required")
 	}
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	sessionID := a.runSessions[runID]
+	err := a.queueRunInputLocked(runID, text, attachments)
+	a.mu.Unlock()
+	if err == nil {
+		a.emitQueuedWebInput(sessionID, runID, text)
+	}
+	return err
+}
+
+func (a *App) queueRunInputLocked(runID, text string, attachments []AttachmentInput) error {
 	if p := a.desktopRunInterrupts[runID]; p != nil && p.interrupted {
 		return errors.New("主代理已停止；请等待子代理结束，或再按 Esc 停止子代理后继续")
 	}

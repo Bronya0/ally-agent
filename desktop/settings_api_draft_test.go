@@ -91,3 +91,32 @@ func TestAPIRunInputsPreserveLocalDraftAndOtherTab(t *testing.T) {
 		t.Fatalf("cached tab lost draft or remote conversation: %+v", second.Messages)
 	}
 }
+
+func TestWebAddressFollowsInterfaceAndCopiesListenerURL(t *testing.T) {
+	a := &desktop{prefs: defaultPrefs()}
+	api := &a.settings.api
+	state := backend.WebServiceState{Port: 8123, Addresses: []string{"10.0.0.3", "192.168.1.20"}}
+	api.webIP.Set(state.Addresses[0])
+	api.web.set(webViewState{WebServiceState: state})
+	tt := ui.NewTester(func() { ui.Column().Children(a.settingsWeb) }, 900, 720)
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	check := func(want string) {
+		t.Helper()
+		if err := tt.Click("复制地址"); err != nil {
+			t.Fatal(err)
+		}
+		if !tt.HasText(want) || tt.Clipboard() != want {
+			t.Fatalf("address or copy differs from %s: %q", want, tt.Clipboard())
+		}
+	}
+	check("https://10.0.0.3:8123/")
+	api.webIP.Set(state.Addresses[1])
+	tt.Frame()
+	check("https://192.168.1.20:8123/")
+	state.URL = "https://192.168.1.20:9123/"
+	state.Fingerprint = "0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF"
+	api.web.set(webViewState{WebServiceState: state})
+	tt.Frame()
+	check(state.URL)
+}
