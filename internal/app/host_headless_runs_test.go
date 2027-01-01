@@ -216,7 +216,7 @@ func TestHeadlessIndex(t *testing.T) {
 	c.poll(p, id, "running")
 	entries, _ := c.a.ListSessionIndex()
 	ts := time.Now().UnixMilli() + 1
-	for i := range maxSessionIndexEntries {
+	for i := range 2100 {
 		entries = append(entries, SessionIndexEntry{ID: fmt.Sprintf("newer-%d", i), UpdatedAt: ts, CreatedAt: ts, Workspace: c.a.config.Workspace})
 	}
 	c.a.sessionMu.Lock()

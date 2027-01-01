@@ -144,6 +144,11 @@ func (a *desktop) settingsConfigDraft() backend.ConfigState {
 	if cfg.UserAgent == defaultUserAgentOption {
 		cfg.UserAgent = ""
 	}
+	if n, err := strconv.Atoi(strings.TrimSpace(a.settings.SessionLimitInput)); err == nil && n >= 0 {
+		if n != cfg.SessionRetentionLimit() {
+			cfg.WorkspaceSessionLimit = &n
+		}
+	}
 	cfg.LLMRetries = int(a.settings.Retries)
 	cfg.ToolConcurrency = int(a.settings.Concurrency)
 	cfg.SubagentConcurrency = int(a.settings.SubagentConcurrency)
@@ -349,6 +354,7 @@ func (a *desktop) settingsGeneralContent(selected int) {
 		})
 	}
 	if selected == 3 {
+		a.settingsSessionRetention()
 		a.settingsCard("settings-execution", locales.Text("请求与执行"), locales.Text("控制请求失败后的重试、单代理工具并发及全局子代理并发。"), func() {
 			a.settingsRow("llm-retries-row", locales.Text("LLM 请求重试次数"), locales.Text("0 表示不重试；默认 6 次，最多 10 次。"), settingsNumberWidth, func() ui.Element {
 				return uikit.NumberInput("llm-retries", locales.Text("LLM 请求重试次数"), &a.settings.Retries, 0, 10, 1, a.secondaryInk())
@@ -421,6 +427,18 @@ func parseCompactThresholdPercent(value string) (float64, bool) {
 		return 0, false
 	}
 	return percent / 100, true
+}
+
+func (a *desktop) settingsSessionRetention() {
+	a.settingsCard("settings-session-retention", locales.Text("会话保留"), "", func() {
+		a.settingsRow("session-retention-row", locales.Text("每工作区会话数量"), locales.Text("默认 200，0 表示不限。正常退出时自动删除超出数量的旧会话，保留打开的会话和草稿。"), settingsNumberWidth, func() ui.Element {
+			status := uikit.FieldNormal
+			if n, err := strconv.Atoi(strings.TrimSpace(a.settings.SessionLimitInput)); err != nil || n < 0 {
+				status = uikit.FieldError
+			}
+			return uikit.InputStatus(&a.settings.SessionLimitInput, status).Key("workspace-session-limit").Label(locales.Text("每工作区会话数量")).Placeholder("200").Style(s.Width(s.Fill))
+		})
+	})
 }
 
 func (a *desktop) settingsCompactThreshold() {

@@ -360,7 +360,9 @@ func (a *App) startApiListenerLocked(settings apiSettings) error {
 	return nil
 }
 
-func stopApiListenerLocked() {
+func stopApiListenerLocked() { _ = drainApiListenerLocked() }
+
+func drainApiListenerLocked() error {
 	apiSvc.mu.Lock()
 	server := apiSvc.server
 	apiSvc.server = nil
@@ -374,13 +376,14 @@ func stopApiListenerLocked() {
 	}
 	apiSvc.mu.Unlock()
 	if server == nil {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := server.Shutdown(ctx); err != nil {
-		_ = server.Close()
+		return errors.Join(err, server.Close())
 	}
+	return nil
 }
 
 // ── 鉴权 ──

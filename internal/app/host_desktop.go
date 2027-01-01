@@ -47,8 +47,17 @@ func (a *App) StartNative(ctx context.Context, send func(string, any)) error {
 	a.restoreApiService()
 	return nil
 }
-func (a *App) ShutdownNative() error { return a.stopRuntime(20 * time.Second) }
-func (a *App) quitApp()              { mygo.App.Quit() }
+func (a *App) ShutdownNative(keepSessions ...string) error {
+	// Drain desktop HTTP writers before destructive maintenance, just as the
+	// headless host does on exit. No retention on an unsuccessful drain.
+	if a.runtime.lock != nil {
+		apiSvc.opMu.Lock()
+		a.runtime.skipSessionRetention = drainApiListenerLocked() != nil
+		apiSvc.opMu.Unlock()
+	}
+	return a.stopRuntime(20*time.Second, keepSessions...)
+}
+func (a *App) quitApp() { mygo.App.Quit() }
 func (a *App) showMainWindow() {
 	if a.window != nil {
 		a.window.Show()

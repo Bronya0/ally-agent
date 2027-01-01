@@ -425,6 +425,7 @@ type settingsForm struct {
 	ProxyModeIndex        int
 	Modules               map[string]int
 	Tab                   string
+	SessionLimitInput     string
 	Retries               float64
 	Concurrency           float64
 	SubagentConcurrency   float64
@@ -482,6 +483,7 @@ func (a *desktop) syncSettingsForm() {
 	a.setProxyModeDraft(a.configDraft.ProxyMode)
 	cfg := normalizeSettingsConfig(a.configDraft)
 	f.Tab = a.settingsTab
+	f.SessionLimitInput = fmt.Sprint(cfg.SessionRetentionLimit())
 	f.Retries = float64(cfg.LLMRetries)
 	f.Concurrency = float64(cfg.ToolConcurrency)
 	f.SubagentConcurrency = float64(cfg.SubagentConcurrency)

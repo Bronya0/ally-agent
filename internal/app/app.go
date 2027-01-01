@@ -596,10 +596,11 @@ type ConfigState struct {
 	// sanitizer drops them. The frontend filters the sider menu and bounces
 	// an open page that gets hidden back to a visible one; no other
 	// behavior keys off this list.
-	HiddenModes         []string `json:"hiddenModes,omitempty"`
-	LLMRetries          int      `json:"llmRetries"`
-	ToolConcurrency     int      `json:"toolConcurrency"`
-	SubagentConcurrency int      `json:"subagentConcurrency"`
+	HiddenModes           []string `json:"hiddenModes,omitempty"`
+	WorkspaceSessionLimit *int     `json:"workspaceSessionLimit,omitempty"` // nil: 200; zero: unlimited
+	LLMRetries            int      `json:"llmRetries"`
+	ToolConcurrency       int      `json:"toolConcurrency"`
+	SubagentConcurrency   int      `json:"subagentConcurrency"`
 	// AutoValidation* are nil for legacy configs (treated as disabled).
 	// Post-write checks only run for languages the user explicitly enabled
 	// in Settings.

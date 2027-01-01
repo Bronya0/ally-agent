@@ -36,6 +36,42 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiSessionRetention says "Session retention"
+// in the language the app shows.
+func UiSessionRetention() string {
+	return Catalog.Say("ui_session_retention", nil)
+}
+
+// UiSessionRetention says "Session retention"
+// in the language of msgs.
+func (msgs Messages) UiSessionRetention() string {
+	return Catalog.Format(msgs.locale, "ui_session_retention", nil)
+}
+
+// UiWorkspaceSessionLimit says "Sessions per workspace"
+// in the language the app shows.
+func UiWorkspaceSessionLimit() string {
+	return Catalog.Say("ui_workspace_session_limit", nil)
+}
+
+// UiWorkspaceSessionLimit says "Sessions per workspace"
+// in the language of msgs.
+func (msgs Messages) UiWorkspaceSessionLimit() string {
+	return Catalog.Format(msgs.locale, "ui_workspace_session_limit", nil)
+}
+
+// UiWorkspaceSessionLimitNote says "Default 200; 0 means unlimited. On a clean exit, older excess sessions are deleted, preserving open sessions and drafts."
+// in the language the app shows.
+func UiWorkspaceSessionLimitNote() string {
+	return Catalog.Say("ui_workspace_session_limit_note", nil)
+}
+
+// UiWorkspaceSessionLimitNote says "Default 200; 0 means unlimited. On a clean exit, older excess sessions are deleted, preserving open sessions and drafts."
+// in the language of msgs.
+func (msgs Messages) UiWorkspaceSessionLimitNote() string {
+	return Catalog.Format(msgs.locale, "ui_workspace_session_limit_note", nil)
+}
+
 // UiHeartbeatTitle says "Heartbeat"
 // in the language the app shows.
 func UiHeartbeatTitle() string {

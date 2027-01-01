@@ -1,4 +1,7 @@
 {
+  "ui_session_retention": "세션 보관",
+  "ui_workspace_session_limit": "작업 공간당 세션 수",
+  "ui_workspace_session_limit_note": "기본값은 200이며 0은 무제한입니다. 정상 종료 시 초과하는 오래된 세션을 삭제하고 열린 세션과 초안은 보존합니다.",
   "ui_heartbeat_title": "상태 확인",
   "ui_heartbeat_interval": "확인 간격",
   "ui_heartbeat_note": "실행 중에만 확인하며 요금이 발생할 수 있습니다. 모델을 제거하고 저장하면 확인 기록이 삭제됩니다.",

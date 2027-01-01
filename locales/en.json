@@ -1,4 +1,7 @@
 {
+  "ui_session_retention": "Session retention",
+  "ui_workspace_session_limit": "Sessions per workspace",
+  "ui_workspace_session_limit_note": "Default 200; 0 means unlimited. On a clean exit, older excess sessions are deleted, preserving open sessions and drafts.",
   "ui_heartbeat_title": "Heartbeat",
   "ui_heartbeat_interval": "Interval",
   "ui_heartbeat_note": "Checks run while Ally is running and may incur charges. Removing a model and saving clears its history.",

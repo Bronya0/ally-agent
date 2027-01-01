@@ -46,6 +46,7 @@ func cloneConfig(cfg ConfigState) ConfigState {
 		*field = cloneConfigPointer(*field)
 	}
 	cfg.AutoUpdate = cloneConfigPointer(cfg.AutoUpdate)
+	cfg.WorkspaceSessionLimit = cloneConfigPointer(cfg.WorkspaceSessionLimit)
 	return cfg
 }
 
@@ -190,6 +191,9 @@ func NormalizeImportedModel(model ModelConfig) ModelConfig {
 }
 
 func validateStoredConfig(cfg ConfigState) error {
+	if cfg.WorkspaceSessionLimit != nil && *cfg.WorkspaceSessionLimit < 0 {
+		return errors.New("workspaceSessionLimit must be a non-negative integer")
+	}
 	for _, model := range cfg.Models {
 		if err := ValidateModelOverrides(model); err != nil {
 			return err
@@ -287,6 +291,9 @@ func applyOwnedSettingsConfig(cfg, req ConfigState) ConfigState {
 	}
 	if req.SubagentConcurrency != 0 {
 		cfg.SubagentConcurrency = req.SubagentConcurrency
+	}
+	if req.WorkspaceSessionLimit != nil {
+		cfg.WorkspaceSessionLimit = req.WorkspaceSessionLimit
 	}
 	cfg.LLMRetries = req.LLMRetries
 	if req.CompactThreshold != 0 {

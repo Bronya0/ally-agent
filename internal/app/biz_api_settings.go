@@ -18,6 +18,7 @@ type apiRuntimeSettings struct {
 	UserAgent                *string `json:"userAgent,omitempty"`
 	SendSessionIDHeader      *bool   `json:"sendSessionIdHeader,omitempty"`
 	SendXSessionIDHeader     *bool   `json:"sendXSessionIdHeader,omitempty"`
+	WorkspaceSessionLimit    *int    `json:"workspaceSessionLimit,omitempty"`
 	LLMRetries               *int    `json:"llmRetries,omitempty"`
 	ToolConcurrency          *int    `json:"toolConcurrency,omitempty"`
 	SubagentConcurrency      *int    `json:"subagentConcurrency,omitempty"`
@@ -42,7 +43,8 @@ func (a *App) apiHandleGetSettings(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{
 		"proxyMode": normalizeProxyMode(cfg.ProxyMode), "proxyNoProxy": cfg.ProxyNoProxy, "userAgent": cfg.UserAgent,
 		"sendSessionIdHeader": boolDefault(cfg.SendSessionIDHeader, true), "sendXSessionIdHeader": boolDefault(cfg.SendXSessionIDHeader, true),
-		"llmRetries": cfg.LLMRetries, "toolConcurrency": clampToolConcurrency(cfg.ToolConcurrency), "subagentConcurrency": clampSubagentConcurrency(cfg.SubagentConcurrency), "autoUpdate": cfg.autoUpdateEnabled(),
+		"workspaceSessionLimit": cfg.SessionRetentionLimit(),
+		"llmRetries":            cfg.LLMRetries, "toolConcurrency": clampToolConcurrency(cfg.ToolConcurrency), "subagentConcurrency": clampSubagentConcurrency(cfg.SubagentConcurrency), "autoUpdate": cfg.autoUpdateEnabled(),
 	}
 	for _, binding := range validationPreferenceBindings {
 		out[binding.key] = validationEnabled(*binding.configField(&cfg))
@@ -129,6 +131,9 @@ func (a *App) apiHandlePutSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.SendXSessionIDHeader != nil {
 			c.SendXSessionIDHeader = req.SendXSessionIDHeader
+		}
+		if req.WorkspaceSessionLimit != nil {
+			c.WorkspaceSessionLimit = req.WorkspaceSessionLimit
 		}
 		if req.LLMRetries != nil {
 			c.LLMRetries = *req.LLMRetries

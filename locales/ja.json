@@ -1,4 +1,7 @@
 {
+  "ui_session_retention": "セッションの保持",
+  "ui_workspace_session_limit": "ワークスペースごとのセッション数",
+  "ui_workspace_session_limit_note": "既定値は200、0は無制限。正常終了時に上限を超えた古いセッションを削除し、開いているセッションと下書きは保持します。",
   "ui_heartbeat_title": "死活監視",
   "ui_heartbeat_interval": "監視間隔",
   "ui_heartbeat_note": "起動中のみ監視し、料金が発生する場合があります。削除して保存すると監視履歴が消えます。",

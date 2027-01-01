@@ -165,6 +165,7 @@ func (a *App) serveHeadless(parent context.Context, cfg ServerConfig, output io.
 	deadline, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	if shutdownErr := server.Shutdown(deadline); shutdownErr != nil {
+		a.runtime.skipSessionRetention = true
 		err = errors.Join(err, shutdownErr, server.Close())
 	}
 	return errors.Join(err, a.stopRuntime(20*time.Second))

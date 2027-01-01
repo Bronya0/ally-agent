@@ -1806,6 +1806,7 @@ var sourceKeys = map[string]string{
 	"为这个会话设置一个容易识别的名称。":                "ui_session_rename_hint",
 	"会话名称":     "ui_session_rename_name",
 	"重命名会话":    "ui_session_rename_title",
+	"会话保留":     "ui_session_retention",
 	"禁用":       "ui_session_tool_disable",
 	"全部跟随全局":   "ui_session_tool_inherit_all",
 	"跟随全局（禁用）": "ui_session_tool_inherit_off",
@@ -1846,4 +1847,6 @@ var sourceKeys = map[string]string{
 	"常规工具调用":               "ui_tool_mode_standard_note",
 	"仅影响当前会话；会话工具配置优先于全局默认。": "ui_tool_mode_tooltip",
 	"请等待当前任务完成":              "ui_wait_current_task",
+	"每工作区会话数量":               "ui_workspace_session_limit",
+	"默认 200，0 表示不限。正常退出时自动删除超出数量的旧会话，保留打开的会话和草稿。": "ui_workspace_session_limit_note",
 }

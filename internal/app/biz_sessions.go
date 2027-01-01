@@ -35,13 +35,6 @@ import (
 )
 
 const (
-	// maxSessionIndexEntries bounds how many entries sessions/index.json
-	// keeps. Index writes never fail on volume; the oldest entries (lowest
-	// UpdatedAt) are evicted instead. Evicted snapshots and histories stay
-	// on disk and are rediscovered by ListSessions(), so eviction costs at
-	// most repeated re-discovery work, never conversation data.
-	maxSessionIndexEntries = 2000
-
 	maxSessionSnapshotJSONBytes = 16 * 1024 * 1024
 	maxSessionIndexTitleChars   = 160
 	// SessionIndexEntry.FirstPrompt is a short list preview, not
@@ -155,9 +148,8 @@ func (a *App) commitSessionIndexRepair(revision uint64, entries []SessionIndexEn
 		return false, nil
 	}
 	if changed {
-		// Reconciliation returns a normalized list to the caller. Cache only
-		// an independent copy of the portion written to disk.
-		return true, a.writeNormalizedSessionIndexLocked(cloneSessionIndexEntries(entries[:min(len(entries), maxSessionIndexEntries)]))
+		// Cache an independent copy of the complete normalized list.
+		return true, a.writeNormalizedSessionIndexLocked(cloneSessionIndexEntries(entries))
 	}
 	return true, nil
 }
@@ -542,7 +534,7 @@ func (a *App) upsertSessionIndexLocked(entry SessionIndexEntry) error {
 	if cache != nil {
 		entries = cache.entries
 		for i := range entries {
-			if entries[i].ID == entry.ID && len(entries) <= maxSessionIndexEntries && reflect.DeepEqual(entries[i], entry) {
+			if entries[i].ID == entry.ID && reflect.DeepEqual(entries[i], entry) {
 				// A changed snapshot still invalidates any pending background repair.
 				a.sessionIndexRevision++
 				cache.revision = a.sessionIndexRevision
@@ -867,9 +859,6 @@ func (a *App) writeNormalizedSessionIndexLocked(entries []SessionIndexEntry) err
 	if path == "" {
 		return nil
 	}
-	// Both normalization and replacement preserve newest-first order. Only
-	// evict metadata; ListSessions can rediscover older sessions on disk.
-	entries = entries[:min(len(entries), maxSessionIndexEntries)]
 	if err := writeSessionIndexFile(path, entries); err != nil {
 		return err
 	}

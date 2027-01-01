@@ -13,18 +13,19 @@ import (
 )
 
 type runtimeLifecycle struct {
-	runTimeout      time.Duration
-	maxRuns         int           // Zero preserves unrestricted desktop and server admission.
-	askTimeout      time.Duration // headless default per question batch
-	workspace       string
-	requestShutdown context.CancelFunc
-	mcpCwdOnce      sync.Once
-	mcpCwd          string
-	mcpCwdErr       error
-	stopMu          sync.Mutex
-	background      sync.WaitGroup
-	lock            *flock.Flock
-	cancel          context.CancelFunc
+	runTimeout           time.Duration
+	maxRuns              int           // Zero preserves unrestricted desktop and server admission.
+	askTimeout           time.Duration // headless default per question batch
+	workspace            string
+	requestShutdown      context.CancelFunc
+	mcpCwdOnce           sync.Once
+	mcpCwd               string
+	mcpCwdErr            error
+	stopMu               sync.Mutex
+	skipSessionRetention bool // an HTTP writer did not drain cleanly
+	background           sync.WaitGroup
+	lock                 *flock.Flock
+	cancel               context.CancelFunc
 }
 
 const runtimeLockFileName = "runtime.lock"
@@ -198,7 +199,7 @@ func (a *App) waitActiveRuns(ctx context.Context) int {
 
 // stopRuntime closes admission before cancelling runs, and waits for runChat's
 // deferred checkpoints before tearing down resources or releasing the data lock.
-func (a *App) stopRuntime(timeout time.Duration) error {
+func (a *App) stopRuntime(timeout time.Duration, keepSessions ...string) error {
 	a.runtime.stopMu.Lock()
 	defer a.runtime.stopMu.Unlock()
 	// MCP 先进入退出态，且必须在取消 runtime ctx 之前：取消会让在飞的拨号失败，
@@ -210,10 +211,22 @@ func (a *App) stopRuntime(timeout time.Duration) error {
 	if a.sshPool != nil {
 		a.sshPool.Close()
 	}
+	protected := make(map[string]bool, len(keepSessions))
+	for _, id := range keepSessions {
+		protected[id] = true
+	}
+	a.mu.Lock()
+	for _, id := range a.runSessions {
+		protected[id] = true
+	}
+	for id := range a.compactingCancels {
+		protected[id] = true
+	}
+	a.stopping = true
+	a.mu.Unlock()
 	if a.runtime.cancel != nil {
 		a.runtime.cancel()
 	}
-
 	a.cancelActiveRuns(true)
 	deadline, stopDeadline := context.WithTimeout(context.Background(), timeout)
 	defer stopDeadline()
@@ -269,6 +282,14 @@ func (a *App) stopRuntime(timeout time.Duration) error {
 	// A live service can still write workspace data: preserve its directories
 	// and the data lock, but always close OAuth and flush statistics above.
 	if shutdownErr == nil && servicesErr == nil && a.runtime.lock != nil {
+		if err == nil && !a.runtime.skipSessionRetention && deadline.Err() == nil {
+			if retentionErr := waitRuntimeShutdown(deadline, func() error {
+				a.pruneWorkspaceSessions(deadline, protected)
+				return nil
+			}); retentionErr != nil {
+				return retentionErr // retain the data lock while a deletion may still be finishing
+			}
+		}
 		err = errors.Join(err, a.runtime.lock.Unlock())
 		a.runtime.lock = nil
 	}

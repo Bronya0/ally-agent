@@ -707,8 +707,17 @@ func (a *desktop) finishQuit() {
 	a.stopAutoAppearance()
 	a.stopUpdateChecks()
 	a.closePet()
+	keepSessions := make([]string, 0, len(a.tabs)+len(a.openSessions))
+	for _, t := range a.tabs {
+		if t != nil {
+			keepSessions = append(keepSessions, t.ID)
+		}
+	}
+	for id := range a.openSessions {
+		keepSessions = append(keepSessions, id)
+	}
 	go func() {
-		if err := a.core.ShutdownNative(); err != nil {
+		if err := a.core.ShutdownNative(keepSessions...); err != nil {
 			log.Printf("shutdown: %v", err)
 		}
 		a.win.Update(func() {
