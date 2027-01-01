@@ -303,7 +303,7 @@ func (m *McpManager) loadConfigs() (map[string]McpServerConfig, error) {
 		paths = []string{mcpUserConfigPath()}
 	}
 	for _, path := range paths {
-		data, err := os.ReadFile(path)
+		data, err := ReadGlobalDocument(path)
 		if err != nil {
 			if errors.Is(err, os.ErrNotExist) {
 				continue
@@ -2026,7 +2026,7 @@ func (a *App) GetMcpConfig() (string, error) {
 
 func (a *App) readMcpConfigLocked() (string, error) {
 	path := a.mcpUserConfigPath()
-	data, err := os.ReadFile(path)
+	data, err := ReadGlobalDocument(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return "{\n  \"mcpServers\": {}\n}", nil
 	}
@@ -2150,7 +2150,7 @@ func (a *App) saveMcpConfigLocked(raw string) error {
 	}
 	// mcp.json 与 config.json 同规格：走原子写。原地截断写在崩溃时留下半截 JSON，
 	// 下次启动整份 MCP 配置回默认值，用户自己写的服务器列表就没了。
-	return writeAtomicBytes(path, data, 0o600)
+	return WriteGlobalDocument(path, data)
 }
 
 func mergeMcpConfigEntries(baseRaw, proposedRaw, currentRaw string) ([]byte, error) {

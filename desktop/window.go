@@ -64,6 +64,33 @@ func editorGroupPaneLimits(room, minimum, maximum float32) ui.SplitLimits {
 	return ui.SplitLimits{FirstMin: minimum, FirstMax: maximum, SecondMin: minimum}
 }
 
+const (
+	dataUpgradeRunning = "running"
+	dataUpgradeFailed  = "failed"
+)
+
+// Keep the same window throughout upgrade; mount the normal shell only when
+// the databases and preferences are ready. No controls can write while upgrading.
+func (a *desktop) startupView() {
+	ui.DynamicOn(a.dataUpgrade.Get, func(state string) {
+		if state == "" {
+			a.view()
+			return
+		}
+		ui.Current().SetTheme(a.theme())
+		ui.Column().Key("data-upgrade").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
+			if state == dataUpgradeFailed {
+				notice("error", a.startupError, a.secondaryInk())
+				uikit.Action(locales.Text("关闭"), uikit.ActionOptions{}).OnClick(a.shutdown)
+				return
+			}
+			ui.Spinner().Style(s.Width(22), s.Height(22), s.TextColor(s.Palette.Accent))
+			ui.Text(locales.Text("数据格式升级中…")).Style(s.FontSize(16), s.TextColor(s.Palette.Text))
+			ui.Text(locales.Text("正在迁移并校验数据，请稍候。")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
+		})
+	})
+}
+
 // view composes the window: header, mode rail and the active page. Every
 // sub-view is a method so a page can be read (and ported) on its own.
 func (a *desktop) view() {

@@ -12,8 +12,9 @@ import (
 	"time"
 )
 
-func TestWorkspaceSessionRetention(t *testing.T) {
+func TestSessionDatabaseRetention(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
 	limit := 2
 	a.config.WorkspaceSessionLimit = &limit
 	root := a.config.Workspace
@@ -46,6 +47,9 @@ func TestWorkspaceSessionRetention(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.pruneWorkspaceSessions(context.Background(), map[string]bool{"open": true})
+	if _, err := a.LoadSession("old"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old SQLite session survived retention: %v", err)
+	}
 	for _, path := range []string{a.sessionSnapshotPath("old"), a.historyDiskPaths("old")[1], imageDir} {
 		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("old resource still present: %s, %v", path, err)
@@ -70,19 +74,36 @@ func TestWorkspaceSessionRetention(t *testing.T) {
 
 func TestCompleteSessionIndex(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
-	rows := make([]SessionIndexEntry, 2101)
-	for i := range rows {
-		rows[i] = SessionIndexEntry{ID: fmt.Sprint(i), Workspace: a.config.Workspace, UpdatedAt: int64(i + 1)}
-	}
-	a.sessionIndexMu.Lock()
-	err := a.writeNormalizedSessionIndexLocked(normalizeSessionIndexEntries(rows))
-	a.sessionIndexMu.Unlock()
+	initTestSessionDatabase(t, a)
+	w, err := a.sessionDB.workspace(a.config.Workspace)
 	if err != nil {
 		t.Fatal(err)
 	}
-	entries, err := a.ListSessionIndex()
-	if err != nil || len(entries) != len(rows) || entries[len(entries)-1].ID != "0" {
-		t.Fatalf("index truncated: %d, %v", len(entries), err)
+	if err = sqliteWrite(w.db, "test seed index", func(tx *sqliteWriteTx) error {
+		stmt, err := tx.Prepare("INSERT INTO sessions(id,workspace,title,first_prompt,created_at,updated_at,message_count,context_tokens,extra_roots) VALUES(?,?,?,?,?,?,0,0,'[]')")
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		for i := range 2101 {
+			if _, err = stmt.ExecContext(tx.ctx, fmt.Sprint(i), a.config.Workspace, "", "", i+1, i+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.sessionDB.close(); err != nil {
+		t.Fatal(err)
+	}
+	a.sessionDB, err = openSessionDatabase(filepath.Join(a.AppDataDir(), "workspaces"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := a.ListSessionIndex()
+	if err != nil || len(rows) != 2101 || rows[0].ID != "2100" || rows[len(rows)-1].ID != "0" {
+		t.Fatal("index truncated or misordered", len(rows), err)
 	}
 }
 
@@ -115,6 +136,7 @@ func TestWorkspaceSessionLimitAPI(t *testing.T) {
 
 func TestWorkspaceSessionRetentionOnCleanShutdown(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
 	if err := a.acquireRuntimeLock(); err != nil {
 		t.Fatal(err)
 	}
@@ -132,12 +154,17 @@ func TestWorkspaceSessionRetentionOnCleanShutdown(t *testing.T) {
 	if err := a.stopRuntime(5*time.Second, "open"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(a.sessionSnapshotPath("old")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("old session not removed on shutdown: %v", err)
+	store, err := openSessionDatabase(filepath.Join(a.AppDataDir(), "workspaces"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	if _, ok := store.route("old"); ok {
+		t.Fatal("old session not removed on shutdown")
 	}
 	for _, id := range []string{"open", "new"} {
-		if _, err := os.Stat(a.sessionSnapshotPath(id)); err != nil {
-			t.Fatalf("%s was not preserved: %v", id, err)
+		if _, ok := store.route(id); !ok {
+			t.Fatalf("%s was not preserved", id)
 		}
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -48,6 +49,7 @@ type heartbeatFile struct {
 type heartbeatMonitor struct {
 	mu      sync.Mutex
 	state   heartbeatFile
+	loadErr error
 	wake    chan struct{}
 	cancel  context.CancelFunc
 	force   bool
@@ -153,6 +155,9 @@ func (a *App) HeartbeatSnapshot() (int, map[string]HeartbeatHealth) {
 }
 
 func (a *App) writeHeartbeat(state heartbeatFile) error {
+	if a.globalDB != nil {
+		return globalTransaction(a.globalDB, func(tx *sqliteWriteTx) error { return replaceGlobalHeartbeat(tx, state) })
+	}
 	return writeFileAtomic(filepath.Join(a.dataDir, "heartbeat.json"), ".heartbeat-*.tmp", 0600, func(f *os.File) error {
 		return json.NewEncoder(f).Encode(state)
 	})
@@ -165,6 +170,9 @@ func (a *App) SaveHeartbeat(minutes int, keys []string) error {
 	h := &a.heartbeat
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.loadErr != nil {
+		return fmt.Errorf("heartbeat data was not loaded: %w", h.loadErr)
+	}
 	// Preserve model order and the first saved history for each selected key.
 	selected := make(map[string]heartbeatSeries, len(keys))
 	for _, key := range keys {
@@ -244,6 +252,17 @@ func (a *App) loadHeartbeat() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.wake = make(chan struct{}, 1)
+	h.loadErr = nil
+	if a.globalDB != nil {
+		state, err := readGlobalHeartbeat(a.globalDB)
+		if err != nil {
+			h.loadErr = err
+			a.logAppError("heartbeat load failed", "error", err.Error())
+			return
+		}
+		h.state = state
+		return
+	}
 	var state heartbeatFile
 	data, err := os.ReadFile(filepath.Join(a.dataDir, "heartbeat.json"))
 	if err == nil && json.Unmarshal(data, &state) == nil && slices.Contains(HeartbeatIntervals(), state.Minutes) {

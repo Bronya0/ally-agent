@@ -136,7 +136,8 @@ func TestDesktopChatUsesSavedContextSettingsAndKeepsStartedChoices(t *testing.T)
 				}
 				if got.main {
 					main = true
-					if got.message != msg || got.read != wantMainRead || got.projectInstructions != wantProject {
+					userMessage, _, _ := strings.Cut(got.message, "\n\n[Previous turn: ")
+					if userMessage != msg || got.read != wantMainRead || got.projectInstructions != wantProject {
 						t.Errorf("%s main model: user=%q read=%v project instructions=%v, want %q %v %v",
 							phase, got.message, got.read, got.projectInstructions, msg, wantMainRead, wantProject)
 					}

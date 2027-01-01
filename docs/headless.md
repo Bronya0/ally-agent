@@ -6,7 +6,7 @@
 
 macOS 的钥匙串若锁定或长时间未响应，不会一直阻塞会话保存。普通会话历史和任务结果仍会保存；需要钥匙串的受保护模型状态会略过，不会改为明文保存。
 
-**看到 `"enabled": false` 无需修改。** `api.json` 中的 `enabled` 和 `port` 只用于桌面版。无头模式默认复用同一文件中的 `token`，首次缺少 Token 时会生成并保存。生成文件后仍有可能因端口占用而启动失败，请用下面的步骤确认。
+桌面 API 的开关与端口只用于桌面版。无头模式默认复用全局 `ally.db` 中保存的 Token，首次缺少时会生成并保存。端口占用仍可能导致启动失败，请用下面的步骤确认。
 
 ## 快速上手
 
@@ -23,29 +23,29 @@ macOS 的钥匙串若锁定或长时间未响应，不会一直阻塞会话保�
 | Linux | `./ally-native --headless` |
 | macOS | `/Applications/Ally.app/Contents/MacOS/Ally --headless` |
 
-看到 Ally 字符图和 `API is running` 后，保持第一个终端打开。默认地址为 `http://127.0.0.1:47821/api/v1`。实际地址和 Token 文件路径以启动输出为准。无头模式不提供网页界面。
+看到 Ally 字符图和 `API is running` 后，保持第一个终端打开。默认地址为 `http://127.0.0.1:47821/api/v1`。实际地址和 Token 获取方式以启动输出为准。无头模式不提供网页界面。
 
 ### 2. 另开同类终端验证连接
 
-以下示例适用于默认地址和数据目录。它们在本机读取 `api.json` 的 `token` 字段，无需复制密钥。使用 `--token-file` 时请改从指定的纯文本文件读取。使用 `--token` 时请使用本次传入的值。
+以下示例适用于默认地址和数据目录。它们通过 `--print-api-token` 从当前数据目录读取已保存的 Token，无需复制密钥。自定义数据目录时，在读取 Token 的终端设置同一个 `ALLY_DATA_DIR`。使用 `--token-file` 时请改从指定的纯文本文件读取。使用 `--token` 时请使用本次传入的值。
 
 **PowerShell**
 
 ```powershell
-$t = (Get-Content -Raw (Join-Path $HOME '.ally_agent/api.json') | ConvertFrom-Json).token
+$t = & .\ally-native.exe --print-api-token
 Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Uri http://127.0.0.1:47821/api/v1/health
 ```
 
 **CMD**（直接粘贴完整一行，调用系统自带的 Windows PowerShell）
 
 ```bat
-powershell.exe -NoProfile -Command "$t = (Get-Content -Raw (Join-Path $HOME '.ally_agent/api.json') | ConvertFrom-Json).token; Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Uri http://127.0.0.1:47821/api/v1/health"
+powershell.exe -NoProfile -Command "$t = & .\ally-native.exe --print-api-token; Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Uri http://127.0.0.1:47821/api/v1/health"
 ```
 
-**Linux / macOS**（需要 Python 3 和 curl）
+**Linux / macOS**（需要 curl；macOS 将 `./ally-native` 换为 `/Applications/Ally.app/Contents/MacOS/Ally`）
 
 ```bash
-python3 -c 'import json, pathlib; print("Authorization: Bearer " + json.loads((pathlib.Path.home()/".ally_agent/api.json").read_text())["token"])' | curl -fsS -H @- http://127.0.0.1:47821/api/v1/health
+printf 'Authorization: Bearer %s\n' "$(./ally-native --print-api-token)" | curl -fsS -H @- http://127.0.0.1:47821/api/v1/health
 ```
 
 | 结果 | 接下来怎么做 |
@@ -63,20 +63,20 @@ python3 -c 'import json, pathlib; print("Authorization: Bearer " + json.loads((p
 **PowerShell**
 
 ```powershell
-$t = (Get-Content -Raw (Join-Path $HOME '.ally_agent/api.json') | ConvertFrom-Json).token
+$t = & .\ally-native.exe --print-api-token
 Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Method Post -Uri http://127.0.0.1:47821/api/v1/shutdown
 ```
 
 **CMD**
 
 ```bat
-powershell.exe -NoProfile -Command "$t = (Get-Content -Raw (Join-Path $HOME '.ally_agent/api.json') | ConvertFrom-Json).token; Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Method Post -Uri http://127.0.0.1:47821/api/v1/shutdown"
+powershell.exe -NoProfile -Command "$t = & .\ally-native.exe --print-api-token; Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} -Method Post -Uri http://127.0.0.1:47821/api/v1/shutdown"
 ```
 
 **Linux / macOS**
 
 ```bash
-python3 -c 'import json, pathlib; print("Authorization: Bearer " + json.loads((pathlib.Path.home()/".ally_agent/api.json").read_text())["token"])' | curl -fsS -H @- -X POST http://127.0.0.1:47821/api/v1/shutdown
+printf 'Authorization: Bearer %s\n' "$(./ally-native --print-api-token)" | curl -fsS -H @- -X POST http://127.0.0.1:47821/api/v1/shutdown
 ```
 
 ## 程序与构建
@@ -109,7 +109,7 @@ CMD 示例（参数含空格时加引号）。
 start "" /b /wait .\ally-native.exe --headless --port 47821 --data-dir "D:\AllyData" --workspace "D:\projects\demo" --token-file "D:\AllyData\token"
 ```
 
-也可传 `--config server.json`。这是单独编写的启动配置文件，不能直接传入 `api.json`。
+也可传 `--config server.json`。这是单独编写的启动配置文件，不能直接传入数据库或旧版 `api.json`。
 
 ```json
 {
@@ -130,8 +130,7 @@ start "" /b /wait .\ally-native.exe --headless --port 47821 --data-dir "D:\AllyD
 - 数据目录默认 `~/.ally_agent`，也可用 `ALLY_DATA_DIR`；`--data-dir` 优先。
 - 认证可用 `--token` / JSON 的 `token`，或 `--token-file` / `tokenFile`，
   两者不同时指定。文件内容是 Token 本身，不是 JSON。
-- 不提供认证参数时使用数据目录 `api.json` 的 Token；首次自动生成并保存，
-  控制台只打印文件路径，不打印密钥。
+- 不提供认证参数时使用全局数据库中的 Token；首次自动生成并保存。启动时不打印密钥；`--print-api-token` 是专门用于本地用户读取已保存 Token 的只读命令。
 - 无头服务始终启用；不依赖、不改写桌面 API 的 `enabled` 开关。
   CLI 的端口和 Token 覆盖不会写回桌面配置。
 - 路径相对进程工作目录解析。固定端口绑定失败时退出，不自动换端口。
@@ -146,8 +145,8 @@ start "" /b /wait .\ally-native.exe --headless --port 47821 --data-dir "D:\AllyD
 Ally headless API listening: http://127.0.0.1:47821/api/v1
 Health: http://127.0.0.1:47821/api/v1/health (Bearer authentication required)
 Events: http://127.0.0.1:47821/api/v1/events
-API token file: /home/ally/.ally_agent/api.json (token field)
-api.json: enabled and port apply only to desktop mode.
+Saved API token: run Ally --print-api-token in another terminal with the same data directory.
+Desktop API settings do not control headless mode.
 API is running. Keep this terminal open. Stop: Ctrl+C or POST /api/v1/shutdown.
 ```
 
@@ -175,7 +174,7 @@ ally-native.exe --headless --host 127.0.0.1 --port 49000 --data-dir "C:\Users\Al
 
 接入顺序：
 
-1. 为产品指定独立数据目录和端口。使用 `--token-file` 时，宿主先生成随机 Token 并写入仅当前用户可访问的纯文本文件；也可省略该参数，让 Ally 在独立数据目录的 `api.json` 中生成 Token。
+1. 为产品指定独立数据目录和端口。使用 `--token-file` 时，宿主先生成随机 Token 并写入仅当前用户可访问的纯文本文件；也可省略该参数，让 Ally 在独立数据目录的全局数据库中生成 Token。
 2. 直接启动 Ally 子进程，保存进程句柄并持续读取或重定向 stdout / stderr。带 Bearer Token 请求 `/api/v1/health`，确认就绪后再提交任务；就绪前若子进程退出，读取退出码和日志报告启动失败。
 3. 按 [API 文档](api.md) 创建会话、提交任务、接收事件和查询结果。不同业务任务使用独立会话。
 4. 宿主正常退出时调用 `POST /api/v1/shutdown`，等待进程退出。接口返回只表示开始关闭，不能立即强杀；当前 HTTP 关闭和运行时收尾分别最多等待 10 秒、20 秒，宿主等待应留出余量。

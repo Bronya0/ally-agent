@@ -10,6 +10,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -234,6 +235,8 @@ type App struct {
 	histories            map[string][]openai.ChatCompletionMessage
 	liveToolContext      map[string]map[string]string // model projection only, while tools/run are in flight
 	sessionMutations     map[string]bool              // guarded by mu, present during API admission, true while releasing
+	globalDB             *sql.DB
+	sessionDB            *sessionDatabase // initialized before runtime admission
 	sessionRecordsMu     sessionRecordLocks
 	sessionHandoffMu     sync.Mutex
 	sessionIndexMu       sync.Mutex
@@ -1536,7 +1539,9 @@ func (a *App) ensureInitialized() error {
 	a.configPath = filepath.Join(cfgDir, "config.json")
 	a.historiesDir = filepath.Join(cfgDir, "histories")
 	a.sessionsDir = filepath.Join(cfgDir, "sessions")
-	os.MkdirAll(a.sessionsDir, 0755)
+	if a.globalDB == nil {
+		os.MkdirAll(a.sessionsDir, 0755)
+	}
 	os.MkdirAll(a.memoriesDir(), 0755)
 
 	a.config = defaultConfigState()
@@ -1556,7 +1561,11 @@ func (a *App) ensureInitialized() error {
 			// 内容坏掉的配置不能留在原地：这次用了默认值，之后任意一次保存都会把
 			// 默认值写回同一个文件，用户的原设置就永久消失了。改名保留 + 记一行
 			// 日志，至少还能手工捞回来（瞬时 I/O 错误不算，见 handleUnreadableConfig）。
-			a.configLoadErr = handleUnreadableConfig(loadPath, err)
+			if globalDocumentMigrated(loadPath) {
+				a.configLoadErr = err
+			} else {
+				a.configLoadErr = handleUnreadableConfig(loadPath, err)
+			}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		a.configLoadErr = err

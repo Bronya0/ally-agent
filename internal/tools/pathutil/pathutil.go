@@ -298,7 +298,8 @@ func sensitivePlatformEntries() []sensitivePath {
 // The price of a name list is that a wildcard (`cat ~/.ally_agent/*`) names no
 // file on it; the fence refuses the listed files, not the directory. The profile
 // file name lives in app.userProfileFileName and must never be on this list.
-var allySecretFileNames = []string{"config.json", "api.json", "mcp.json", "ssh_clusters.json"}
+var allyDatabaseFileNames = []string{"ally.db", "ally.db-wal", "ally.db-shm", "ally.db-journal"}
+var allySecretFileNames = append([]string{"config.json", "api.json", "mcp.json", "ssh_clusters.json"}, allyDatabaseFileNames...)
 
 // SensitiveReadReason reports whether p is a credential store the model must not
 // read, with the reason to show. Callers pass the canonical path and, where they
@@ -434,6 +435,18 @@ func FormatAllowedRoots(roots []string) string {
 // (a symlinked $HOME, or /var → /private/var on macOS).
 func InsideWriteRoot(rt Runtime, roots []string, target string) bool {
 	clean := filepath.Clean(target)
+	// Only the owning application may mutate its live global database or
+	// SQLite sidecars, even when the user selected the data directory itself.
+	if rt != nil {
+		if root, err := filepath.Abs(rt.AppDataDir()); err == nil {
+			resolved, _ := filepath.EvalSymlinks(root)
+			for _, name := range allyDatabaseFileNames {
+				if SamePath(clean, filepath.Join(root, name)) || resolved != "" && SamePath(clean, filepath.Join(resolved, name)) {
+					return false
+				}
+			}
+		}
+	}
 	for _, root := range roots {
 		rootAbs, err := filepath.Abs(root)
 		if err != nil {

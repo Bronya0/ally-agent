@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -33,9 +34,10 @@ func nativeReply(output []json.RawMessage) string {
 	return "data: " + string(raw) + "\n\n"
 }
 
-func TestResponsesNativeReplayAndProtectedRestart(t *testing.T) {
+func TestSessionDatabaseNativeReplayAndProtectedRestart(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
 	block, _ := aes.NewCipher(make([]byte, 32))
 	gcm, _ := cipher.NewGCM(block)
 	protector := oauthTestProtector{gcm}
@@ -101,7 +103,7 @@ func TestResponsesNativeReplayAndProtectedRestart(t *testing.T) {
 	if err := a.saveHistory(sid, history); err != nil {
 		t.Fatal(err)
 	}
-	record, err := readDiskSessionRecord(a.sessionSnapshotPath(sid))
+	record, err := a.readSessionRecord(sid)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,6 +118,11 @@ func TestResponsesNativeReplayAndProtectedRestart(t *testing.T) {
 	b := newIsolatedChatTestApp(t)
 	b.historiesDir = a.historiesDir
 	b.sessionsDir = a.sessionsDir
+	b.sessionDB, err = openSessionDatabase(filepath.Join(a.AppDataDir(), "workspaces"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.sessionDB.close()
 	b.modelHistoryCodec = &modelHistoryCodec{protector: protector}
 	restored, _, _ := b.sessionHistorySnapshot(sid)
 	if restored[2].Content != toolResultPlaceholder {

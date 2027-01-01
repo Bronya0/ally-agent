@@ -10,10 +10,12 @@ package app
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -81,22 +83,25 @@ type statsRecord struct {
 // The bounded queue is deliberately lossy under extreme pressure: dropping a
 // telemetry sample is preferable to ever delaying a model response.
 type statsRecorder struct {
-	mu            sync.Mutex
-	drainMu       sync.Mutex
-	lifecycleMu   sync.Mutex
-	lifecycleCond *sync.Cond
-	accepting     bool
-	active        int
-	days          map[string][]statsRecord // date ("2006-01-02") -> records
-	dirtyDays     map[string]bool
-	queue         chan statsRecord
-	flushCh       chan struct{}
-	startOnce     sync.Once
-	stopOnce      sync.Once
-	cancel        context.CancelFunc
-	done          chan struct{}
-	stopped       chan struct{}
-	storageDir    string
+	mu               sync.Mutex
+	drainMu          sync.Mutex
+	lifecycleMu      sync.Mutex
+	lifecycleCond    *sync.Cond
+	accepting        bool
+	active           int
+	days             map[string][]statsRecord // date ("2006-01-02") -> records
+	dirtyDays        map[string]bool
+	queue            chan statsRecord
+	flushCh          chan struct{}
+	startOnce        sync.Once
+	stopOnce         sync.Once
+	cancel           context.CancelFunc
+	done             chan struct{}
+	stopped          chan struct{}
+	storageDir       string
+	globalDB         *sql.DB
+	globalLoadFailed bool
+	persistedDays    map[string]statsDayState // only last successful flush, bounded by recorder cap
 }
 
 // newStatsRecorder owns the day files under storageDir. An empty storageDir is
@@ -338,6 +343,9 @@ func marshalStatsDay(buf *bytes.Buffer, records []statsRecord) ([]byte, error) {
 // flush writes all day files atomically (tmp + rename). Records added while
 // flushing stay in memory and are written on the next tick.
 func (s *statsRecorder) flush() {
+	if s.globalLoadFailed {
+		return
+	}
 	s.mu.Lock()
 	if len(s.dirtyDays) == 0 {
 		s.mu.Unlock()
@@ -346,7 +354,7 @@ func (s *statsRecorder) flush() {
 	days := make(map[string][]statsRecord, len(s.dirtyDays))
 	for date := range s.dirtyDays {
 		records := s.days[date]
-		if len(records) == 0 {
+		if len(records) == 0 && s.globalDB == nil {
 			// 整日记录已被逐出（dropOldestStatsRecord 删除了该日），
 			// 没有可落盘的数据：跳过，避免把 null 写进日文件。
 			continue
@@ -359,6 +367,33 @@ func (s *statsRecorder) flush() {
 		return
 	}
 
+	if s.globalDB != nil {
+		next := make(map[string]statsDayState, len(days))
+		cutoff := time.Now().AddDate(0, 0, -(statsRetentionDays - 1)).Format("2006-01-02")
+		if err := globalTransaction(s.globalDB, func(tx *sqliteWriteTx) error {
+			for day, records := range days {
+				if day < cutoff {
+					continue
+				}
+				var prior *statsDayState
+				if state, ok := s.persistedDays[day]; ok {
+					prior = &state
+				}
+				state, err := writeGlobalStatsDay(tx, day, records, prior)
+				if err != nil {
+					return err
+				}
+				next[day] = state
+			}
+			_, err := tx.Exec("DELETE FROM token_usage WHERE day<?", cutoff)
+			return err
+		}); err != nil {
+			s.markDirty(mapKeys(days)...)
+		} else {
+			s.persistedDays = next
+		}
+		return
+	}
 	dir := s.storageDir
 	if strings.TrimSpace(dir) == "" {
 		dir = statsDir()
@@ -447,6 +482,13 @@ func recoverStatsBackups(dir string) {
 // Each file and decoded record count is bounded before it can affect process
 // memory. Called once at startup while memory is still empty.
 func (s *statsRecorder) load() {
+	if s.globalDB != nil {
+		if err := s.loadGlobalStats(); err != nil {
+			s.globalLoadFailed = true
+			log.Printf("load global token usage: %v", err)
+		}
+		return
+	}
 	dir := s.storageDir
 	if strings.TrimSpace(dir) == "" {
 		dir = statsDir()

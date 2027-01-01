@@ -95,6 +95,10 @@ func (a *App) SessionIndexSnapshot() ([]SessionIndexEntry, uint64, error) {
 	if err := a.ensureInitialized(); err != nil {
 		return nil, 0, err
 	}
+	if a.sessionDB != nil {
+		entries, revision := a.sessionDB.list()
+		return entries, revision, nil
+	}
 	a.sessionIndexMu.Lock()
 	defer a.sessionIndexMu.Unlock()
 	entries, err := a.readSessionIndexLocked()
@@ -109,6 +113,9 @@ func (a *App) ListSessions() ([]SessionIndexEntry, error) {
 func (a *App) repairSessionIndex(ctx context.Context) ([]SessionIndexEntry, error) {
 	if err := a.ensureInitialized(); err != nil {
 		return nil, err
+	}
+	if a.sessionDB != nil {
+		return a.ListSessionIndex()
 	}
 	if a.sessionsDir == "" {
 		return []SessionIndexEntry{}, nil
@@ -322,6 +329,9 @@ func (a *App) LoadSessionPrompts(sessionID string, limit int) ([]string, error) 
 		return nil, nil
 	}
 	defer a.sessionRecordsMu.lock(sessionID)()
+	if a.sessionDB != nil {
+		return a.sessionDB.prompts(sessionID, limit)
+	}
 	if path := a.sessionSnapshotPath(sessionID); path != "" {
 		prompts, err := readDiskSessionPrompts(path, limit)
 		if errors.Is(err, os.ErrNotExist) {
@@ -513,6 +523,18 @@ func (a *App) saveSessionLocked(snapshot SessionSnapshot) error {
 // metadata-only changes.
 func (a *App) writeSessionSnapshotLocked(snapshot SessionSnapshot) error {
 	snapshot.HasSnapshot = true
+	if a.sessionDB != nil {
+		projection, err := a.sessionDB.readArchivedToolProjection(snapshot.ID)
+		if err != nil {
+			return err
+		}
+		record := diskSessionRecord{Version: sessionRecordVersion}
+		entry := sessionIndexEntryFromSnapshot(snapshot)
+		if err = setDatabasePresentation(&record, snapshot, projection); err != nil {
+			return err
+		}
+		return a.sessionDB.save(snapshot.ID, snapshot.Workspace, &entry, &record, nil, databaseSaveOptions{parts: databasePresentation})
+	}
 	record, err := a.loadSessionRecordForSave(snapshot.ID)
 	if err != nil {
 		return err
@@ -548,12 +570,19 @@ func checkSessionSnapshotSize(snapshot SessionSnapshot, maxBytes int) error {
 
 // The caller owns the record lock; the shared index is a separate transaction.
 func (a *App) upsertSessionIndex(entry SessionIndexEntry) error {
+	if a.sessionDB != nil {
+		return a.sessionDB.save(entry.ID, entry.Workspace, &entry, nil, nil)
+	}
 	a.sessionIndexMu.Lock()
 	defer a.sessionIndexMu.Unlock()
 	return a.upsertSessionIndexLocked(entry)
 }
 
 func (a *App) sessionIndexEntry(id string) (SessionIndexEntry, bool, error) {
+	if a.sessionDB != nil {
+		r, ok := a.sessionDB.route(id)
+		return r.entry, ok, nil
+	}
 	a.sessionIndexMu.Lock()
 	defer a.sessionIndexMu.Unlock()
 	entries, err := a.sessionIndexViewLocked()
@@ -609,6 +638,31 @@ func (a *App) RenameSession(sessionID, title string) error {
 		return errors.New("session storage is not initialized")
 	}
 	defer a.sessionRecordsMu.lock(sessionID)()
+	if a.sessionDB != nil {
+		entry, found, err := a.sessionIndexEntry(sessionID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return os.ErrNotExist
+		}
+		entry.Title = title
+		record, err := a.loadSessionRecordForSave(sessionID)
+		if err != nil {
+			return err
+		}
+		if snapshot, e := record.presentation(); e == nil {
+			snapshot.Title = title
+			if e = record.setPresentation(snapshot); e != nil {
+				return e
+			}
+		}
+		var ptr *diskSessionRecord
+		if record.Snapshot != nil || len(record.History) != 0 {
+			ptr = &record
+		}
+		return a.sessionDB.save(sessionID, entry.Workspace, &entry, ptr, nil)
+	}
 	defer a.beginSessionIndexMutation()()
 	if _, found, err := a.sessionIndexEntry(sessionID); err != nil {
 		return err
@@ -758,6 +812,15 @@ func (a *App) deleteSessionRecords(sessionID string) error {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
+	}
+	if a.sessionDB != nil {
+		// Old files are read-only migration backups. Explicit deletion and
+		// retention also remove that session's legacy index preview so a lost
+		// marker cannot recreate metadata for a deleted conversation.
+		if err := a.removeLegacyIndexEntry(sessionID); err != nil {
+			return err
+		}
+		return a.sessionDB.deleteSession(sessionID)
 	}
 	a.sessionIndexMu.Lock()
 	defer a.sessionIndexMu.Unlock()
@@ -1191,6 +1254,9 @@ func stringValue(value any) string {
 }
 
 func (a *App) diskSnapshotSessionIDs() []string {
+	if a.sessionDB != nil {
+		return a.sessionDB.recordIDs(false)
+	}
 	if a.sessionsDir == "" {
 		return nil
 	}
@@ -1218,6 +1284,9 @@ func (a *App) snapshotIndexEntry(sessionID string) SessionIndexEntry {
 }
 
 func (a *App) diskHistorySessionIDs() []string {
+	if a.sessionDB != nil {
+		return a.sessionDB.recordIDs(true)
+	}
 	// An upgraded session can have both compressed and legacy history.
 	return slices.Compact(diskSessionIDs(a.historiesDir, ".json.gz", ".json"))
 }
@@ -1415,12 +1484,15 @@ func (a *App) publishHistoryLocked(sessionID string, history []openai.ChatComple
 	a.liveBreakdown[sessionID] = breakdown
 }
 
-func (a *App) writeSessionHistory(sessionID string, payload any) error {
+func (a *App) writeSessionHistory(sessionID string, payload any, cut ...TruncateSessionHistoryRequest) error {
 	history, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
 	defer a.sessionRecordsMu.lock(sessionID)()
+	if a.sessionDB != nil {
+		return a.writeDatabaseHistory(sessionID, history, cut...)
+	}
 	record, err := a.loadSessionRecordForSave(sessionID)
 	if err != nil {
 		return err
@@ -1429,7 +1501,7 @@ func (a *App) writeSessionHistory(sessionID string, payload any) error {
 	record.History = history
 	record.HistoryUpdatedAt = time.Now().UnixMilli()
 	if snapshotErr == nil {
-		if err := record.setPresentation(snapshot); err != nil {
+		if err = record.setPresentation(snapshot); err != nil {
 			return err
 		}
 	} else if !errors.Is(snapshotErr, os.ErrNotExist) {
@@ -1592,13 +1664,19 @@ func (a *App) readHistoryFromDisk(sessionID string) ([]openai.ChatCompletionMess
 }
 
 func (a *App) readHistoryFromDiskWithPresence(sessionID string) ([]openai.ChatCompletionMessage, func(), bool) {
-	record, err := readDiskSessionRecord(a.sessionSnapshotPath(sessionID))
+	var record diskSessionRecord
+	var err error
+	if a.sessionDB != nil {
+		record, err = a.sessionDB.readRecord(sessionID, databaseModel)
+	} else {
+		record, err = readDiskSessionRecord(a.sessionSnapshotPath(sessionID))
+	}
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		// Do not replay a stale legacy history if the canonical file is damaged.
 		return nil, nil, false
 	}
 	data := record.History
-	if len(data) == 0 {
+	if len(data) == 0 && a.sessionDB == nil {
 		data, _ = a.readLegacySessionHistory(sessionID)
 	}
 	if len(data) == 0 {
@@ -1709,7 +1787,7 @@ func (a *App) TruncateSessionHistory(req TruncateSessionHistoryRequest) (int, er
 			}
 		}
 		a.reasoningStash.rewriteToolStatuses(scope, kept, false)
-	}); err != nil {
+	}, req); err != nil {
 		return 0, err
 	}
 	a.syncExistingAPIRun(sessionID, sessionRunOutcome{})

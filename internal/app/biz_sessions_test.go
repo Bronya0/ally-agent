@@ -30,6 +30,7 @@ func writeCompressedHistoryPayload(diskPath string, payload any) error {
 func TestRenameSessionPersistsIndexAndSnapshot(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, app)
 	original := SessionSnapshot{ID: "rename-me", Title: "Original", Workspace: app.config.Workspace, Messages: []map[string]any{{"role": "user", "content": "keep this"}}}
 	if err := app.SaveSession(original); err != nil {
 		t.Fatal(err)
@@ -60,131 +61,10 @@ func TestRenameSessionPersistsIndexAndSnapshot(t *testing.T) {
 	}
 }
 
-func TestCommitSessionRenameRollsBackOnIndexWriteFailure(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	snapshotPath := filepath.Join(dir, "session.json.gz")
-	indexPath := filepath.Join(dir, "index.json")
-	oldJSON := []byte(`{"id":"session-1","title":"Before"}`)
-	newJSON := []byte(`{"id":"session-1","title":"After"}`)
-	if err := writeCompressedJSONAtomic(snapshotPath, oldJSON); err != nil {
-		t.Fatal(err)
-	}
-	oldSnapshot, err := os.ReadFile(snapshotPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldIndex := []byte("[{\"id\":\"session-1\",\"title\":\"Before\"}]")
-	if err := os.WriteFile(indexPath, oldIndex, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	writeErr := errors.New("simulated index write failure")
-	err = commitSessionRename(snapshotPath, newJSON, oldSnapshot, true, func() error { return writeErr })
-	if !errors.Is(err, writeErr) {
-		t.Fatalf("commit error = %v", err)
-	}
-	afterSnapshot, err := os.ReadFile(snapshotPath)
-	if err != nil || !bytes.Equal(oldSnapshot, afterSnapshot) {
-		t.Fatalf("snapshot was not rolled back: %v", err)
-	}
-	afterIndex, err := os.ReadFile(indexPath)
-	if err != nil || !bytes.Equal(oldIndex, afterIndex) {
-		t.Fatalf("index changed after failed commit: %v", err)
-	}
-}
-
-func TestStartupSessionIndexDoesNotScanOrphanedSnapshots(t *testing.T) {
+func TestSessionDatabaseListAndOnDemandSnapshot(t *testing.T) {
 	t.Parallel()
 	app := newIsolatedChatTestApp(t)
-	snapshot := SessionSnapshot{ID: "orphan", Title: "Recovered", Messages: []map[string]any{{"role": "user", "content": "recover me"}}}
-	if err := writeCompressedJSONAtomic(app.sessionSnapshotPath(snapshot.ID), mustJSON(snapshot)); err != nil {
-		t.Fatal(err)
-	}
-	entries, err := app.ListSessionIndex()
-	if err != nil || len(entries) != 0 {
-		t.Fatalf("startup must read only the index: %+v, %v", entries, err)
-	}
-	if _, err := os.Stat(app.sessionIndexPath()); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("fast listing unexpectedly wrote an index")
-	}
-	if _, err := app.repairSessionIndex(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	entries, err = app.ListSessionIndex()
-	if err != nil || len(entries) != 1 || entries[0].FirstPrompt != "recover me" {
-		t.Fatalf("repair did not publish recovered metadata: %+v, %v", entries, err)
-	}
-}
-
-func TestSessionIndexRepairRejectsConcurrentEditsAndDeletes(t *testing.T) {
-	t.Parallel()
-	for _, action := range []string{"rename", "delete"} {
-		t.Run(action, func(t *testing.T) {
-			app := newIsolatedChatTestApp(t)
-			snapshot := SessionSnapshot{ID: "session", Title: "Original", Workspace: app.config.Workspace,
-				Messages: []map[string]any{{"role": "user", "content": "hello"}}}
-			if err := app.SaveSession(snapshot); err != nil {
-				t.Fatal(err)
-			}
-			// Simulate legacy metadata so reconciliation has something to change.
-			if err := app.SaveSessionIndex(SessionIndexEntry{ID: snapshot.ID, Title: "Original", HasSnapshot: true}); err != nil {
-				t.Fatal(err)
-			}
-			entries, err := app.ListSessionIndex()
-			if err != nil {
-				t.Fatal(err)
-			}
-			revision := app.sessionIndexRevision
-			repaired, changed, err := app.reconcileSessionEntries(context.Background(), entries)
-			if err != nil || !changed {
-				t.Fatalf("expected metadata repair: %v, changed=%v", err, changed)
-			}
-			if action == "delete" {
-				err = app.DeleteSession(snapshot.ID)
-			} else {
-				entries[0].Title = "Renamed"
-				err = app.SaveSessionIndex(entries[0])
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if committed, err := app.commitSessionIndexRepair(revision, repaired, changed); err != nil || committed {
-				t.Fatalf("stale repair must be rejected: committed=%v, err=%v", committed, err)
-			}
-			entries, err = app.repairSessionIndex(context.Background())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if action == "delete" {
-				if len(entries) != 0 {
-					t.Fatalf("deleted session resurrected: %+v", entries)
-				}
-			} else if len(entries) != 1 || entries[0].Title != "Renamed" {
-				t.Fatalf("rename overwritten: %+v", entries)
-			}
-		})
-	}
-}
-
-func TestSessionRepairCancellationDoesNotWriteIndex(t *testing.T) {
-	t.Parallel()
-	app := newIsolatedChatTestApp(t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if _, err := app.repairSessionIndex(ctx); !errors.Is(err, context.Canceled) {
-		t.Fatalf("expected cancellation, got %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(app.sessionsDir, "index.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("cancelled repair wrote an index")
-	}
-}
-
-func TestSessionFilesUseIndexAndOnDemandSnapshot(t *testing.T) {
-	t.Parallel()
-	app := newIsolatedTestApp(t)
-	app.initialized = true
-	app.sessionsDir = t.TempDir()
-	app.historiesDir = t.TempDir()
+	initTestSessionDatabase(t, app)
 
 	const sessionID = "session/one"
 	snapshot := SessionSnapshot{
@@ -210,13 +90,13 @@ func TestSessionFilesUseIndexAndOnDemandSnapshot(t *testing.T) {
 	if len(entries) != 1 || entries[0].ID != sessionID {
 		t.Fatalf("unexpected session index: %#v", entries)
 	}
-	indexData, err := os.ReadFile(app.sessionIndexPath())
+	indexData, err := json.Marshal(entries)
 	if err != nil {
-		t.Fatalf("read session index: %v", err)
+		t.Fatalf("encode session index: %v", err)
 	}
 	// The index may store a short FirstPrompt preview (used by the session
 	// list UI), but must not contain the full conversation message bodies
-	// or assistant replies — those live only in the compressed snapshot.
+	// or assistant replies — those live only in the database records.
 	if bytes.Contains(indexData, []byte(`"messages"`)) {
 		t.Fatal("session index must not contain conversation message bodies")
 	}
@@ -242,8 +122,8 @@ func TestSessionFilesUseIndexAndOnDemandSnapshot(t *testing.T) {
 	if err := app.DeleteSession(sessionID); err != nil {
 		t.Fatalf("DeleteSession() error = %v", err)
 	}
-	if _, err := os.Stat(app.sessionSnapshotPath(sessionID)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("session snapshot still exists after delete, stat error = %v", err)
+	if _, err := app.LoadSession(sessionID); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("session snapshot still exists after delete, load error = %v", err)
 	}
 	if _, err := os.Stat(imageDir); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("session image directory still exists after delete, stat error = %v", err)
@@ -254,33 +134,6 @@ func TestSessionFilesUseIndexAndOnDemandSnapshot(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("deleted session remains in index: %#v", entries)
-	}
-}
-
-func TestListSessionsRecoversSnapshotWhenIndexIsMissing(t *testing.T) {
-	t.Parallel()
-	app := newIsolatedTestApp(t)
-	app.initialized = true
-	app.sessionsDir = t.TempDir()
-	app.historiesDir = t.TempDir()
-
-	snapshot := SessionSnapshot{
-		ID:        "orphaned-snapshot",
-		Title:     "Recovered",
-		CreatedAt: 100,
-		UpdatedAt: 100,
-		Messages:  []map[string]any{{"role": "user", "content": "recover me"}},
-	}
-	if err := writeCompressedJSONAtomic(app.sessionSnapshotPath(snapshot.ID), mustJSON(snapshot)); err != nil {
-		t.Fatalf("write snapshot: %v", err)
-	}
-
-	entries, err := app.ListSessions()
-	if err != nil {
-		t.Fatalf("ListSessions() error = %v", err)
-	}
-	if len(entries) != 1 || entries[0].ID != snapshot.ID || !entries[0].HasSnapshot {
-		t.Fatalf("snapshot was not recovered into index: %#v", entries)
 	}
 }
 
@@ -537,60 +390,6 @@ func TestSessionIndexAndLegacyHistoryWithUTF8BOM(t *testing.T) {
 	}
 }
 
-func TestSessionIndexUnreadableDegradesToEmpty(t *testing.T) {
-	t.Parallel()
-	app := newIsolatedTestApp(t)
-	app.initialized = true
-	app.sessionsDir = t.TempDir()
-	app.historiesDir = t.TempDir()
-
-	snapshot := SessionSnapshot{
-		ID:        "snapshot-survivor",
-		Title:     "Recovered from disk",
-		Workspace: "/tmp/workspace",
-		CreatedAt: 100,
-		UpdatedAt: 200,
-		Messages: []map[string]any{
-			{"role": "user", "content": "hello"},
-		},
-	}
-	if err := app.SaveSession(snapshot); err != nil {
-		t.Fatalf("SaveSession() error = %v", err)
-	}
-
-	// Simulate an unreadable index (legacy oversized file, truncated write,
-	// manual corruption). ListSessions must degrade to the empty-index path
-	// instead of failing every session operation.
-	if err := os.WriteFile(app.sessionIndexPath(), []byte("not json at all"), 0o600); err != nil {
-		t.Fatalf("write index: %v", err)
-	}
-
-	entries, err := app.ListSessions()
-	if err != nil {
-		t.Fatalf("ListSessions() must not fail on an unreadable index: %v", err)
-	}
-	found := false
-	for _, entry := range entries {
-		if entry.ID == "snapshot-survivor" && entry.HasSnapshot {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("session snapshot on disk must be rediscovered after index loss: %#v", entries)
-	}
-	// The next index write replaces the corrupted file with a healthy one.
-	if _, err := app.ListSessions(); err != nil {
-		t.Fatalf("second ListSessions() error = %v", err)
-	}
-	reloaded, err := app.readSessionIndexLocked()
-	if err != nil {
-		t.Fatalf("read rebuilt index: %v", err)
-	}
-	if len(reloaded) == 0 {
-		t.Fatal("rebuilt index must contain rediscovered entries")
-	}
-}
-
 func TestNormalizeSessionIndexEntryClampsFirstPrompt(t *testing.T) {
 	t.Parallel()
 	longPrompt := strings.Repeat("很长的提问字符", 200) // > maxSessionIndexFirstPromptChars runes
@@ -694,35 +493,6 @@ func TestDiskProfileKeepsToolPairing(t *testing.T) {
 	}
 }
 
-func TestLegacyHistoryOnlyLoadDoesNotMigrate(t *testing.T) {
-	t.Parallel()
-	a := newIsolatedTestApp(t)
-	if err := a.ensureInitialized(); err != nil {
-		t.Fatal(err)
-	}
-	const id = "legacy-migrate-on-read"
-	history := []openai.ChatCompletionMessage{{Role: "user", Content: "keep my question"}, {Role: "assistant", Content: "keep my answer"}}
-	path := a.historyDiskPaths(id)[0]
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := writeCompressedHistoryPayload(path, history); err != nil {
-		t.Fatal(err)
-	}
-	first, err := a.LoadSession(id)
-	if err != nil || first.HasSnapshot || len(first.Messages) != 2 {
-		t.Fatalf("legacy history did not load: %+v %v", first, err)
-	}
-	if _, err := os.Stat(a.sessionSnapshotPath(id)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("legacy read wrote a canonical snapshot: %v", err)
-	}
-	reopened := newAppState(a.AppDataDir())
-	second, err := reopened.LoadSession(id)
-	if err != nil || second.HasSnapshot || len(second.Messages) != len(first.Messages) || second.Messages[1]["content"] != "keep my answer" {
-		t.Fatalf("reopened legacy session: %+v %v", second, err)
-	}
-}
-
 func TestLegacySessionIndexReadsOriginalQuestionFromCompactedHistory(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	const id = "packed-index"
@@ -751,6 +521,7 @@ func TestLegacySessionIndexReadsOriginalQuestionFromCompactedHistory(t *testing.
 func TestHistorySyncUpdatesPreviouslyMaterializedSnapshot(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
 	const id = "headless-follow-up"
 	history := []openai.ChatCompletionMessage{{Role: "user", Content: "first"}, {Role: "assistant", Content: "answer one"}}
 	a.saveHistory(id, history)
@@ -778,6 +549,7 @@ func TestHistorySyncUpdatesPreviouslyMaterializedSnapshot(t *testing.T) {
 
 func TestSessionWorkspacePreservesExactDirectoryName(t *testing.T) {
 	app := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, app)
 	base := t.TempDir()
 	for i, suffix := range []string{"", "\u00a0"} {
 		root := filepath.Join(base, "Project"+suffix)
@@ -792,9 +564,14 @@ func TestSessionWorkspacePreservesExactDirectoryName(t *testing.T) {
 	}
 
 	// Force disk reload, as after restarting the app.
-	app.sessionIndexMu.Lock()
-	app.sessionIndexCache = nil
-	app.sessionIndexMu.Unlock()
+	if err := app.sessionDB.close(); err != nil {
+		t.Fatal(err)
+	}
+	var err error
+	app.sessionDB, err = openSessionDatabase(filepath.Join(app.AppDataDir(), "workspaces"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	entries, err := app.ListSessionIndex()
 	if err != nil || len(entries) != 2 {

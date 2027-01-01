@@ -250,13 +250,13 @@ func TestToolShineSurvivesRunCompletion(t *testing.T) {
 	st.toolShines = map[int]uikit.ActivityShine{0: {Start: start}, 1: {Start: start}, 2: {Start: now}}
 	st.finishToolShine(0, now)
 	settleRunningToolMessages(conv, "cancelled", "")
-	if got := st.toolShine(0, "success"); got.Start != start || got.Until != start.Add(uikit.ActivityShineSweep) {
+	if got := st.toolShine(0, "success"); got.Start != start || !got.Until.Equal(start.Add(uikit.ActivityShineSweep)) {
 		t.Fatalf("run completion reset an existing sweep: %v", got)
 	}
 	if got := st.toolShine(1, "cancelled"); got.Start != start || got.Until.IsZero() {
 		t.Fatalf("cancelled tool lost its sweep: %v", got)
 	}
-	if got := st.toolShine(2, "success"); got.Start != now || got.Until != now.Add(uikit.ActivityShineSweep) {
+	if got := st.toolShine(2, "success"); got.Start != now || !got.Until.Equal(now.Add(uikit.ActivityShineSweep)) {
 		t.Fatalf("short tool lost its first sweep: %v", got)
 	}
 }
@@ -345,12 +345,12 @@ func TestFastToolShineStartsWithVisiblePurpose(t *testing.T) {
 		t.Fatal("complete purpose did not start sweep immediately")
 	}
 	emit("tool:result", "stream", `{"command":"echo","purpose":"complete"}`)
-	if got := st.toolShine(0, "success"); got.Start != start || got.Until != start.Add(uikit.ActivityShineSweep) {
+	if got := st.toolShine(0, "success"); got.Start != start || !got.Until.Equal(start.Add(uikit.ActivityShineSweep)) {
 		t.Fatalf("fast result lost its first sweep: %v", got)
 	}
 	emit("tool:result", "direct", `{"command":"echo","purpose":"direct result"}`)
 	got := st.toolShine(1, "success")
-	if got.Start.IsZero() || got.Until != got.Start.Add(uikit.ActivityShineSweep) {
+	if got.Start.IsZero() || !got.Until.Equal(got.Start.Add(uikit.ActivityShineSweep)) {
 		t.Fatalf("result without prior start lost its first sweep: %v", got)
 	}
 	emit("tool:result", "direct", `{"command":"echo","purpose":"direct result"}`)

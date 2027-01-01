@@ -36,6 +36,42 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiDataUpgradeRunning says "Upgrading data format…"
+// in the language the app shows.
+func UiDataUpgradeRunning() string {
+	return Catalog.Say("ui_data_upgrade_running", nil)
+}
+
+// UiDataUpgradeRunning says "Upgrading data format…"
+// in the language of msgs.
+func (msgs Messages) UiDataUpgradeRunning() string {
+	return Catalog.Format(msgs.locale, "ui_data_upgrade_running", nil)
+}
+
+// UiDataUpgradeDetail says "Migrating and verifying data. Please wait."
+// in the language the app shows.
+func UiDataUpgradeDetail() string {
+	return Catalog.Say("ui_data_upgrade_detail", nil)
+}
+
+// UiDataUpgradeDetail says "Migrating and verifying data. Please wait."
+// in the language of msgs.
+func (msgs Messages) UiDataUpgradeDetail() string {
+	return Catalog.Format(msgs.locale, "ui_data_upgrade_detail", nil)
+}
+
+// UiDataUpgradeFailed says "Data format upgrade failed: "
+// in the language the app shows.
+func UiDataUpgradeFailed() string {
+	return Catalog.Say("ui_data_upgrade_failed", nil)
+}
+
+// UiDataUpgradeFailed says "Data format upgrade failed: "
+// in the language of msgs.
+func (msgs Messages) UiDataUpgradeFailed() string {
+	return Catalog.Format(msgs.locale, "ui_data_upgrade_failed", nil)
+}
+
 // UiSessionRetention says "Session retention"
 // in the language the app shows.
 func UiSessionRetention() string {
@@ -672,13 +708,13 @@ func (msgs Messages) UiHeadlessStart() string {
 	return Catalog.Format(msgs.locale, "ui_headless_start", nil)
 }
 
-// UiHeadlessIntro says "Once headless mode starts, the API is ready. The enabled and port fields in api.json only apply to the desktop app. L…"
+// UiHeadlessIntro says "Once headless mode starts, the API is ready. Desktop API settings do not affect headless mode."
 // in the language the app shows.
 func UiHeadlessIntro() string {
 	return Catalog.Say("ui_headless_intro", nil)
 }
 
-// UiHeadlessIntro says "Once headless mode starts, the API is ready. The enabled and port fields in api.json only apply to the desktop app. L…"
+// UiHeadlessIntro says "Once headless mode starts, the API is ready. Desktop API settings do not affect headless mode."
 // in the language of msgs.
 func (msgs Messages) UiHeadlessIntro() string {
 	return Catalog.Format(msgs.locale, "ui_headless_intro", nil)
@@ -696,25 +732,25 @@ func (msgs Messages) UiHeadlessLaunch() string {
 	return Catalog.Format(msgs.locale, "ui_headless_launch", nil)
 }
 
-// UiHeadlessReady says "Keep this terminal open when API is running appears. Note the address and token file path. Creating api.json alone do…"
+// UiHeadlessReady says "Keep this terminal open when API is running appears. Note the address and how to retrieve the token."
 // in the language the app shows.
 func UiHeadlessReady() string {
 	return Catalog.Say("ui_headless_ready", nil)
 }
 
-// UiHeadlessReady says "Keep this terminal open when API is running appears. Note the address and token file path. Creating api.json alone do…"
+// UiHeadlessReady says "Keep this terminal open when API is running appears. Note the address and how to retrieve the token."
 // in the language of msgs.
 func (msgs Messages) UiHeadlessReady() string {
 	return Catalog.Format(msgs.locale, "ui_headless_ready", nil)
 }
 
-// UiHeadlessDefaults says "These commands use the default address and read the token from the default api.json. For custom settings, adjust them…"
+// UiHeadlessDefaults says "These commands read the saved token using the default address and data directory. For custom settings, follow the sta…"
 // in the language the app shows.
 func UiHeadlessDefaults() string {
 	return Catalog.Say("ui_headless_defaults", nil)
 }
 
-// UiHeadlessDefaults says "These commands use the default address and read the token from the default api.json. For custom settings, adjust them…"
+// UiHeadlessDefaults says "These commands read the saved token using the default address and data directory. For custom settings, follow the sta…"
 // in the language of msgs.
 func (msgs Messages) UiHeadlessDefaults() string {
 	return Catalog.Format(msgs.locale, "ui_headless_defaults", nil)
@@ -20112,13 +20148,13 @@ func (msgs Messages) UiFd05bb8aa4cc() string {
 	return Catalog.Format(msgs.locale, "ui_fd05bb8aa4cc", nil)
 }
 
-// UiD17b4e6a83f9 says "Ally reuses the token in api.json or creates one if missing. --token-file expects a plain text token, not api.json. F…"
+// UiD17b4e6a83f9 says "Ally reuses the token saved in the global database or creates one. --print-api-token reads the saved token; --token-f…"
 // in the language the app shows.
 func UiD17b4e6a83f9() string {
 	return Catalog.Say("ui_d17b4e6a83f9", nil)
 }
 
-// UiD17b4e6a83f9 says "Ally reuses the token in api.json or creates one if missing. --token-file expects a plain text token, not api.json. F…"
+// UiD17b4e6a83f9 says "Ally reuses the token saved in the global database or creates one. --print-api-token reads the saved token; --token-f…"
 // in the language of msgs.
 func (msgs Messages) UiD17b4e6a83f9() string {
 	return Catalog.Format(msgs.locale, "ui_d17b4e6a83f9", nil)
@@ -20532,28 +20568,28 @@ func (msgs Messages) UiContextMcpCatalogNote() string {
 	return Catalog.Format(msgs.locale, "ui_context_mcp_catalog_note", nil)
 }
 
-// UiContextWorkspaceHandoff says "Previous conversation handoff"
+// UiMemorySearch says "Search memory"
 // in the language the app shows.
-func UiContextWorkspaceHandoff() string {
-	return Catalog.Say("ui_context_workspace_handoff", nil)
+func UiMemorySearch() string {
+	return Catalog.Say("ui_memory_search", nil)
 }
 
-// UiContextWorkspaceHandoff says "Previous conversation handoff"
+// UiMemorySearch says "Search memory"
 // in the language of msgs.
-func (msgs Messages) UiContextWorkspaceHandoff() string {
-	return Catalog.Format(msgs.locale, "ui_context_workspace_handoff", nil)
+func (msgs Messages) UiMemorySearch() string {
+	return Catalog.Format(msgs.locale, "ui_memory_search", nil)
 }
 
-// UiContextWorkspaceHandoffNote says "A new conversation references the previous completed question and answer from the same workspace until its first succ…"
+// UiMemoryRead says "Read memory"
 // in the language the app shows.
-func UiContextWorkspaceHandoffNote() string {
-	return Catalog.Say("ui_context_workspace_handoff_note", nil)
+func UiMemoryRead() string {
+	return Catalog.Say("ui_memory_read", nil)
 }
 
-// UiContextWorkspaceHandoffNote says "A new conversation references the previous completed question and answer from the same workspace until its first succ…"
+// UiMemoryRead says "Read memory"
 // in the language of msgs.
-func (msgs Messages) UiContextWorkspaceHandoffNote() string {
-	return Catalog.Format(msgs.locale, "ui_context_workspace_handoff_note", nil)
+func (msgs Messages) UiMemoryRead() string {
+	return Catalog.Format(msgs.locale, "ui_memory_read", nil)
 }
 
 // UiContextBudgetNote says "Automatic context is limited to %d KiB in total. Exceeding it reports an error rather than silently dropping project …"

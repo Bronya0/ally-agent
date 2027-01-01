@@ -5,6 +5,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -54,6 +55,7 @@ func TestSessionMergeDoesNotDuplicateTrailingCompactedTools(t *testing.T) {
 func TestSessionStorageProjectsDiskWithoutChangingLiveHistoryOrReplay(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
 	block, err := aes.NewCipher(make([]byte, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +104,11 @@ func TestSessionStorageProjectsDiskWithoutChangingLiveHistoryOrReplay(t *testing
 	}
 	b := newIsolatedChatTestApp(t)
 	b.sessionsDir, b.historiesDir, b.modelHistoryCodec = a.sessionsDir, a.historiesDir, a.modelHistoryCodec
+	b.sessionDB, err = openSessionDatabase(filepath.Join(a.AppDataDir(), "workspaces"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.sessionDB.close()
 	restored := b.loadSessionHistoryCopy(sid)
 	if len(restored) != 5 || !isFastCompactHistory(restored[0]) || restored[2].ToolCalls[0].ID != "call-5" {
 		t.Fatal("restart lost current task pairing")
@@ -137,6 +144,7 @@ func TestSessionStorageProjectsDiskWithoutChangingLiveHistoryOrReplay(t *testing
 func TestSessionSnapshotStorageOnlyTrimsOldToolRows(t *testing.T) {
 	t.Parallel()
 	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
 	a.modelHistoryCodec = nil
 	if err := a.saveHistory("snapshot", fastCompactFixture()); err != nil {
 		t.Fatal(err)

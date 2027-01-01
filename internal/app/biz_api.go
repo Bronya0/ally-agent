@@ -95,9 +95,12 @@ func apiSettingsPath() string {
 func loadApiSettings() (apiSettings, error) {
 	settings := apiSettings{Port: apiDefaultPort}
 	path := apiSettingsPath()
-	data, err := os.ReadFile(path)
+	data, err := ReadGlobalDocument(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if globalDocumentMigrated(path) {
+				return settings, nil
+			}
 			// A dangling link is not a missing settings file: do not replace it.
 			if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
 				return settings, nil
@@ -124,7 +127,7 @@ func saveApiSettings(settings apiSettings) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return writeAtomicBytes(path, data, 0o600)
+	return WriteGlobalDocument(path, data)
 }
 
 // normalizeApiPort 把端口收敛到合法区间；0/非法值回落默认端口。
@@ -1586,4 +1589,21 @@ func (a *App) apiHandleDeleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiWriteOK(w, map[string]any{"deleted": true})
+}
+
+// RunPrintAPIToken is the explicit local operator command. It never starts an
+// instance, generates a new token, nor changes persisted settings.
+func RunPrintAPIToken() int {
+	attachHeadlessConsole()
+	settings, err := loadApiSettings()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if settings.Token == "" {
+		fmt.Fprintln(os.Stderr, "No saved API token; start Ally first.")
+		return 1
+	}
+	fmt.Fprintln(os.Stdout, settings.Token)
+	return 0
 }

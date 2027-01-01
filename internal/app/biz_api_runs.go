@@ -32,6 +32,10 @@ func (a *App) apiRunPath(id string) string {
 }
 
 func (a *App) saveAPIRun(id string, record apiRunRecord) error {
+	if a.sessionDB != nil {
+		defer a.sessionRecordsMu.lock(id)()
+		return a.sessionDB.saveRun(id, a.databaseWorkspace(id), record)
+	}
 	if a.sessionsDir == "" {
 		return errors.New("session storage is not initialized")
 	}
@@ -43,6 +47,9 @@ func (a *App) saveAPIRun(id string, record apiRunRecord) error {
 }
 
 func (a *App) readAPIRun(id string) (apiRunRecord, error) {
+	if a.sessionDB != nil {
+		return a.sessionDB.readRun(id)
+	}
 	var record apiRunRecord
 	if a.sessionsDir == "" {
 		return record, nil
@@ -76,7 +83,11 @@ func (a *App) syncExistingAPIRun(id string, outcome sessionRunOutcome) {
 			return
 		}
 		if outcome.RunID == "" && len(record.Receipts) == 0 {
-			err = os.Remove(a.apiRunPath(id))
+			if a.sessionDB != nil {
+				err = a.saveAPIRun(id, apiRunRecord{})
+			} else {
+				err = os.Remove(a.apiRunPath(id))
+			}
 		} else {
 			err = a.saveAPIRun(id, apiRunRecord{Outcome: outcome, Receipts: record.Receipts})
 		}

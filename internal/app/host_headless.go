@@ -75,10 +75,13 @@ func (a *App) serveHeadless(parent context.Context, cfg ServerConfig, output io.
 	started := false
 	defer func() {
 		if !started && a.runtime.lock != nil {
-			err = errors.Join(err, a.runtime.lock.Unlock())
+			err = errors.Join(err, a.closeGlobalDatabase(), a.runtime.lock.Unlock())
 			a.runtime.lock = nil
 		}
 	}()
+	if err := a.initializeGlobalDatabase(); err != nil {
+		return err
+	}
 	usingSavedToken := cfg.Token == ""
 	if usingSavedToken {
 		saved, readErr := loadApiSettings()
@@ -148,8 +151,8 @@ func (a *App) serveHeadless(parent context.Context, cfg ServerConfig, output io.
 	if cfg.TokenFile != "" {
 		fmt.Fprintln(output, "API token file:", cfg.TokenFile, "(plain text)")
 	} else if usingSavedToken {
-		fmt.Fprintln(output, "API token file:", apiSettingsPath(), "(token field)")
-		fmt.Fprintln(output, "api.json: enabled and port apply only to desktop mode.")
+		fmt.Fprintln(output, "Saved API token: run Ally --print-api-token in another terminal with the same data directory.")
+		fmt.Fprintln(output, "Desktop API settings do not control headless mode.")
 	}
 	fmt.Fprintln(output, "API is running. Keep this terminal open. Stop: Ctrl+C or POST /api/v1/shutdown.")
 	select {

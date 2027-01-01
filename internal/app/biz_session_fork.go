@@ -389,13 +389,18 @@ func (a *App) ForkSession(req ForkSessionRequest) (SessionSnapshot, error) {
 		return SessionSnapshot{}, err
 	}
 	defer a.sessionRecordsMu.lock(id)()
-	defer a.beginSessionIndexMutation()()
-	path := a.sessionSnapshotPath(id)
-	err = writeDiskSessionRecord(path, record)
-	if err == nil {
-		err = a.upsertSessionIndex(sessionIndexEntryFromSnapshot(snapshot))
-		if err != nil {
-			_ = os.Remove(path)
+	if a.sessionDB != nil {
+		entry := sessionIndexEntryFromSnapshot(snapshot)
+		err = a.sessionDB.save(id, snapshot.Workspace, &entry, &record, nil)
+	} else {
+		defer a.beginSessionIndexMutation()()
+		path := a.sessionSnapshotPath(id)
+		err = writeDiskSessionRecord(path, record)
+		if err == nil {
+			err = a.upsertSessionIndex(sessionIndexEntryFromSnapshot(snapshot))
+			if err != nil {
+				_ = os.Remove(path)
+			}
 		}
 	}
 	if err != nil {

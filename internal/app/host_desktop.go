@@ -38,6 +38,62 @@ func (s nativeEventSink) Emit(n string, p any) {
 // windows that can save preferences. ShutdownNative releases the reservation.
 func (a *App) LockNativeDataDirectory() error { return a.acquireRuntimeLock() }
 
+// NativeDataUpgradePending is a cheap metadata-only check. Normal launches and
+// new empty installations retain the usual startup path (no upgrade screen).
+func (a *App) NativeDataUpgradePending() bool {
+	root := a.AppDataDir()
+	if raw, err := os.ReadFile(filepath.Join(root, "workspaces", "migration-v1.complete")); err == nil {
+		if _, e := os.Stat(globalDatabasePath(root)); e == nil {
+			// v1 installs (or interrupted upgrades) have not completed the
+			// v2 index/connection upgrade, even when legacy files are gone.
+			return string(raw) != sessionMigrationComplete
+		}
+	}
+	for _, dir := range []string{".", statsSubDir, "sessions", "sessions/records", "sessions/runs", "sessions/handoff", "histories"} {
+		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if kind, _ := migrationSourceKind(filepath.ToSlash(filepath.Join(dir, entry.Name()))); kind != "" && !entry.IsDir() {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Normal startup needs preferences before constructing its window. For a
+// format upgrade call PrepareNativeDataUpgrade instead, after showing a frame.
+func (a *App) PrepareNativePreferences() error {
+	if err := a.initializeGlobalDatabase(); err != nil {
+		return a.abortNativePreparation(err)
+	}
+	return nil
+}
+
+func (a *App) PrepareNativeDataUpgrade(ctx context.Context) error {
+	if err := a.initializeGlobalDatabase(); err != nil {
+		return a.abortNativePreparation(err)
+	}
+	if err := a.ensureInitialized(); err != nil {
+		return a.abortNativePreparation(err)
+	}
+	if err := a.initializeSessionDatabase(ctx); err != nil {
+		return a.abortNativePreparation(err)
+	}
+	return nil
+}
+
+func (a *App) abortNativePreparation(cause error) error {
+	err := a.closeGlobalDatabase()
+	if a.runtime.lock != nil {
+		err = errors.Join(err, a.runtime.lock.Unlock())
+		a.runtime.lock = nil
+	}
+	return errors.Join(cause, err)
+}
+
 // StartNative installs the host boundary before starting unchanged Agent services.
 func (a *App) StartNative(ctx context.Context, send func(string, any)) error {
 	a.events = nativeEventSink{send}

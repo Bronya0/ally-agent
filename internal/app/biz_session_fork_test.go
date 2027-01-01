@@ -10,8 +10,9 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
-func TestForkSessionCopiesExactReplyAndOwnsMetadata(t *testing.T) {
+func TestSessionDatabaseForkAndAttachments(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
 	source := "source"
 	image, err := a.saveGeneratedImage(imageTestPNG(t), GeneratedImage{SessionID: source, SourceOnly: true})
 	if err != nil {

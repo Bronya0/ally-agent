@@ -257,6 +257,7 @@ type desktop struct {
 	sessions                                            []backend.SessionIndexEntry
 	explorer                                            bool
 	startupError                                        string
+	dataUpgrade                                         viewValue[string]
 	files                                               []backend.FileEntry
 	workspaceFiles                                      map[string]*workspaceFile // currently selected file by workspace
 	editorDocumentsByTab                                map[string]map[string]*workspaceFile
@@ -365,6 +366,12 @@ func Run() {
 		log.Print(err)
 		return
 	}
+	if a.core.NativeDataUpgradePending() {
+		a.dataUpgrade.Set(dataUpgradeRunning)
+	} else if err := a.core.PrepareNativePreferences(); err != nil {
+		log.Print(err)
+		return
+	}
 	if logger, _, err := backend.InitErrorLogger(); err == nil {
 		a.core.SetErrorLogger(logger)
 	} else {
@@ -379,8 +386,12 @@ func Run() {
 	if err := protocol.HandleFunc("ally-preview", servePreviewDocument); err != nil {
 		log.Fatal(err)
 	}
+	// The legacy preferences are safe to read for initial appearance. During
+	// migration the window only mounts the upgrade view; no write actions exist.
 	a.loadPrefs()
-	a.prepareAvatar()
+	if a.dataUpgrade.Peek() == "" {
+		a.prepareAvatar()
+	}
 	a.pet.lastActivity = time.Now()
 	mygo.App.WhenReady(func() {
 		a.versionLabel = "Ally Native"
@@ -397,7 +408,7 @@ func Run() {
 			Title: "Ally", Width: 1280, Height: 850, MinWidth: 900, MinHeight: 620,
 			StateKey: "ally-native-main", TitleBarStyle: mygo.TitleBarHidden,
 			TitleBarHeight: headerBarHeight,
-			Hidden:         true, BackgroundColor: fmt.Sprintf("#%02x%02x%02x", a.currentPalette().bg.R, a.currentPalette().bg.G, a.currentPalette().bg.B), Content: ui.View(a.view),
+			Hidden:         true, BackgroundColor: fmt.Sprintf("#%02x%02x%02x", a.currentPalette().bg.R, a.currentPalette().bg.G, a.currentPalette().bg.B), Content: ui.View(a.startupView),
 		}
 		// macOS keeps the native traffic lights over the hidden title bar, so
 		// the header reserves their room instead of hiding them. Elsewhere the
@@ -456,10 +467,19 @@ func Run() {
 		// showing the window, so its first visible frame already has the right colors.
 		configureWindowFrame(a.win, a.currentPalette().headerColor())
 		a.core.SetNativeWindow(a.win)
-		if len(os.Args) > 1 && os.Args[1] == "--smoke" {
-			time.AfterFunc(4*time.Second, func() { a.win.Update(func() { log.Print("native window startup verified"); a.shutdown() }) })
-		}
 		a.win.OnClose(func(e *mygo.CloseEvent) {
+			if a.quitReady {
+				return
+			}
+			if a.dataUpgrade.Peek() == dataUpgradeRunning {
+				e.PreventDefault()
+				return
+			}
+			if a.dataUpgrade.Peek() == dataUpgradeFailed {
+				a.quitReady = true
+				mygo.App.Quit()
+				return
+			}
 			if !a.quitReady {
 				e.PreventDefault()
 				if a.closeHidesToTray() {
@@ -470,6 +490,15 @@ func Run() {
 			}
 		})
 		mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+			if a.dataUpgrade.Peek() == dataUpgradeRunning {
+				if !e.SessionEnding {
+					e.PreventDefault()
+				}
+				return
+			}
+			if a.dataUpgrade.Peek() == dataUpgradeFailed {
+				return
+			}
 			if a.quitReady {
 				return
 			}
@@ -487,10 +516,9 @@ func Run() {
 			e.PreventDefault()
 			a.shutdown()
 		})
-		a.win.OnReadyToShow(func() {
-			a.showMainWindow()
-			if a.closing || a.quitReady {
-				return
+		startDesktop := func() {
+			if len(os.Args) > 1 && os.Args[1] == "--smoke" {
+				time.AfterFunc(4*time.Second, func() { a.win.Update(func() { log.Print("native window startup verified"); a.shutdown() }) })
 			}
 			a.loadReleaseNotes()
 			a.pluginHost = pluginhost.New(a.core, a.win, func(message, kind string) {
@@ -606,6 +634,33 @@ func Run() {
 					a.scheduleUpdateCheck(10 * time.Second)
 				})
 			}()
+		}
+		a.win.OnReadyToShow(func() {
+			a.showMainWindow()
+			if a.closing || a.quitReady {
+				return
+			}
+			if a.dataUpgrade.Peek() != dataUpgradeRunning {
+				startDesktop()
+				return
+			}
+			go func() {
+				err := a.core.PrepareNativeDataUpgrade(context.Background())
+				a.win.Update(func() {
+					if err != nil {
+						log.Printf("data format upgrade: %v", err)
+						a.startupError = locales.Text("数据格式升级失败：") + err.Error()
+						a.dataUpgrade.Set(dataUpgradeFailed)
+						return
+					}
+					a.loadPrefs()
+					a.prepareAvatar()
+					a.refreshAutoAppearance(time.Now())
+					a.syncNativeAppearance()
+					a.dataUpgrade.Set("")
+					startDesktop()
+				})
+			}()
 		})
 	})
 	if err := mygo.App.Run(); err != nil {
@@ -621,6 +676,14 @@ func (a *desktop) closeHidesToTray() bool {
 }
 
 func (a *desktop) shutdown() {
+	if a.dataUpgrade.Peek() == dataUpgradeRunning {
+		return
+	}
+	if a.dataUpgrade.Peek() == dataUpgradeFailed {
+		a.quitReady = true
+		mygo.App.Quit()
+		return
+	}
 	if a.tray != nil {
 		a.tray.CloseMenu()
 	}

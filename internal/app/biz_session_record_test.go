@@ -2,12 +2,9 @@
 package app
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,15 +13,12 @@ import (
 	openai "github.com/sashabaranov/go-openai"
 )
 
-func TestCanonicalSessionLegacyReadAndLazyWrite(t *testing.T) {
-	a := newIsolatedChatTestApp(t)
+func TestSQLiteMigratesSeparateLegacyUIAndHistory(t *testing.T) {
+	a := newMigrationLayoutTestApp(t)
 	const id, prompt = "legacy-migration", "unique ordinary user message that exceeds the short opening candidate limit"
-	oldSnapshot := SessionSnapshot{
-		ID: id, Title: "legacy title", Draft: "draft",
-		Messages: []map[string]any{{"role": "user", "content": prompt}},
-	}
+	snap := SessionSnapshot{ID: id, Workspace: a.config.Workspace, Title: "legacy title", Draft: "draft", Messages: []map[string]any{{"role": "user", "content": prompt}}}
 	legacySnapshot := a.legacySessionSnapshotPath(id)
-	data, err := json.Marshal(oldSnapshot)
+	data, err := json.Marshal(snap)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,64 +26,25 @@ func TestCanonicalSessionLegacyReadAndLazyWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacyHistory := a.historyDiskPaths(id)[0]
-	history := []openai.ChatCompletionMessage{{Role: "user", Content: prompt}}
+	history := []openai.ChatCompletionMessage{{Role: "user", Content: prompt}, {Role: "assistant", Content: "answer"}}
 	if err := writeCompressedHistoryPayload(legacyHistory, history); err != nil {
 		t.Fatal(err)
 	}
-	oldUI, err := os.ReadFile(legacySnapshot)
-	if err != nil {
-		t.Fatal(err)
-	}
-	oldModel, err := os.ReadFile(legacyHistory)
-	if err != nil {
-		t.Fatal(err)
-	}
+	initTestSessionDatabase(t, a)
 	view, err := a.LoadSession(id)
-	if err != nil || view.Draft != "draft" || view.Messages[0]["content"] != prompt ||
-		!reflect.DeepEqual(a.loadSessionHistoryCopy(id), history) {
-		t.Fatalf("old two-file session did not open: %+v (%v)", view, err)
+	if err != nil || view.Draft != snap.Draft || view.Title != snap.Title || len(view.Messages) != 1 || view.Messages[0]["content"] != prompt || !reflect.DeepEqual(a.loadSessionHistoryCopy(id), history) {
+		t.Fatal("legacy UI/model lost", err)
 	}
-	if _, err := os.Stat(a.sessionSnapshotPath(id)); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("opening old session created a canonical file: %v", err)
-	}
-
-	view.Draft = "edited draft"
-	if err := a.SaveSession(view); err != nil {
-		t.Fatal(err)
-	}
-	record, err := readDiskSessionRecord(a.sessionSnapshotPath(id))
-	if err != nil || record.HasHistory || record.Snapshot == nil {
-		t.Fatalf("UI-only save copied the legacy provider checkpoint: %+v (%v)", record, err)
-	}
-	if err := a.ReleaseSession(id); err != nil {
-		t.Fatal(err)
-	}
-	if got := a.loadSessionHistoryCopy(id); !reflect.DeepEqual(got, history) {
-		t.Fatalf("UI-only save cut off the fallback: %+v", got)
-	}
-	if err := a.saveHistory(id, history); err != nil {
-		t.Fatal(err)
-	}
-	record, err = readDiskSessionRecord(a.sessionSnapshotPath(id))
-	if err != nil || !record.HasHistory {
-		t.Fatalf("model save did not join the UI record: %+v (%v)", record, err)
-	}
-	combined, err := json.Marshal(record)
-	if err != nil || bytes.Count(combined, []byte(prompt)) != 1 {
-		t.Fatalf("ordinary prompt should appear once in canonical storage: %s (%v)", combined, err)
-	}
-	if got, err := a.LoadSession(id); err != nil || got.Draft != view.Draft || got.Messages[0]["content"] != prompt {
-		t.Fatalf("canonical record did not restore the UI: %+v (%v)", got, err)
-	}
-	for path, previous := range map[string][]byte{legacySnapshot: oldUI, legacyHistory: oldModel} {
-		if current, err := os.ReadFile(path); err != nil || !bytes.Equal(previous, current) {
-			t.Fatalf("legacy bytes changed after save: %v", err)
+	for _, path := range []string{legacySnapshot, legacyHistory} {
+		if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("source survived", path, err)
 		}
 	}
 }
 
-func TestCanonicalSessionSaveOrdersPreserveBothViews(t *testing.T) {
+func TestSessionDatabaseSaveOrdersPreserveBothViews(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
 	const id, text = "both-views", "current user input"
 	for i := 0; i < 4; i++ {
 		snapshot := SessionSnapshot{
@@ -136,33 +91,6 @@ func TestCanonicalSessionSnapshotLimitIsIndependentOfHistoryRefs(t *testing.T) {
 		if err := record.setPresentationWithLimit(snapshot, cap); err == nil || record.Snapshot != nil {
 			t.Fatalf("oversized logical snapshot should be rejected before publishing; err=%v", err)
 		}
-	}
-}
-
-func TestDeleteMigratedSessionKeepsCanonicalWhenLegacyCannotBeRemoved(t *testing.T) {
-	a := newIsolatedChatTestApp(t)
-	const id = "blocked-legacy-delete"
-	if err := a.SaveSession(SessionSnapshot{ID: id, Draft: "latest draft"}); err != nil {
-		t.Fatal(err)
-	}
-	path := a.sessionSnapshotPath(id)
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	legacy := a.legacySessionSnapshotPath(id)
-	if err := os.MkdirAll(legacy, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(legacy, "occupied"), []byte("test"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if err := a.deleteSessionRecords(id); err == nil {
-		t.Fatal("expected legacy cleanup to fail")
-	}
-	after, err := os.ReadFile(path)
-	if err != nil || !bytes.Equal(before, after) {
-		t.Fatalf("failed cleanup changed canonical record: %v", err)
 	}
 }
 
@@ -263,48 +191,4 @@ func TestLoadSessionPromptsHistoryOnlyFallback(t *testing.T) {
 	if err != nil || !slices.Equal(got, []string{"real user question"}) {
 		t.Fatalf("history-only prompts %q; %v", got, err)
 	}
-}
-
-func BenchmarkSessionPromptRead(b *testing.B) {
-	var snapshot SessionSnapshot
-	snapshot.ID = "prompt-bench"
-	var history []openai.ChatCompletionMessage
-	for i := range 100 {
-		ask := fmt.Sprintf("prompt %d", i)
-		answer := fmt.Sprintf("answer %d", i)
-		output := strings.Repeat("tool output ", 2000)
-		snapshot.Messages = append(snapshot.Messages, map[string]any{"role": "user", "content": ask}, map[string]any{"role": "tool_call", "args": "{}", "result": map[string]any{"ok": true, "summary": "done", "files": []any{map[string]any{"path": "a.go", "lineCount": 12}}}}, map[string]any{"role": "assistant", "content": answer})
-		history = append(history, openai.ChatCompletionMessage{Role: "user", Content: ask}, openai.ChatCompletionMessage{Role: "tool", Content: output}, openai.ChatCompletionMessage{Role: "assistant", Content: answer})
-	}
-	payload, err := json.Marshal(history)
-	if err != nil {
-		b.Fatal(err)
-	}
-	projected := projectSessionSnapshotForStorage(snapshot, payload)
-	path := filepath.Join(b.TempDir(), "record.json.gz")
-	if err := writeDiskSessionRecord(path, diskSessionRecord{Version: sessionRecordVersion, Snapshot: &projected, History: payload}); err != nil {
-		b.Fatal(err)
-	}
-	b.Run("FullSession", func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			record, err := readDiskSessionRecord(path)
-			if err != nil {
-				b.Fatal(err)
-			}
-			got, err := record.presentation()
-			if err != nil || len(got.Messages) != 300 {
-				b.Fatal(err)
-			}
-		}
-	})
-	b.Run("PromptsOnly", func(b *testing.B) {
-		b.ReportAllocs()
-		for range b.N {
-			got, err := readDiskSessionPrompts(path, 200)
-			if err != nil || len(got) != 100 {
-				b.Fatal(err)
-			}
-		}
-	})
 }

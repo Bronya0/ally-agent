@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
@@ -35,6 +36,7 @@ func TestRetainedChatStreamAndFind(t *testing.T) {
 	tt.Type("draft to keep")
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("needle")
+	tt.Advance(150 * time.Millisecond)
 	if s := &conv.uiState().Search; !s.Open.Peek() || s.Query != "needle" || len(s.cache) != 1 {
 		t.Fatalf("search not bound to focused input: open=%v query=%q hits=%d", s.Open.Peek(), s.Query, len(s.cache))
 	}

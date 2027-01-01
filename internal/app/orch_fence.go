@@ -38,6 +38,9 @@ import (
 // roots[0] 是主工作区（命令的默认 cwd），其余为会话级附加根目录。
 func checkCommandSafetyAtCwd(req CommandRequest, roots []string, workingDir string) error {
 	cmd := req.Command
+	if strings.Contains(cmd, "--print-api-token") {
+		return codedToolError("E_PROTECTED_PATH", errors.New("安全围栏已拦截：不能通过 command 导出 Ally API Token"))
+	}
 	if err := checkContentSearchCommand(cmd); err != nil {
 		return err
 	}

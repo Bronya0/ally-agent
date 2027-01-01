@@ -45,7 +45,7 @@ type markdownPreviewFind struct {
 func markdownFindAvailable(file *workspaceFile) bool {
 	return file != nil && file.MarkupPreview && !file.loadFailed && file.PreviewError == "" &&
 		workspaceFileKindForPath(file.Path) == workspaceFileMarkdown && file.Editor != nil &&
-		file.Editor.Buffer != nil && file.Editor.Buffer.Len() <= maxMarkdownPreviewBytes
+		file.Editor.Buffer != nil && !markdownPreviewTooLarge(file)
 }
 
 func (a *desktop) fileMarkdownFind(scope editorScope, group int, file *workspaceFile) *markdownPreviewFind {

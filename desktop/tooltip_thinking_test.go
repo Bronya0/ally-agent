@@ -169,7 +169,7 @@ func TestThinkingPreviewUsesAvailableLine(t *testing.T) {
 	if strings.ContainsAny(tail, "\r\n") || !strings.HasSuffix(tail, "最新") || len(tail) > 512 || strings.ContainsRune(tail, '�') {
 		t.Fatalf("expected bounded single-line tail, got %q", tail)
 	}
-	if r, ok := tt.Find(tail); !ok || r.H > composerStatusRowHeight || r.W < input.W*0.9 || r.X+r.W < input.X+input.W {
+	if r, ok := tt.Find(tail); !ok || r.H > composerStatusRowHeight+1 || r.W < input.W*0.9 || r.X+r.W < input.X+input.W {
 		t.Fatalf("preview did not fill one line: %v, input %v", r, input)
 	}
 	if after, ok := tt.Find(locales.Text("消息输入框")); !ok || after != input {

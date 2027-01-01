@@ -2,6 +2,8 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/json"
 	"maps"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -10,9 +12,19 @@ import (
 // The canonical disk history has already projected completed turns. Reuse that
 // same checkpoint rather than recompacting the live model history during a UI save.
 func projectArchivedToolRows(snapshot SessionSnapshot, history []openai.ChatCompletionMessage) SessionSnapshot {
-	if len(snapshot.Messages) == 0 || len(history) == 0 {
-		return snapshot
-	}
+	return applyArchivedToolProjection(snapshot, collectArchivedToolProjection(history))
+}
+
+type archivedToolProjection struct {
+	Edits  map[string]map[int]fastCompactEntry
+	Counts map[string]int
+}
+
+func (p archivedToolProjection) digest() [32]byte {
+	raw, _ := json.Marshal(p)
+	return sha256.Sum256(raw)
+}
+func collectArchivedToolProjection(history []openai.ChatCompletionMessage) archivedToolProjection {
 	edits := map[string]map[int]fastCompactEntry{}
 	occurrences := map[string]int{}
 	for i := len(history) - 1; i >= 0; i-- {
@@ -34,7 +46,19 @@ func projectArchivedToolRows(snapshot SessionSnapshot, history []openai.ChatComp
 			}
 		}
 	}
-	if len(edits) == 0 {
+	counts := make(map[string]int, len(edits))
+	for id := range edits {
+		if id == "" {
+			delete(edits, id)
+			continue
+		}
+		counts[id] = occurrences[id]
+	}
+	return archivedToolProjection{Edits: edits, Counts: counts}
+}
+
+func applyArchivedToolProjection(snapshot SessionSnapshot, projection archivedToolProjection) SessionSnapshot {
+	if len(projection.Edits) == 0 || len(snapshot.Messages) == 0 {
 		return snapshot
 	}
 	// If the UI is ahead of or behind the model checkpoint, an ID reused in a
@@ -46,16 +70,17 @@ func projectArchivedToolRows(snapshot SessionSnapshot, history []openai.ChatComp
 			uiCounts[id]++
 		}
 	}
-	for id := range edits {
-		if id == "" || uiCounts[id] != occurrences[id] {
-			delete(edits, id)
+	edits := make(map[string]map[int]fastCompactEntry, len(projection.Edits))
+	for id, entries := range projection.Edits {
+		if uiCounts[id] == projection.Counts[id] {
+			edits[id] = entries
 		}
 	}
 	if len(edits) == 0 {
 		return snapshot
 	}
 	rows := append([]map[string]any(nil), snapshot.Messages...)
-	clear(occurrences)
+	occurrences := map[string]int{}
 	for i := len(rows) - 1; i >= 0; i-- {
 		row := rows[i]
 		if row["role"] != "tool_call" {

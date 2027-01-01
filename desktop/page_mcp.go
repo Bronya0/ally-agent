@@ -211,7 +211,7 @@ func (data *mcpListData) matches(name string, status map[string]any, query strin
 func (a *desktop) mcpPageActions() {
 	pageAction(locales.Text("导入"), "download").Disabled(a.mcpF.blocked).OnClick(a.importMCP)
 	a.viewRegion("mcp-content", func() {
-		pageAction(locales.Text("导出"), "upload").Disabled(len(a.mcpServerNames) == 0).OnClick(a.exportMCP)
+		pageAction(locales.Text("导出"), "upload").Disabled(a.mcpF.blocked).OnClick(a.exportMCP)
 	})
 	pageAction(locales.Text("刷新"), "refresh").Disabled(a.mcpF.blocked).OnClick(func() { a.refreshMCPAll(true) })
 	a.linkMenu("mcp-market", [][2]string{{locales.Text("魔搭 ModelScope"), "https://modelscope.cn/mcp"}, {locales.Text("火山引擎 Volcengine"), "https://www.volcengine.com/mcp"}, {"Glama", "https://glama.ai/mcp/servers"}, {"PulseMCP", "https://www.pulsemcp.com"}})
@@ -945,11 +945,18 @@ func (a *desktop) finishMCPImport(doc *mcpConfigDoc, baseRaw, problem string) {
 }
 
 func (a *desktop) exportMCP() {
-	if strings.TrimSpace(a.mcpText) == "" {
-		return
-	}
 	name := "ally-mcp-" + nowDate() + ".json"
-	a.exportText(name, a.mcpText)
+	a.job(func() error {
+		raw, err := a.core.GetMcpConfig()
+		if err != nil {
+			return err
+		}
+		path, err := a.core.ExportTextFile(name, raw, "JSON", "*.json")
+		if err == nil && path != "" {
+			a.win.Update(func() { a.notify(locales.Text("已导出：") + path) })
+		}
+		return err
+	})
 }
 
 func nowDate() string {

@@ -5,9 +5,9 @@ Ally 提供一组本地 HTTP API，供 Ally 插件、脚本、IDE 与自动化�
 无窗口部署、启动参数及同端口 SSE / 轮询事件接口见 [无头运行](headless.md)。
 其他桌面产品可直接启动无头子进程并调用本 API，无需额外启动器或 Windows 服务，见[作为其他桌面产品的依赖](headless.md#作为其他桌面产品的依赖)。
 
-通过 `ally-native --headless --port 47821` 启动时，API 始终开启，并在监听成功后打印地址；`api.json` 中的 `enabled` 和 `port` 只用于桌面版。看到 `"enabled": false` 无需修改。按[无头模式快速上手](headless.md#快速上手)验证实际连接。
+通过 `ally-native --headless --port 47821` 启动时，API 始终开启，并在监听成功后打印地址；桌面 API 开关与端口只用于桌面版。按[无头模式快速上手](headless.md#快速上手)验证实际连接。
 
-桌面模式服务首次默认关闭，由 **设置 → API** 页开启；端口、Token 与开关保存到 `~/.ally_agent/api.json`，重启 Ally 自动恢复已启用的服务。默认端口 `47821`，仅监听 `127.0.0.1`。端口冲突等启动失败会记录日志，设置页显示实际未运行状态；正常退出不会清除启用偏好。
+桌面模式服务首次默认关闭，由 **设置 → API** 页开启；端口、Token 与开关保存到 `~/.ally_agent/ally.db`，重启 Ally 自动恢复已启用的服务。默认端口 `47821`，仅监听 `127.0.0.1`。端口冲突等启动失败会记录日志，设置页显示实际未运行状态；正常退出不会清除启用偏好。
 
 ## 最小接入实践
 
@@ -21,7 +21,7 @@ Ally 提供一组本地 HTTP API，供 Ally 插件、脚本、IDE 与自动化�
 ally-native --headless --host 127.0.0.1 --port 49000 --data-dir .ally-mvp
 ```
 
-后续请求均以 `http://127.0.0.1:49000/api/v1` 为前缀，带 `Authorization: Bearer <token>`。首次 Token 从数据目录的 `api.json` 读取，也可在启动时用 `--token-file` 指定。先调用 `GET /health`，确认 `data.status` 为 `ok`。
+后续请求均以 `http://127.0.0.1:49000/api/v1` 为前缀，带 `Authorization: Bearer <token>`。首次 Token 用 `--print-api-token` 读取（设置相同的 `ALLY_DATA_DIR`），也可在启动时用 `--token-file` 指定。先调用 `GET /health`，确认 `data.status` 为 `ok`。
 
 ### 2. 配置模型
 
@@ -56,8 +56,7 @@ ally-native --headless --host 127.0.0.1 --port 49000 --data-dir .ally-mvp
     "skills",
     "memory_index",
     "project_lessons",
-    "code_graph",
-    "workspace_handoff"
+    "code_graph"
   ],
   "disabledTools": [
     "ask",
@@ -254,6 +253,8 @@ Invoke-RestMethod -Uri "http://127.0.0.1:47821/api/v1/health" -Headers @{ Author
 查询参数按文档大小写传入，每项只传一次。支持查询参数的会话和 SSH 接口会拒绝未知、重复或编码错误的参数。`runId` 非空，最多 256 字节。时间戳默认使用 Unix 毫秒，调度表达式和事件时间另有说明。
 
 ## 会话
+
+会话存储按主工作区划分 SQLite，裸会话 ID 和现有 API 路由保持不变。启动自动验证迁移旧会话、模型上下文和任务幂等回执；也可在 Ally 关闭后运行 `--migrate-sessions`。旧源文件在迁移时保留，新任务只写数据库。不要用旧版本写入保留的 JSON 备份后再期待自动合并。
 
 ### `GET /api/v1/sessions` — 查询会话列表
 
@@ -522,7 +523,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 | 字段 | 说明 |
 |------|------|
 | `servers[]` | 各服务器状态：`name`、`status`（connected/connecting/failed/disabled）、`transport`、`toolCount`、`enabledToolCount`、`error`、`tools[]`（每项 `{name, description, disabled}`，`description` 截断到 200 字符，`disabled` 表示该工具在注入黑名单中） |
-| `config` | `mcp.json` 文件原文（字符串），修改后可直接通过 `PUT /mcp/config` 传回 |
+| `config` | MCP 配置原文（字符串），修改后可直接通过 `PUT /mcp/config` 传回 |
 
 ### `PUT /api/v1/mcp/config` — 更新并应用 MCP 配置
 
@@ -530,7 +531,7 @@ curl -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
 
 | 字段 | 类型 | 必填 | 说明 |
 |------|------|------|------|
-| `config` | string | 是 | `mcp.json` 完整原文（JSON 字符串，顶层结构 `{"mcpServers": {...}}`） |
+| `config` | string | 是 | MCP 配置完整原文（JSON 字符串，顶层结构 `{"mcpServers": {...}}`） |
 
 保存后自动执行增量 reconcile：只重连新增/删除/变更的服务器，未动的保持连接。`GET /mcp` 返回的只读 `servers` 可以原样回传，保存时忽略。响应 `data`：`{ "applied": true }`；JSON 非法返回 400，保存或应用失败返回 500。
 
@@ -737,7 +738,7 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 
 ```json
 {
-  "disabledContext": ["memory_index", "workspace_handoff"],
+  "disabledContext": ["memory_index"],
   "disabledTools": ["ask", "subagent"],
   "subagentDisabledTools": ["command"],
   "customPrompt": "用中文简要汇报实际改动与验证结果。",
@@ -769,7 +770,8 @@ PUT 至少提供一个可写字段。未提供的字段保留；三个数组是*
 | `memory_index` | 记忆文件的路径和简述，不自动加载正文。 |
 | `project_lessons` | `LESSONS.md` 近期条目的索引，正文按需读取。 |
 | `code_graph` | `CODEGRAPH.md` 中的项目导航。 |
-| `workspace_handoff` | 桌面等非 HTTP 新会话可从同一工作区接续最近一次符合条件的问答，直到首次成功压缩；HTTP 任务不加载此交接。 |
+
+旧 `workspace_handoff` ID 仍可接收以兼容客户端，但不再执行自动历史注入；当前工作区的历史正文与 Explore 信息通过 `memory_search` / `memory_read` 按需获取。
 
 **生效时机：** 三个禁用列表在会话首次构建请求时冻结，压缩重建仍沿用；释放会话内存才清掉该快照。修改 `customPrompt` 不会替换当前已构建的前缀，后续按新配置重建前缀时才读取新文字。自动压缩设置用于后续启动的任务，运行中沿用启动时配置。要立即验证更改，用新会话。
 

@@ -27,7 +27,6 @@ var contextLoadingOptions = []ContextLoadingOption{
 	{"memory_index", "记忆索引", "加载记忆路径和描述，正文仍按需读取。"},
 	{"project_lessons", "项目教训", "加载 LESSONS.md 的近期索引条目，正文按需读取。"},
 	{"code_graph", "代码图谱", "加载 CODEGRAPH.md 的项目导航。"},
-	{workspaceHandoffContext, "上次会话交接", "新会话在首次成功压缩前参考同一工作区上次正常完成的问答。"},
 }
 
 func ContextLoadingOptions() []ContextLoadingOption { return slices.Clone(contextLoadingOptions) }
@@ -59,7 +58,11 @@ func (a *App) DraftContextBreakdown(id, workspace string, modes ...string) (Cont
 		if exists, err := a.storedSessionHistoryExists(id); exists || err != nil {
 			return ContextBreakdown{}, false
 		}
-		if a.sessionsDir != "" {
+		if a.sessionDB != nil {
+			if run, err := a.readAPIRun(id); err != nil || run.Outcome.RunID != "" || len(run.Receipts) != 0 {
+				return ContextBreakdown{}, false
+			}
+		} else if a.sessionsDir != "" {
 			if _, err := os.Stat(a.apiRunPath(id)); !errors.Is(err, os.ErrNotExist) {
 				return ContextBreakdown{}, false
 			}

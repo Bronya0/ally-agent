@@ -18,19 +18,21 @@ type headlessExample struct {
 // Keep the copied guide and the individual command buttons in sync. Commands
 // read the token locally in the second terminal. Ally never copies its value.
 func headlessExamples() []headlessExample {
-	const ps = `$t = (Get-Content -Raw (Join-Path $HOME '.ally_agent/api.json') | ConvertFrom-Json).token; Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} `
+	const ps = `$t = & .\ally-native.exe --print-api-token; Invoke-RestMethod -Headers @{Authorization=('Bearer '+$t)} `
 	const base = `http://127.0.0.1:47821/api/v1`
 	const check = ps + `-Uri ` + base + `/health`
 	const stop = ps + `-Method Post -Uri ` + base + `/shutdown`
 	const cmd = `powershell.exe -NoProfile -Command "`
-	const sh = `python3 -c 'import json, pathlib; print("Authorization: Bearer " + json.loads((pathlib.Path.home()/".ally_agent/api.json").read_text())["token"])' | curl -fsS -H @- `
+	const sh = ` | curl -fsS -H @- `
+	const linuxToken = `printf 'Authorization: Bearer %s\n' "$(./ally-native --print-api-token)"`
+	const macToken = `printf 'Authorization: Bearer %s\n' "$(/Applications/Ally.app/Contents/MacOS/Ally --print-api-token)"`
 	const linux = `./ally-native --headless`
 	const mac = `/Applications/Ally.app/Contents/MacOS/Ally --headless`
 	return []headlessExample{
 		{"PowerShell", `Start-Process .\ally-native.exe -ArgumentList '--headless' -NoNewWindow -Wait`, check, stop, `Start-Process .\ally-native.exe -ArgumentList '--headless --help' -NoNewWindow -Wait`},
 		{"CMD", `start "" /b /wait .\ally-native.exe --headless`, cmd + check + `"`, cmd + stop + `"`, `start "" /b /wait .\ally-native.exe --headless --help`},
-		{"Linux", linux, sh + base + `/health`, sh + `-X POST ` + base + `/shutdown`, linux + ` --help`},
-		{"macOS", mac, sh + base + `/health`, sh + `-X POST ` + base + `/shutdown`, mac + ` --help`},
+		{"Linux", linux, linuxToken + sh + base + `/health`, linuxToken + sh + `-X POST ` + base + `/shutdown`, linux + ` --help`},
+		{"macOS", mac, macToken + sh + base + `/health`, macToken + sh + `-X POST ` + base + `/shutdown`, mac + ` --help`},
 	}
 }
 
@@ -52,12 +54,12 @@ func (a *desktop) settingsHeadless() {
 		a.settings.headlessShell = ui.NewSignal(index)
 	}
 	selected := a.settings.headlessShell
-	intro := locales.Text("无头模式启动成功后，API 就能用。api.json 中的 enabled 和 port 只管桌面版，看到 enabled: false 无需修改。")
+	intro := locales.Text("无头模式启动成功后，API 就能用。桌面版的 API 开关和端口不影响无头模式。")
 	prepare := locales.Text("先把步骤复制到文本编辑器，再从托盘或菜单完全退出桌面版。同一数据目录只能运行一个 Ally 实例。")
 	start := locales.Text("1. 在程序目录打开终端，启动 Ally")
-	ready := locales.Text("看到 API is running 后，保持这个终端打开。记下实际地址和 Token 文件路径。仅生成 api.json 不能证明启动成功。")
+	ready := locales.Text("看到 API is running 后，保持这个终端打开。记下实际地址和 Token 获取方式。")
 	check := locales.Text("2. 另开同类终端，验证连接")
-	defaults := locales.Text("以下命令按默认地址和数据目录读取 api.json 的 token。自定义配置时，请按启动输出调整命令。")
+	defaults := locales.Text("以下命令按默认地址和数据目录读取已保存的 Token。自定义配置时，请按启动输出调整命令。")
 	instructions := func(i int) string {
 		if examples[i].shell == "CMD" {
 			return defaults + " " + locales.Text("CMD 通过系统自带的 Windows PowerShell 发送请求。")
@@ -92,7 +94,7 @@ func (a *desktop) settingsHeadless() {
 		a.headlessFact("headless-address", locales.Text("监听地址"), "127.0.0.1:47821", locales.Text("用 --host 和 --port 修改。端口占用时启动失败。连接被拒绝时，检查进程是否仍在运行、地址和端口是否正确。"))
 		a.headlessFact("headless-data-dir", locales.Text("数据目录"), "~/.ally_agent", locales.Text("用 --data-dir 换位置。要和桌面版同时运行，请使用不同的数据目录和端口。新目录有独立的配置和历史。"))
 		a.headlessFact("headless-workspace", locales.Text("工作区"), "--workspace <目录>", locales.Text("指定 Ally 操作文件的目录。省略时沿用已配置的工作区，也可在创建会话时指定。"))
-		a.headlessFact("headless-token", "Token", "--token-file <文件>", locales.Text("默认复用 api.json 的 token，没有就生成。--token-file 只接受纯文本密钥，不能传 api.json。收到 401 时请核对本次启动使用的 Token。"))
+		a.headlessFact("headless-token", "Token", "--token-file <文件>", locales.Text("默认复用全局数据库保存的 Token，没有就生成。--print-api-token 读取已保存的 Token；--token-file 只接受纯文本密钥。"))
 		a.headlessFact("headless-auth", locales.Text("鉴权"), "Authorization: Bearer <Token>", locales.Text("所有业务与事件接口都需要；远程连接建议使用 HTTPS 反向代理或 SSH 隧道。"))
 		ui.DynamicOn(selected.Get, func(i int) {
 			a.headlessCommand("headless-help-"+examples[i].shell, locales.Text("查看全部启动参数"), examples[i].help, "")

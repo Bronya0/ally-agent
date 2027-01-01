@@ -2008,7 +2008,6 @@ func (a *desktop) contextUsageDetails(t *conversation, scroll *ui.ScrollState) {
 			})
 			a.contextToolSchemas(st)
 			contextPart(locales.Text("MCP 工具池"), b.MCPCatalog, a.secondaryInk())
-			a.contextWorkspaceHandoff(st)
 			contextPart(locales.Text("用户提问"), b.UserMessages, a.secondaryInk())
 			contextPart(locales.Text("AI 回复"), b.AssistantMsgs, a.secondaryInk())
 			a.contextToolUsage(st)

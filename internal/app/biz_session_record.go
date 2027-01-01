@@ -227,6 +227,9 @@ func (record diskSessionRecord) presentation() (SessionSnapshot, error) {
 }
 
 func (a *App) readSessionRecord(id string) (diskSessionRecord, error) {
+	if a.sessionDB != nil {
+		return a.sessionDB.readRecord(id)
+	}
 	record, err := readDiskSessionRecord(a.sessionSnapshotPath(id))
 	if !errors.Is(err, os.ErrNotExist) {
 		return record, err
@@ -235,7 +238,13 @@ func (a *App) readSessionRecord(id string) (diskSessionRecord, error) {
 }
 
 func (a *App) readSessionSnapshot(id string) (SessionSnapshot, error) {
-	record, err := a.readSessionRecord(id)
+	var record diskSessionRecord
+	var err error
+	if a.sessionDB != nil {
+		record, err = a.sessionDB.readRecord(id, databasePresentation)
+	} else {
+		record, err = a.readSessionRecord(id)
+	}
 	if err != nil {
 		return SessionSnapshot{}, err
 	}
@@ -291,6 +300,9 @@ func writeDiskSessionRecord(path string, record diskSessionRecord) error {
 }
 
 func (a *App) sessionHistoryModTime(id string) time.Time {
+	if a.sessionDB != nil {
+		return a.sessionDB.historyModTime(id)
+	}
 	record, err := readDiskSessionHeader(a.sessionSnapshotPath(id))
 	if err == nil && record.HasHistory {
 		if record.HistoryUpdatedAt > 0 {
@@ -309,6 +321,10 @@ func (a *App) sessionHistoryModTime(id string) time.Time {
 
 // Errors conservatively count as possible history for draft/handoff guards.
 func (a *App) storedSessionHistoryExists(id string) (bool, error) {
+	if a.sessionDB != nil {
+		r, ok := a.sessionDB.route(id)
+		return ok && r.hasHistory, nil
+	}
 	record, err := readDiskSessionHeader(a.sessionSnapshotPath(id))
 	if err == nil && record.HasHistory {
 		return true, nil

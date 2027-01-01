@@ -64,7 +64,7 @@ func (a *App) startRuntime(ctx context.Context) error {
 	ctx, cancel := context.WithCancel(ctx)
 	a.runtime.cancel = cancel
 	a.ctx = ctx
-	if err := a.ensureInitialized(); err != nil {
+	if err := a.initializeGlobalDatabase(); err != nil {
 		cancel()
 		if !prelocked {
 			_ = a.runtime.lock.Unlock()
@@ -72,6 +72,49 @@ func (a *App) startRuntime(ctx context.Context) error {
 		}
 		return err
 	}
+	if err := a.ensureInitialized(); err != nil {
+		cancel()
+		if !prelocked {
+			_ = a.closeGlobalDatabase()
+			_ = a.runtime.lock.Unlock()
+			a.runtime.lock = nil
+		}
+		return err
+	}
+	if err := a.initializeSessionDatabase(ctx); err != nil {
+		cancel()
+		if !prelocked {
+			_ = a.closeGlobalDatabase()
+			_ = a.runtime.lock.Unlock()
+			a.runtime.lock = nil
+		}
+		return err
+	}
+	a.runtime.background.Add(1)
+	go func() {
+		defer a.runtime.background.Done()
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				maintenanceCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+				if a.globalDB != nil && a.globalDB.Stats().InUse == 0 {
+					if err := sqliteMaintain(maintenanceCtx, a.globalDB, true); err != nil && maintenanceCtx.Err() == nil {
+						a.logAppError("global SQLite maintenance", "error", err.Error())
+					}
+				}
+				if a.sessionDB != nil {
+					if err := a.sessionDB.maintain(maintenanceCtx, true); err != nil && maintenanceCtx.Err() == nil {
+						a.logAppError("workspace SQLite maintenance", "error", err.Error())
+					}
+				}
+				cancel()
+			}
+		}
+	}()
 	a.startHeartbeat(ctx)
 	// Warm the one-time POSIX login-shell PATH probe without delaying the UI.
 	// command/service wait on the same sync.Once if needed.
@@ -100,6 +143,7 @@ func (a *App) startRuntime(ctx context.Context) error {
 	// Load persisted token stats in the background and start the async flusher.
 	// Neither startup disk IO nor persistence can block normal chat handling.
 	if a.stats != nil {
+		a.stats.globalDB = a.globalDB
 		a.stats.start(ctx)
 	}
 	go func() {
@@ -290,7 +334,17 @@ func (a *App) stopRuntime(timeout time.Duration, keepSessions ...string) error {
 				return retentionErr // retain the data lock while a deletion may still be finishing
 			}
 		}
-		err = errors.Join(err, a.runtime.lock.Unlock())
+		if a.sessionDB != nil {
+			dbErr := waitRuntimeShutdown(deadline, func() error {
+				reclaimErr := a.sessionDB.reclaim(deadline)
+				return errors.Join(reclaimErr, a.sessionDB.close())
+			})
+			if errors.Is(dbErr, context.DeadlineExceeded) {
+				return errors.Join(err, dbErr)
+			}
+			err = errors.Join(err, dbErr)
+		}
+		err = errors.Join(err, a.closeGlobalDatabase(), a.runtime.lock.Unlock())
 		a.runtime.lock = nil
 	}
 	return err

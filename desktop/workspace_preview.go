@@ -350,13 +350,17 @@ func markdownPreviewSource(file *workspaceFile) string {
 	return file.mdSourceText
 }
 
+func markdownPreviewTooLarge(file *workspaceFile) bool {
+	return file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Len() > maxMarkdownPreviewBytes
+}
+
 // A markdown preview draws in the window: no web view, no HTML round trip, so
 // it keeps the app theme and works where WebView2 is missing.
 func (a *desktop) markdownFilePreviewView(file *workspaceFile, suffix string, position *ui.ScrollState) *markdown.ViewElement {
 	// The editor can contain up to 16 MiB, but the Markdown renderer is
 	// capped at 512 KiB. Reject by buffer length before materializing a copy,
 	// and discard any old cached source if an edit crossed the limit.
-	if file.Editor != nil && file.Editor.Buffer != nil && file.Editor.Buffer.Len() > maxMarkdownPreviewBytes {
+	if markdownPreviewTooLarge(file) {
 		file.mdSourceBuffer = nil
 		file.mdSourceVersion = 0
 		file.mdSourceText = ""

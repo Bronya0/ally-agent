@@ -445,6 +445,10 @@ func (a *App) sessionContextFromOverride(sessionID string, cfg ConfigState) Conf
 // this reads the shared index cache instead of the file: a poll that finds the
 // index unchanged costs one stat and a map lookup.
 func (a *App) lookupSessionWorkspaceOverride(sessionID string) (sessionWorkspaceOverride, bool) {
+	if a.sessionDB != nil {
+		r, ok := a.sessionDB.route(sessionID)
+		return sessionWorkspaceOverride{workspace: r.entry.Workspace, extraRoots: r.entry.ExtraRoots}, ok
+	}
 	a.sessionIndexMu.Lock()
 	defer a.sessionIndexMu.Unlock()
 	cache, err := a.sessionIndexCacheLocked()

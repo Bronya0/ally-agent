@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"ally-dev/locales"
 	"github.com/egoist/mygo/ui"
@@ -50,6 +51,7 @@ func TestSplitChatKeyboardFocusRoutesFindAndEscape(t *testing.T) {
 	tt.Type("draft")
 	tt.Key(ui.Cmd, ui.KeyF)
 	tt.Type("demo")
+	tt.Advance(150 * time.Millisecond)
 	if search := &conv.uiState().Search; !search.Open.Peek() || search.Query != "demo" {
 		t.Fatal("Find did not go to the keyboard-selected chat pane")
 	}

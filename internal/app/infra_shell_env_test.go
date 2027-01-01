@@ -10,7 +10,6 @@ package app
 import (
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -250,10 +249,13 @@ func TestCommandRipgrepPrefersUsableBundle(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command("/bin/sh", "-c", "rg --version")
-			cmd.Env = preferBundledSearchTools([]string{"PATH=" + systemDir}, filepath.Join(installDir, "Ally"))
-			if out, err := cmd.CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != tc.want {
-				t.Fatalf("rg output = %q, err = %v; want %q", out, err, tc.want)
+			env := preferBundledSearchTools([]string{"PATH=" + systemDir}, filepath.Join(installDir, "Ally"))
+			want := []string{systemDir}
+			if tc.want == "bundled" {
+				want = []string{filepath.Join(installDir, "tools"), systemDir}
+			}
+			if got := filepath.SplitList(strings.TrimPrefix(env[0], "PATH=")); !reflect.DeepEqual(got, want) {
+				t.Fatalf("PATH = %v, want %v", got, want)
 			}
 		})
 	}

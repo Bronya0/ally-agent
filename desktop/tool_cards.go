@@ -51,6 +51,8 @@ var toolTable = map[string]toolDescriptor{
 	"calculate":          {"Calculate", false, false, "calculator"},
 	"plan":               {"Plan", false, false, "tasks"},
 	"skill":              {"Load Skill", false, false, "skills"},
+	"memory_search":      {"Memory Search", true, false, "search"},
+	"memory_read":        {"Memory Read", true, false, "book"},
 	mcpSearchToolKind:    {"ToolSearch", true, false, "search"},
 	mcpExecToolKind:      {"MCP", true, true, "plugins"},
 	"ask":                {"Ask", false, false, "chat-bubble"},

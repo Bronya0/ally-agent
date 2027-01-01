@@ -423,12 +423,12 @@ func compactThresholdLimit(cfg ConfigState) int {
 
 // Publish the rewrite only after it replaces the persisted history. A failed
 // write leaves the previous conversation, replay state and handoff usable.
-func (a *App) saveRewrittenHistory(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int, commitReplay func()) error {
+func (a *App) saveRewrittenHistory(sessionID string, history []openai.ChatCompletionMessage, task *historyTaskBoundary, replayOffset int, commitReplay func(), cut ...TruncateSessionHistoryRequest) error {
 	inMemory, origins := sanitizeHistoryMessagesWithOrigins(history, historyProfileMemory)
 	task = projectHistoryTask(task, history, inMemory, origins)
 	if a.sessionsDir != "" {
 		payload := a.modelHistoryPayloadForStorage(sessionID, inMemory, task, replayOffset)
-		if err := a.writeSessionHistory(sessionID, payload); err != nil {
+		if err := a.writeSessionHistory(sessionID, payload, cut...); err != nil {
 			return fmt.Errorf("save rewritten history: %w", err)
 		}
 	}

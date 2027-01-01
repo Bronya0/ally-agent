@@ -141,8 +141,7 @@ func TestAPIResultSkipsNativeCancellationAfterRestart(t *testing.T) {
 		t.Fatalf("live cancelled result = %q", got)
 	}
 
-	fresh := newAppState(c.a.AppDataDir())
-	fresh.initialized, fresh.sessionsDir, fresh.historiesDir = true, c.a.sessionsDir, c.a.historiesDir
+	fresh := reopenRunTestApp(t, c.a)
 	history := fresh.loadSessionHistoryCopy(id)
 	if end := len(history); end < 2 || history[end-2].Content != partial || !isCancelledTurnMarker(history[end-1]) {
 		t.Fatalf("partial response and marker were not persisted: %#v", history)
@@ -210,8 +209,7 @@ func TestAPIResultSkipsIncompleteNativeReplyAfterFailure(t *testing.T) {
 				t.Fatalf("live error result = %q", got)
 			}
 
-			fresh := newAppState(c.a.AppDataDir())
-			fresh.initialized, fresh.sessionsDir, fresh.historiesDir = true, c.a.sessionsDir, c.a.historiesDir
+			fresh := reopenRunTestApp(t, c.a)
 			check := func(stage string) {
 				t.Helper()
 				rec, payload := apiRequest(t, fresh.apiMux(), "GET", "/api/v1/"+path+"/result", "", "")
@@ -316,8 +314,7 @@ func TestInitialImageSourceSaveFailurePreservesAcceptedInput(t *testing.T) {
 	if got := c.poll(path, run, "error")["result"]; got != "" || calls.Load() != 0 {
 		t.Fatalf("failed image save still started model work: result=%q calls=%d", got, calls.Load())
 	}
-	fresh := newAppState(c.a.AppDataDir())
-	fresh.initialized, fresh.sessionsDir, fresh.historiesDir = true, c.a.sessionsDir, c.a.historiesDir
+	fresh := reopenRunTestApp(t, c.a)
 	rec, payload := apiRequest(t, fresh.apiMux(), "GET", "/api/v1/"+path+"/messages", "", "")
 	rows := apiRequireOK(t, rec, payload)["messages"].([]any)
 	for _, raw := range rows {

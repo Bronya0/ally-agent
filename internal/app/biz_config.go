@@ -111,6 +111,10 @@ func resolveGitBashPath(configured string) string {
 }
 
 func resolveConfigLoadPath(configPath string) (string, error) {
+	if globalDocumentMigrated(configPath) {
+		_, err := ReadGlobalDocument(configPath)
+		return configPath, err
+	}
 	// A dangling link is not a new install. Keep it for when its target returns.
 	if _, err := os.Lstat(configPath); err == nil {
 		return configPath, nil
@@ -121,7 +125,7 @@ func resolveConfigLoadPath(configPath string) (string, error) {
 }
 
 func readConfigFile(path string) (ConfigState, error) {
-	data, err := os.ReadFile(path)
+	data, err := ReadGlobalDocument(path)
 	if err != nil {
 		return ConfigState{}, err
 	}
@@ -261,7 +265,7 @@ func persistConfigFile(path string, cfg ConfigState) error {
 	if err != nil {
 		return err
 	}
-	return writeAtomicBytes(path, data, 0o600)
+	return WriteGlobalDocument(path, data)
 }
 
 // commitConfig is the only runtime writer of persisted configuration. Mutators

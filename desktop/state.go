@@ -4,7 +4,6 @@ package desktop
 import (
 	"ally-dev/desktop/uikit"
 	backend "ally-dev/internal/app"
-	"ally-dev/internal/tools/read"
 	"ally-dev/locales"
 	"bytes"
 	"context"
@@ -95,7 +94,7 @@ func readPrefsFile(path string) (uiPrefs, error) {
 	if path == "" {
 		return defaultPrefs(), nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := backend.ReadGlobalDocument(path)
 	if err != nil {
 		// Only a missing file establishes a new installation; other read errors
 		// (including a dangling link) must not turn an existing opt-out back on.
@@ -106,7 +105,7 @@ func readPrefsFile(path string) (uiPrefs, error) {
 		}
 		p := defaultPrefs()
 		p.AutostartInitialized = true
-		return p, fmt.Errorf("could not load UI preferences; restore access to native-ui.json and restart Ally before saving: %w", err)
+		return p, fmt.Errorf("could not load UI preferences; restore access to UI settings and restart Ally before saving: %w", err)
 	}
 	p := defaultPrefs()
 	// Existing records predate the default-on behavior. Keep their OS state,
@@ -114,10 +113,10 @@ func readPrefsFile(path string) (uiPrefs, error) {
 	p.AutostartInitialized = true
 	// Older records infer appearance from the palette when this field is absent.
 	p.Appearance = ""
-	if json.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &p) != nil {
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\ufeff")), &p); err != nil {
 		p = defaultPrefs()
 		p.AutostartInitialized = true
-		return p, nil
+		return p, fmt.Errorf("could not parse UI preferences; restart after restoring settings: %w", err)
 	}
 	if p.RailWidth < railMinWidth || p.RailWidth > railMaxWidth {
 		p.RailWidth = railDefaultWidth
@@ -208,7 +207,7 @@ func (a *desktop) savePrefs(notice ...string) <-chan error {
 		}
 		data, err := json.MarshalIndent(p, "", "  ")
 		if err == nil {
-			err = read.SafeWriteFile(path, data, 0o600)
+			err = backend.WriteGlobalDocument(path, data)
 		}
 		a.writeFailures.record("prefs", err)
 		result <- err

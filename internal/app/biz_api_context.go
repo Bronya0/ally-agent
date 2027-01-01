@@ -238,7 +238,7 @@ func (a *App) apiHandlePutContextSettings(w http.ResponseWriter, r *http.Request
 		apiWriteError(w, http.StatusBadRequest, "compactTimeoutSeconds must be between 30 and 3600")
 		return
 	}
-	known := map[string]bool{}
+	known := map[string]bool{workspaceHandoffContext: true} // accepted legacy no-op
 	for _, option := range ContextLoadingOptions() {
 		known[option.ID] = true
 	}

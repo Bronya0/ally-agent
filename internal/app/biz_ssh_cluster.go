@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"ally-dev/internal/tools/pathutil"
-	"ally-dev/internal/tools/read"
 	"ally-dev/internal/tools/sshclient"
 	"github.com/google/uuid"
 )
@@ -215,9 +214,12 @@ func (a *App) loadSSHClusters() (err error) {
 	if path == "" {
 		return nil
 	}
-	data, err := os.ReadFile(path)
+	data, err := ReadGlobalDocument(path)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
+			if globalDocumentMigrated(path) {
+				return nil
+			}
 			// A dangling link is an existing configuration, not a first run.
 			if _, statErr := os.Lstat(path); errors.Is(statErr, os.ErrNotExist) {
 				return nil
@@ -351,7 +353,7 @@ func (a *App) saveSSHClustersLocked() error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	return read.SafeWritePreparedFile(path, data, 0o600)
+	return WriteGlobalDocument(path, data)
 }
 
 // sortedSSHServersLocked snapshots nodes in case-insensitive alias order, shared

@@ -309,7 +309,17 @@ func (m *scheduledTaskManager) load() error {
 	// retain their result. Past-due pending one-shots are not fired late.
 	// Restoring a one-shot can start its timer before the manager is published.
 	// Its callback must see the complete restored state.
-	data, err := os.ReadFile(m.path)
+	var data []byte
+	var err error
+	if m.app != nil && m.app.globalDB != nil {
+		tasks, e := readGlobalTasks(m.app.globalDB)
+		if e != nil {
+			return e
+		}
+		data, err = json.Marshal(tasks)
+	} else {
+		data, err = os.ReadFile(m.path)
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -320,6 +330,9 @@ func (m *scheduledTaskManager) load() error {
 	if err := json.Unmarshal(bytesTrimUTF8BOM(data), &stored); err != nil {
 		// Corrupt store: keep it aside as .bak and start empty instead of
 		// blocking startup.
+		if m.app != nil && m.app.globalDB != nil {
+			return err
+		}
 		if archiveErr := os.Rename(m.path, m.path+".bak"); archiveErr != nil {
 			return fmt.Errorf("preserve invalid scheduled task store: %w", archiveErr)
 		}
@@ -1070,6 +1083,9 @@ func (m *scheduledTaskManager) persistLocked() error {
 		stored = append(stored, cloneScheduledTask(task))
 	}
 	sort.Slice(stored, func(i, j int) bool { return stored[i].ID < stored[j].ID })
+	if m.app != nil && m.app.globalDB != nil {
+		return globalTransaction(m.app.globalDB, func(tx *sqliteWriteTx) error { return replaceGlobalTasks(tx, stored) })
+	}
 	data, err := json.MarshalIndent(stored, "", "  ")
 	if err != nil {
 		return err

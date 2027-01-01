@@ -36,6 +36,7 @@ esac
 }
 
 func TestMacVaultKeyExistingFormats(t *testing.T) {
+	t.Parallel()
 	want := strings.Repeat("A", 43)
 	for _, value := range []string{want, "go-keyring-base64:" + base64.StdEncoding.EncodeToString([]byte(want)), "go-keyring-encoded:" + hex.EncodeToString([]byte(want))} {
 		path := fakeKeychain(t, "echo "+value, "exit 1")
@@ -46,6 +47,7 @@ func TestMacVaultKeyExistingFormats(t *testing.T) {
 }
 
 func TestMacVaultKeyCreatesOnlyWhenMissing(t *testing.T) {
+	t.Parallel()
 	path := fakeKeychain(t, "exit 44", "exit 0")
 	if _, err := macVaultKey(t.Context(), path, false); !errors.Is(err, keyring.ErrNotFound) {
 		t.Fatalf("read-only lookup: %v", err)
@@ -69,18 +71,22 @@ func TestMacVaultKeyCreatesOnlyWhenMissing(t *testing.T) {
 }
 
 func TestMacVaultKeyBoundsLockedKeychain(t *testing.T) {
+	t.Parallel()
 	const blocked = "exec /bin/sleep 4"
 	for _, lookup := range []string{blocked, "exit 44"} {
-		path := fakeKeychain(t, lookup, blocked)
-		// macOS may spend a few hundred ms starting a new executable.
-		ctx, cancel := context.WithTimeout(t.Context(), 750*time.Millisecond)
-		value, err := macVaultKey(ctx, path, true)
-		cancel()
-		if value != "" || !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("locked keychain must fail closed on deadline: %v", err)
-		}
-		if _, err := os.Stat(path + ".input"); (err == nil) != (lookup != blocked) {
-			t.Fatal("creation should be attempted only after a missing item")
-		}
+		t.Run(lookup, func(t *testing.T) {
+			t.Parallel()
+			path := fakeKeychain(t, lookup, blocked)
+			// macOS may spend a few hundred ms starting a new executable.
+			ctx, cancel := context.WithTimeout(t.Context(), 750*time.Millisecond)
+			value, err := macVaultKey(ctx, path, true)
+			cancel()
+			if value != "" || !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("locked keychain must fail closed on deadline: %v", err)
+			}
+			if _, err := os.Stat(path + ".input"); (err == nil) != (lookup != blocked) {
+				t.Fatal("creation should be attempted only after a missing item")
+			}
+		})
 	}
 }

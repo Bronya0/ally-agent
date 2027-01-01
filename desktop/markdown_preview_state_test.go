@@ -119,38 +119,12 @@ func TestFirstMarkdownOpenUsesPreviewAndToolbarTracksMode(t *testing.T) {
 }
 
 func TestMarkdownPreviewSizeBoundary(t *testing.T) {
-	const limit = 512 << 10
-	const heading = "Markdown preview limit test"
-	const prefix = "# " + heading + "\n\n<!--\n"
-	const suffix = "\n-->\n"
-	for _, tc := range []struct {
-		name string
-		size int
-		show bool
-	}{
-		{"at the limit", limit, true},
-		{"one byte over", limit + 1, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			// Use an invisible Markdown comment for padding, so only the
-			// exact byte boundary changes, not the amount of visible layout.
-			source := prefix + strings.Repeat("x", tc.size-len(prefix)-len(suffix)) + suffix
-			file := &workspaceFile{Path: "limit.md", MarkupPreview: true,
-				Editor: &editor.State{Buffer: editor.NewBuffer(source)}}
-			a := &desktop{prefs: defaultPrefs()}
-			tt := ui.NewTester(func() {
-				ui.Current().SetTheme(a.theme())
-				a.workspaceFilePreviewView(file, editorScope{}, 0)
-			}, 800, 600)
-			t.Cleanup(tt.Close)
-			warning := fmt.Sprintf(locales.Text("Markdown 预览超过 %d KiB 限制，可用“系统打开”查看全文。"), limit>>10)
-			if got := tt.HasText(heading); got != tc.show {
-				t.Errorf("%d-byte preview rendered heading = %v, want %v", tc.size, got, tc.show)
-			}
-			if got := tt.HasText(warning); got == tc.show {
-				t.Errorf("%d-byte preview showed the 512 KiB limit warning = %v, want %v", tc.size, got, !tc.show)
-			}
-		})
+	for _, size := range []int{maxMarkdownPreviewBytes - 1, maxMarkdownPreviewBytes, maxMarkdownPreviewBytes + 1} {
+		file := &workspaceFile{Path: "limit.md", MarkupPreview: true, Editor: &editor.State{Buffer: editor.NewBuffer(strings.Repeat("x", size))}}
+		want := size > maxMarkdownPreviewBytes
+		if markdownPreviewTooLarge(file) != want || markdownFindAvailable(file) == want {
+			t.Fatalf("preview/find disagree at %d bytes (oversized=%v)", size, want)
+		}
 	}
 }
 

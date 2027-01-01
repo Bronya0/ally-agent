@@ -407,6 +407,11 @@ func TestCommandFenceRefusesTheDataDirectorySecrets(t *testing.T) {
 		"cat ~/.ally_agent/config.json",
 		"cat ~/.ally_agent/mcp.json",
 		"rg -n . ~/.ally_agent/ssh_clusters.json",
+		"cat ~/.ally_agent/ally.db",
+		"cat ~/.ally_agent/ally.db-wal",
+		"cat ~/.ally_agent/ally.db-shm",
+		"sqlite3 ~/.ally_agent/ally.db 'SELECT * FROM settings'",
+		"./ally-native --print-api-token",
 	} {
 		err := checkCommandSafetyAtCwd(CommandRequest{Command: commandLine}, roots, workspace)
 		if code := toolErrorCode(err); code != "E_PROTECTED_PATH" {

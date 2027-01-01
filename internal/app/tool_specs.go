@@ -75,6 +75,8 @@ func init() {
 		// 否则它会拿到一个「不存在的工具」错误。
 		"microcompact":   {execute: execMicrocompact, model: modelBodyMicrocompact},
 		"skill":          {execute: execSkill, model: modelBodySkill},
+		"memory_search":  {execute: execMemorySearch, rawJSON: true},
+		"memory_read":    {execute: execMemoryRead, rawJSON: true},
 		"subagent":       {execute: execSubagent, model: modelBodySubagent},
 		"scheduled_task": {execute: execScheduledTask, model: modelBodyScheduledTask, summary: summaryScheduledTask},
 		"wait":           {execute: execWait, model: modelBodyWait, summary: summaryWait},

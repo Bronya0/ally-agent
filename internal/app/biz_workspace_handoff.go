@@ -87,6 +87,10 @@ func workspaceHandoffMarkerPaths(sessionsDir, root string) (path, legacyPath str
 
 // beginWorkspaceHandoff returns the pair this session sends with every request.
 func (a *App) beginWorkspaceHandoff(req ChatRequest, cfg ConfigState, runID string, fresh bool) (string, string) {
+	// New stores use explicit on-demand recall, not automatic historical injection.
+	if a.sessionDB != nil {
+		return "", ""
+	}
 	workspace := pathutil.NormalizeWorkspacePath(cfg.Workspace)
 	if req.SessionID == "" || a.sessionsDir == "" || workspace == "" {
 		return "", ""
@@ -240,6 +244,9 @@ func (a *App) dropSessionWorkspaceHandoff(sessionID string) {
 }
 
 func (a *App) loadSessionHandoffRecord(sessionID string) sessionHandoffRecord {
+	if a.sessionDB != nil {
+		return sessionHandoffRecord{}
+	}
 	path := a.sessionHandoffPath(sessionID)
 	if path == "" {
 		return sessionHandoffRecord{}

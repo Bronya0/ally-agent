@@ -2,7 +2,6 @@
 package app
 
 import (
-	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -30,6 +30,9 @@ func newRunTestClient(t *testing.T, model http.HandlerFunc) runTestClient {
 	redirectAppStateDir(t)
 	a := newApiTestApp(t)
 	t.Setenv("ALLY_DATA_DIR", a.AppDataDir())
+	if err := a.initializeSessionDatabase(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	srv := httptest.NewServer(model)
 	t.Cleanup(srv.Close)
 	a.config.Models = []ModelConfig{{ProviderName: "test", Model: "audit", APIFormat: "openai_chat", BaseURL: srv.URL + "/v1", APIKey: "test-key", ReasoningEffort: "off"}}
@@ -48,6 +51,24 @@ func newRunTestClient(t *testing.T, model http.HandlerFunc) runTestClient {
 		}
 	})
 	return runTestClient{t, a, a.headlessHandler("test", sink), sink}
+}
+
+// Reopen the real database rather than falling back to obsolete JSON fixtures.
+func reopenRunTestApp(t *testing.T, source *App) *App {
+	t.Helper()
+	fresh := newAppState(source.AppDataDir())
+	fresh.initialized, fresh.sessionsDir, fresh.historiesDir = true, source.sessionsDir, source.historiesDir
+	var err error
+	fresh.sessionDB, err = openSessionDatabase(filepath.Join(source.AppDataDir(), "workspaces"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := fresh.sessionDB.close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return fresh
 }
 
 func (c runTestClient) call(method, path, body string, code int) map[string]any {
@@ -325,9 +346,7 @@ func TestHeadlessRestart(t *testing.T) {
 	p := c.newSession()
 	id := c.send(p, `{"message":"ticket-123"}`)
 	c.poll(p, id, "running")
-	a := newApiTestApp(t)
-	a.historiesDir = c.a.historiesDir
-	a.sessionsDir = c.a.sessionsDir
+	a := reopenRunTestApp(t, c.a)
 	other := runTestClient{t, a, a.headlessHandler("test", c.sink), c.sink}
 	d := other.call("GET", p+"/result", "", 200)
 	if d["status"] != "interrupted" || d["runId"] != id || d["input"] != "ticket-123" {
@@ -365,7 +384,7 @@ func TestHeadlessMisdirectedAppend(t *testing.T) {
 	c.poll(p, second, "cancelled")
 }
 
-func TestHeadlessRunIdempotency(t *testing.T) {
+func TestSessionDatabaseAPIIdempotency(t *testing.T) {
 	var calls atomic.Int32
 	c := newRunTestClient(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -436,7 +455,7 @@ func TestHeadlessRunIdempotency(t *testing.T) {
 	}
 }
 
-func TestHeadlessUnifiedSessionKeepsResultsAndReceiptsAfterRestart(t *testing.T) {
+func TestSessionDatabaseAPIResultAfterRestart(t *testing.T) {
 	var calls atomic.Int32
 	const reply = "unified checkpoint reply"
 	c := newRunTestClient(t, func(w http.ResponseWriter, r *http.Request) {
@@ -472,28 +491,15 @@ func TestHeadlessUnifiedSessionKeepsResultsAndReceiptsAfterRestart(t *testing.T)
 			t.Fatalf("duplicate model history file %s: %v", old, err)
 		}
 	}
-	file, err := os.Open(c.a.sessionSnapshotPath(sid))
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Stat(c.a.sessionSnapshotPath(sid)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("unexpected legacy session file: %v", err)
 	}
-	in, err := gzip.NewReader(file)
-	if err != nil {
-		file.Close()
-		t.Fatal(err)
-	}
-	var physical struct {
-		StorageVersion int             `json:"storageVersion"`
-		History        json.RawMessage `json:"history"`
-	}
-	err = json.NewDecoder(in).Decode(&physical)
-	in.Close()
-	file.Close()
-	if err != nil || physical.StorageVersion != 1 || !strings.Contains(string(physical.History), reply) {
-		t.Fatalf("missing versioned checkpoint or its model history: version=%d err=%v", physical.StorageVersion, err)
+	record, err := c.a.sessionDB.readRecord(sid)
+	if err != nil || !strings.Contains(string(record.History), reply) {
+		t.Fatal("missing SQLite checkpoint", err)
 	}
 
-	a := newApiTestApp(t)
-	a.sessionsDir, a.historiesDir = c.a.sessionsDir, c.a.historiesDir
+	a := reopenRunTestApp(t, c.a)
 	after := runTestClient{t, a, a.headlessHandler("test", c.sink), c.sink}
 	if got := after.call(http.MethodGet, path+"/result?runId="+id, "", 200); got["status"] != "done" || got["result"] != reply {
 		t.Fatalf("result after restart: %v", got)
@@ -563,12 +569,16 @@ func TestHeadlessResultAfterDesktopContinuation(t *testing.T) {
 		}
 	}
 	check(second, "reply-2")
-	// The UI saves its edited snapshot only after the backend rewrite returns.
-	if err := c.a.SaveSession(SessionSnapshot{ID: sid, Workspace: c.a.config.Workspace, Messages: []map[string]any{{"role": "assistant", "content": "reply-2"}}}); err != nil {
+	// Model-side continuation does not append desktop presentation rows. Supply
+	// the same complete transcript the desktop saves before selecting a question.
+	if err := c.a.SaveSession(SessionSnapshot{ID: sid, Workspace: c.a.config.Workspace, Messages: []map[string]any{
+		{"role": "user", "content": "api turn"}, {"role": "assistant", "content": "reply-1"},
+		{"role": "user", "content": "desktop turn"}, {"role": "assistant", "content": "reply-2"},
+	}}); err != nil {
 		t.Fatal(err)
 	}
 	for i, turn := range []string{"desktop turn", "api turn"} {
-		if _, err := c.a.TruncateSessionHistory(TruncateSessionHistoryRequest{SessionID: sid, ExpectedContent: turn}); err != nil {
+		if _, err := c.a.TruncateSessionHistory(TruncateSessionHistoryRequest{SessionID: sid, UserTurnsFromEnd: 1, ExpectedContent: turn}); err != nil {
 			t.Fatal(err)
 		}
 		check("", []string{"reply-1", ""}[i])

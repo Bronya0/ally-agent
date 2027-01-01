@@ -59,12 +59,17 @@ type authFixture struct {
 	seenHost                                                      string
 }
 
+// Fixtures differ by issuer, client ID and claims, not signing key generation.
+var fixtureSigningKey = sync.OnceValues(func() (*rsa.PrivateKey, error) {
+	return rsa.GenerateKey(rand.Reader, 2048)
+})
+
 func fixture(t *testing.T) *authFixture {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("USERPROFILE", dir)
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	key, err := fixtureSigningKey()
 	if err != nil {
 		t.Fatal(err)
 	}

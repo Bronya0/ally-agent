@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -271,6 +272,12 @@ func TestHeadlessAPIConcurrentRunsShutdownAndPersistence(t *testing.T) {
 		t.Fatalf("scheduled worker not finished: %+v", task)
 	}
 
+	reopened, err := openSessionDatabase(filepath.Join(a.AppDataDir(), "workspaces"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.close()
+	a.sessionDB = reopened
 	for _, id := range sessions {
 		// Evict the memory copy to prove the history actually reached disk.
 		a.mu.Lock()
