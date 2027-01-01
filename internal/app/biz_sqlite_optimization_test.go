@@ -236,3 +236,42 @@ func TestSQLiteProjectionAppendAndChangedRow(t *testing.T) {
 
 // Keep an explicit compile-time assertion for transaction-bound SQL.
 var _ globalRecordTx = (*sql.Tx)(nil)
+
+func TestSQLiteStartupClearsOnlyObsoleteMoveCopies(t *testing.T) {
+	root := t.TempDir()
+	store, err := openSessionDatabase(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, name := range []string{"first", "second"} {
+		w, err := store.workspace(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = w.db.Exec("INSERT INTO sessions(id,workspace,title,first_prompt,created_at,updated_at,message_count,context_tokens,extra_roots,epoch) VALUES('moved',?,?, '',0,0,0,0,'[]',?)", w.path, name, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = store.close(); err != nil {
+		t.Fatal(err)
+	}
+	store, err = openSessionDatabase(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.close()
+	route, ok := store.route("moved")
+	if !ok || route.epoch != 2 || route.entry.Title != "second" || len(store.stale) != 0 {
+		t.Fatalf("incorrect move recovery: %+v", route)
+	}
+	for _, w := range store.workspaces {
+		var count int
+		want := 0
+		if w == route.workspace {
+			want = 1
+		}
+		if err := w.db.QueryRow("SELECT count(*) FROM sessions").Scan(&count); err != nil || count != want || w.db.Stats().Idle != 0 {
+			t.Fatalf("incorrect stale-copy cleanup: count=%d want=%d idle=%d err=%v", count, want, w.db.Stats().Idle, err)
+		}
+	}
+}

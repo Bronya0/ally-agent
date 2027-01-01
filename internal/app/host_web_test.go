@@ -8,10 +8,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
 	"net/http/httptest"
 	"net/netip"
 	"strings"
 	"testing"
+
+	openai "github.com/sashabaranov/go-openai"
 )
 
 func TestWebAccessBoundary(t *testing.T) {
@@ -224,5 +227,39 @@ func TestWebQueuedInputRouting(t *testing.T) {
 		if events[i].Name != "run:queued" || json.Unmarshal(events[i].Payload, &payload) != nil || payload["runId"] != "r" || payload["sessionId"] != "s" || payload["input"] != want {
 			t.Fatalf("wrong queued input %s", events[i].Payload)
 		}
+	}
+}
+
+func TestWebHistoryReplayBoundary(t *testing.T) {
+	a := newApiTestApp(t)
+	initTestSessionDatabase(t, a)
+	const id, run = "same-prompt", "active"
+	if err := a.SaveSession(SessionSnapshot{ID: id, Workspace: a.config.Workspace}); err != nil {
+		t.Fatal(err)
+	}
+	prior := []openai.ChatCompletionMessage{{Role: "user", Content: "same question"}, {Role: "assistant", Content: "old reply"}}
+	if err := a.saveHistory(id, prior); err != nil {
+		t.Fatal(err)
+	}
+	a.runSessions[run] = id
+	current := append(prior, openai.ChatCompletionMessage{Role: "user", Content: "same question"})
+	a.beginHistoryTask(id, current)
+	current = append(current, openai.ChatCompletionMessage{Role: "assistant", Content: "new checkpoint"})
+	if err := a.saveHistory(id, current); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	a.registerAPI(mux, true)
+	rec, payload := apiRequest(t, mux, "GET", "/api/v1/sessions/"+id+"/messages", "", "")
+	data := apiRequireOK(t, rec, payload)
+	if data["liveRunId"] != run || data["liveFrom"] != float64(2) || len(data["messages"].([]any)) != 4 {
+		t.Fatalf("incorrect checkpoint/replay boundary: %v", data)
+	}
+	delete(a.runSessions, run)
+	a.runSessions["successor"] = id
+	rec, payload = apiRequest(t, mux, "GET", "/api/v1/sessions/"+id+"/messages", "", "")
+	data = apiRequireOK(t, rec, payload)
+	if _, exists := data["liveFrom"]; exists {
+		t.Fatal("previous task boundary reused by its successor")
 	}
 }

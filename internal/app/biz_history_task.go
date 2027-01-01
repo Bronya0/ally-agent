@@ -88,7 +88,9 @@ func (a *App) beginHistoryTask(sessionID string, messages []openai.ChatCompletio
 		return
 	}
 	a.mu.Lock()
-	a.historyCacheStateLocked(sessionID).task = &historyTaskBoundary{Start: start, Key: historyTaskKey(history[start])}
+	state := a.historyCacheStateLocked(sessionID)
+	state.task = &historyTaskBoundary{Start: start, Key: historyTaskKey(history[start])}
+	state.taskRunID = a.activeRunForSession(sessionID)
 	a.mu.Unlock()
 }
 
@@ -122,4 +124,17 @@ func inferHistoryTaskStart(history []openai.ChatCompletionMessage) int {
 		return 0
 	}
 	return start
+}
+
+// Only a boundary belonging to this live run may divide its replay from the
+// saved transcript. Never guess from text (successive prompts can be identical).
+func (a *App) liveHistoryTask(sessionID string, history []openai.ChatCompletionMessage) (string, int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	state := a.historyCacheStates[sessionID]
+	run := a.activeRunForSession(sessionID)
+	if run != "" && state != nil && state.taskRunID == run && validHistoryTask(state.task, history) {
+		return run, state.task.Start
+	}
+	return "", -1
 }

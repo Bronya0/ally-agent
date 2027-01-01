@@ -439,7 +439,7 @@ func (a *App) syncSessionIndexFromHistory(sessionID string) error {
 		return err
 	}
 	history := a.loadSessionHistoryCopy(sessionID)
-	snapshot.Messages = mergeSessionHistoryMessages(snapshot.Messages, legacySessionSnapshot(sessionID, history).Messages)
+	snapshot.Messages = mergeSessionHistoryMessages(snapshot.Messages, legacySessionSnapshot(sessionID, history, a.reasoningStash.toolHistoryMetadata(openAIResponsesPromptCacheKey(sessionID))).Messages)
 	snapshot.ContextTokens = estimateTokensFromMessages(history)
 	snapshot.UpdatedAt = time.Now().UnixMilli()
 	return a.saveSessionLocked(normalizeSessionSnapshot(snapshot, sessionID))
@@ -1344,26 +1344,58 @@ func (a *App) legacySessionIndexEntry(sessionID string) SessionIndexEntry {
 	return normalizeSessionIndexEntry(entry)
 }
 
-func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMessage) SessionSnapshot {
+func legacySessionSnapshot(sessionID string, history []openai.ChatCompletionMessage, metadata ...map[string]toolHistoryMetadata) SessionSnapshot {
 	messages := make([]map[string]any, 0, len(history))
-	for entry := range historyTranscriptEntries(history, true) {
-		if outcome := interruptedReplyOutcome(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}); outcome != "" {
-			// The marker is not a visible user message. Mark the preceding
-			// unfinished reply instead (including a fast-compacted record).
-			for i := len(messages) - 1; i >= 0; i-- {
-				if messages[i]["role"] == "user" {
-					break
+	for i, m := range history {
+		for entry := range historyTranscriptEntries(history[i:i+1], true) {
+			if outcome := interruptedReplyOutcome(openai.ChatCompletionMessage{Role: entry.Role, Content: entry.Content}); outcome != "" {
+				for j := len(messages) - 1; j >= 0; j-- {
+					if messages[j]["role"] == "user" {
+						break
+					}
+					if messages[j]["role"] == "assistant" {
+						messages[j]["done"] = false
+						messages[j]["runOutcome"] = outcome
+						break
+					}
 				}
-				if messages[i]["role"] == "assistant" {
-					messages[i]["done"] = false
-					messages[i]["runOutcome"] = outcome
-					break
-				}
+				continue
 			}
+			if row := legacySessionMessageRow(entry); row != nil {
+				messages = append(messages, row)
+			}
+		}
+		// A phone/headless run has no native tool-card writer. Project its
+		// completed declarations as ordinary cards with safe metadata, rather
+		// than losing the exploration trail and its recall index.
+		if len(metadata) == 0 || m.Role != openai.ChatMessageRoleAssistant || len(m.ToolCalls) == 0 {
 			continue
 		}
-		if row := legacySessionMessageRow(entry); row != nil {
-			messages = append(messages, row)
+		results := make(map[string]toolHistoryMetadata, len(m.ToolCalls))
+		for j := i + 1; j < len(history) && history[j].Role == openai.ChatMessageRoleTool; j++ {
+			result := history[j]
+			var meta toolHistoryMetadata
+			if len(metadata[0]) > 0 {
+				meta = metadata[0][toolStatusIdentity(result)]
+			}
+			results[result.ToolCallID] = meta
+		}
+		for _, call := range m.ToolCalls {
+			meta, ok := results[call.ID]
+			if !ok {
+				continue
+			}
+			purpose := meta.Purpose
+			if purpose == "" {
+				purpose = toolHistoryPurpose(call, "")
+			}
+			status := meta.Status
+			if status == "" {
+				status = "unknown"
+			}
+			messages = append(messages, map[string]any{"role": "tool_call", "name": call.Function.Name,
+				"toolCallId": call.ID, "args": call.Function.Arguments, "purpose": purpose,
+				"status": status, "durationMs": meta.DurationMS})
 		}
 	}
 	entry := SessionIndexEntry{ID: sessionID, Title: "Session"}
@@ -1552,6 +1584,7 @@ type historyCacheState struct {
 	lastAccess              time.Time
 	microcompactNoticeAfter string // Latest tool call ID when cleanup was last offered.
 	task                    *historyTaskBoundary
+	taskRunID               string // Live owner of task; persisted task provenance does not include it.
 	revision                uint64
 	loading                 chan struct{}
 	breakdown               *ContextBreakdown

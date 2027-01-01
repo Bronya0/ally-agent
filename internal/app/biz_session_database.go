@@ -194,41 +194,21 @@ func openSessionDatabase(root string) (*sessionDatabase, error) {
 			s.close()
 			return nil, err
 		}
+		// Close the cold handle before opening the next workspace. The startup
+		// scan must not transiently retain one SQLite cache per workspace.
+		w.db.SetMaxIdleConns(0)
 	}
-	// A move may have committed its destination before the source was removed.
-	// Load the highest epoch first, then remove obsolete copies before admission.
-	for _, w := range s.workspaces {
-		rows, err := w.db.Query("SELECT id,epoch FROM sessions")
-		if err != nil {
-			s.close()
-			return nil, err
-		}
-		var stale []string
-		for rows.Next() {
-			var id string
-			var epoch int64
-			if err = rows.Scan(&id, &epoch); err != nil {
-				break
-			}
-			if winner := s.routes[id]; winner.workspace != w && winner.epoch > epoch {
-				stale = append(stale, id)
-			}
-		}
-		err = errors.Join(err, rows.Err(), rows.Close())
-		if err != nil {
-			s.close()
-			return nil, err
-		}
-		for _, id := range stale {
-			if err = w.deleteSession(id); err != nil {
+	// loadRoutes already identified older copies while choosing the highest
+	// epoch. Only reopen databases that actually need interrupted-move cleanup.
+	for id, copies := range s.stale {
+		for _, w := range copies {
+			if err := w.deleteSession(id); err != nil {
 				s.close()
 				return nil, err
 			}
 		}
 	}
-	for _, w := range s.workspaces {
-		w.db.SetMaxIdleConns(0)
-	}
+	clear(s.stale)
 	return s, nil
 }
 
@@ -396,12 +376,17 @@ func (s *sessionDatabase) loadRoutes(w *workspaceDatabase) error {
 		if err := json.Unmarshal([]byte(roots), &e.ExtraRoots); err != nil {
 			return err
 		}
-		if prior, ok := s.routes[e.ID]; ok && prior.epoch == r.epoch {
-			return fmt.Errorf("duplicate session ID %s at equal location epoch", e.ID)
+		if prior, ok := s.routes[e.ID]; ok {
+			if prior.epoch == r.epoch {
+				return fmt.Errorf("duplicate session ID %s at equal location epoch", e.ID)
+			}
+			if prior.epoch > r.epoch {
+				s.stale[e.ID] = append(s.stale[e.ID], w)
+				continue
+			}
+			s.stale[e.ID] = append(s.stale[e.ID], prior.workspace)
 		}
-		if prior, ok := s.routes[e.ID]; !ok || r.epoch > prior.epoch {
-			s.routes[e.ID] = r
-		}
+		s.routes[e.ID] = r
 	}
 	return rows.Err()
 }

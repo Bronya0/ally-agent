@@ -12,6 +12,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"time"
 
@@ -163,8 +164,10 @@ func (row *databaseRow) fingerprint() {
 	// Hash the semantic row, including the recall projection. Positions are
 	// occurrence identities, not content hashes, so repeated replies stay distinct.
 	h := sha256.New()
-	for _, v := range []string{row.kind, row.payload, row.body, row.purpose, row.resources, row.receipt, fmt.Sprint(row.hasBody, row.recall)} {
-		_, _ = fmt.Fprintf(h, "%d:", len(v))
+	var prefix [32]byte
+	flags := strconv.FormatBool(row.hasBody) + " " + strconv.FormatBool(row.recall)
+	for _, v := range []string{row.kind, row.payload, row.body, row.purpose, row.resources, row.receipt, flags} {
+		_, _ = h.Write(append(strconv.AppendInt(prefix[:0], int64(len(v)), 10), ':'))
 		_, _ = h.Write([]byte(v))
 	}
 	copy(row.digest[:], h.Sum(nil))

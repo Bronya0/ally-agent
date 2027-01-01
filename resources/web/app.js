@@ -40,7 +40,7 @@ function notice(text) {
 // Credentials and drafts never enter URLs, persistent storage or the page source.
 let token = '', current, models = [], defaultModel, workspace, online = false;
 const sessions = new Map();
-let connection, reconnect, cursor = '', listVersion = 0, viewVersion = 0;
+let connection, reconnect, cursor = '', listVersion = 0, viewVersion = 0, displayedSnapshot;
 async function request(path, options = {}) {
   const headers = {Authorization:'Bearer ' + token, ...options.headers};
   const res = await fetch('/api/v1' + path, {...options, headers, credentials:'omit', redirect:'error', cache:'no-store'});
@@ -105,6 +105,7 @@ function setRun(s, id) {
   s.runId = id;
   s.waitingForAnswer = false;
   s.live = [];
+  s.liveStarted = false;
   s.attempt = 0;
   s.status = id ? '正在工作…' : '';
   s.runningModel = s.runningEffort = null;
@@ -213,6 +214,7 @@ function select(s) {
   sheet.close();
   if (current) current.scroll = chat.scrollTop;
   current = s;
+  displayedSnapshot = null;
   if (s) {
     s.unread = false;
     try { sessionStorage.setItem('ally-session',s.id); } catch { /* Storage disabled. */ }
@@ -252,9 +254,19 @@ async function load(s) {
   const snapshot = await api(path+'/messages');
   if (!stillHere()) return;
   const top = s.scroll || 0;
-  historyRows(snapshot.messages);
+  displayedSnapshot = snapshot;
+  renderSavedHistory(s);
   renderLive(s);
   chat.scrollTop = s.follow ? chat.scrollHeight : top;
+}
+
+// A replay beginning at run:start owns the active turn. A history request may
+// already include its checkpoint; render that portion only once.
+function renderSavedHistory(s) {
+  const snapshot = displayedSnapshot;
+  if (!snapshot || current !== s) return;
+  const liveOwnsTurn = s.liveStarted && s.runId && snapshot.liveRunId === s.runId;
+  historyRows(liveOwnsTurn ? snapshot.messages.slice(0,snapshot.liveFrom) : snapshot.messages);
 }
 
 // Basic Markdown is built with text nodes. Code, links and HTML are inert.
@@ -288,19 +300,11 @@ function toolInfo(m) {
   const args = parse(m.args) || {}, result = parse(m.result) || {};
   const field = m.purposeField || (!m.mcpServer && !m.name?.startsWith('mcp') ? 'purpose' : '');
   const purpose = m.purpose || (field && args[field]) || (m.name === 'run_code' && args.description) || '';
-  const file = args.files?.[0] || args.edits?.[0];
-  let arg = args.command || args.pattern || args.query || args.path || args.url || args.task ||
-    file?.path || file?.remotePath || file?.remote || (typeof file === 'string' && file);
-  if (!arg && typeof args === 'object') {
-    const pair = Object.entries(args).find(([k,v]) => typeof v === 'string' && v !== purpose && k !== 'alias');
-    if (pair) arg = pair.join(' · ');
-  }
-  if (args.files?.length > 1) arg = (arg || '') + ' 等 ' + args.files.length + ' 个文件';
-  return {args,result,purpose,arg};
+  return {args,result,purpose};
 }
 const elapsed = ms => ms < 1000 ? ms+'ms' : (ms/1000).toFixed(1)+'s';
 function toolCard(m) {
-  const {args,result,purpose,arg} = toolInfo(m);
+  const {args,result,purpose} = toolInfo(m);
   const failed = m.error || result.error || result.ok === false || m.status === 'error' || m.status === 'cancelled';
   const el = node('details','tool'), head = node('summary',m.pending?'running':'');
   const info = node('div','grow');
@@ -310,7 +314,6 @@ function toolCard(m) {
   if (result.exitCode != null) name.append('  exit '+result.exitCode);
   info.append(name);
   if (purpose) info.append(node('div','purpose',purpose));
-  if (arg) info.append(node('div','arg clip',arg));
   if (failed) info.append(node('div','error clip',m.error || result.error || (m.status === 'cancelled' ? '已取消' : '执行失败')));
   const timing = node('span','',m.durationMs == null ? '' : elapsed(m.durationMs));
   if (m.pending && m.startedAtMs) timing.dataset.start = m.startedAtMs;
@@ -436,6 +439,8 @@ function consume({name,payload:p}, replay) {
   if (name === 'run:start') {
     ++listVersion;
     setRun(s,p.runId);
+    s.liveStarted = true;
+    if (s === current && displayedSnapshot?.liveRunId === s.runId) renderSavedHistory(s);
     s.workspace = p.workspace || s.workspace;
     s.runningModel = p.modelId;
     s.runningEffort = p.reasoningEffort;
@@ -463,7 +468,7 @@ function consume({name,payload:p}, replay) {
     s.status = '正在工作…';
     if (!replay && current === s) action(() => contextMeter(s))();
   } else if (name === 'run:retry') {
-    s.live = s.live.filter((m,i) => i < s.attempt || m.role === 'user');
+    if (p.discardCurrentResponse) s.live = s.live.filter((m,i) => i < s.attempt || m.role === 'user');
     s.status = '正在重试…';
   } else if (name === 'run:waiting_children') {
     finishText(s.live.at(-1));
@@ -525,7 +530,7 @@ async function connect(initial = false) {
         const event = JSON.parse(line.slice(5));
         if (event.resyncRequired) {
           cursor = '';
-          for (const s of sessions.values()) {s.live = [];s.attempt = 0;}
+          for (const s of sessions.values()) {s.live = [];s.liveStarted = false;s.attempt = 0;}
           await refreshList(true);
           if (controller !== connection) return;
           continue;

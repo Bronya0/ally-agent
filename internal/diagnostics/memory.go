@@ -47,13 +47,21 @@ func sample(stage string) Sample {
 // Capture writes allocation stacks, not chat contents or credentials. It runs GC
 // and scavenging only on explicit request; never use it as periodic leak cleanup.
 // counts must be a detached snapshot, not a live UI map.
-func Capture(root string, counts map[string]int) (string, error) {
+func Capture(counts map[string]int) (string, error) {
+	root, err := downloadDirectory()
+	if err != nil {
+		return "", err
+	}
+	return capture(root, counts)
+}
+
+func capture(root string, counts map[string]int) (string, error) {
 	captureMu.Lock()
 	defer captureMu.Unlock()
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return "", err
 	}
-	dir, err := os.MkdirTemp(root, "memory-"+time.Now().Format("20060102-150405")+"-")
+	dir, err := os.MkdirTemp(root, "ally-memory-"+time.Now().Format("20060102-150405")+"-")
 	if err != nil {
 		return "", err
 	}

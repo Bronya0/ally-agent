@@ -598,24 +598,40 @@ func (a *App) apiHandleAIComplete(w http.ResponseWriter, r *http.Request) {
 // handlers that only need the session to exist. It skips rebuilding the
 // message list, ContextTokens and the disk mtime, which those callers discard.
 func (a *App) apiRequireSession(w http.ResponseWriter, sessionID string) bool {
-	if _, ok := a.lookupSessionWorkspaceOverride(sessionID); ok {
-		return true
+	_, ok := a.apiSessionWorkspace(w, sessionID)
+	return ok
+}
+
+// Metadata-only API requests do not need to deserialize the UI or model history.
+func (a *App) apiSessionWorkspace(w http.ResponseWriter, id string) (string, bool) {
+	if ws, ok := a.lookupSessionWorkspaceOverride(id); ok {
+		return ws.workspace, true
 	}
-	if _, err := a.LoadSession(sessionID); err != nil {
+	if a.sessionDB != nil {
+		if route, ok := a.sessionDB.route(id); ok {
+			return route.entry.Workspace, true
+		}
+		apiWriteError(w, http.StatusNotFound, "session not found")
+		return "", false
+	}
+	snapshot, err := a.LoadSession(id)
+	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, os.ErrNotExist) {
 			status = http.StatusNotFound
 		}
 		apiWriteError(w, status, err.Error())
-		return false
+		return "", false
 	}
-	return true
+	return snapshot.Workspace, true
 }
 
 // Keep control messages private while retaining their effect on /result.
 type apiSessionSnapshot struct {
 	SessionSnapshot
 	incompleteReplies map[int]bool
+	liveRunID         string
+	liveFrom          int
 }
 
 func (s *apiSessionSnapshot) skipHistoryContext(message openai.ChatCompletionMessage) bool {
@@ -634,17 +650,36 @@ func (s *apiSessionSnapshot) skipHistoryContext(message openai.ChatCompletionMes
 // apiLoadSession keeps metadata from the UI snapshot while reading conversation
 // data from backend history. API-only runs do not write UI snapshots.
 func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (apiSessionSnapshot, bool) {
-	stored, err := a.LoadSession(sessionID)
-	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, os.ErrNotExist) {
-			status = http.StatusNotFound
+	var stored SessionSnapshot
+	var history []openai.ChatCompletionMessage
+	var present bool
+	if a.sessionDB != nil {
+		// The response uses provider history whenever a checkpoint exists.
+		// Avoid deserializing an entire native UI transcript only to discard it.
+		if route, ok := a.sessionDB.route(sessionID); ok && route.hasHistory {
+			history, _, _, present = a.sessionHistorySnapshotWithPresence(sessionID)
+			if present {
+				e := route.entry
+				stored = SessionSnapshot{ID: e.ID, Title: e.Title, FirstPrompt: e.FirstPrompt, Workspace: e.Workspace,
+					ExtraRoots: e.ExtraRoots, CreatedAt: e.CreatedAt, UpdatedAt: e.UpdatedAt,
+					ContextTokens: e.ContextTokens, HasSnapshot: e.HasSnapshot}
+			}
 		}
-		apiWriteError(w, status, err.Error())
-		return apiSessionSnapshot{}, false
+	}
+	if stored.ID == "" {
+		var err error
+		stored, err = a.LoadSession(sessionID)
+		if err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, os.ErrNotExist) {
+				status = http.StatusNotFound
+			}
+			apiWriteError(w, status, err.Error())
+			return apiSessionSnapshot{}, false
+		}
+		history, _, _, present = a.sessionHistorySnapshotWithPresence(sessionID)
 	}
 	snapshot := apiSessionSnapshot{SessionSnapshot: stored}
-	history, _, _, present := a.sessionHistorySnapshotWithPresence(sessionID)
 	history = sanitizeHistoryMessages(history)
 	// A valid empty checkpoint can precede the desktop snapshot write after
 	// truncation. A missing or unreadable checkpoint cannot override that snapshot.
@@ -654,7 +689,11 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (apiSessio
 	}
 	if len(history) > 0 {
 		snapshot.Messages = make([]map[string]any, 0, len(history))
-		for _, message := range history {
+		run, start := a.liveHistoryTask(sessionID, history)
+		for i, message := range history {
+			if i == start {
+				snapshot.liveRunID, snapshot.liveFrom = run, len(snapshot.Messages)
+			}
 			if snapshot.skipHistoryContext(message) {
 				continue
 			}
@@ -1399,7 +1438,7 @@ func (a *App) apiHandleSessionMessages(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	apiWriteOK(w, map[string]any{
+	result := map[string]any{
 		"id":            snapshot.ID,
 		"title":         snapshot.Title,
 		"workspace":     snapshot.Workspace,
@@ -1407,7 +1446,11 @@ func (a *App) apiHandleSessionMessages(w http.ResponseWriter, r *http.Request) {
 		"updatedAt":     snapshot.UpdatedAt,
 		"contextTokens": snapshot.ContextTokens,
 		"messages":      snapshot.Messages,
-	})
+	}
+	if web, _ := r.Context().Value(apiWebKey{}).(bool); web && snapshot.liveRunID != "" {
+		result["liveRunId"], result["liveFrom"] = snapshot.liveRunID, snapshot.liveFrom
+	}
+	apiWriteOK(w, result)
 }
 
 func (a *App) apiHandleSessionPlan(w http.ResponseWriter, r *http.Request) {

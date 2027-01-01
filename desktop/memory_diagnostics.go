@@ -4,7 +4,6 @@ package desktop
 import (
 	"ally-dev/internal/diagnostics"
 	"ally-dev/locales"
-	"path/filepath"
 )
 
 // memoryCounts runs on the UI thread and passes only detached numbers to workers.
@@ -44,9 +43,8 @@ func (a *desktop) exportMemoryDiagnostics() {
 	}
 	a.memoryDiagnosticBusy = true
 	counts := a.memoryCounts()
-	root := filepath.Join(a.core.AppDataDir(), "diagnostics")
 	go func() {
-		dir, err := diagnostics.Capture(root, counts)
+		dir, err := diagnostics.Capture(counts)
 		a.win.Update(func() {
 			a.memoryDiagnosticBusy = false
 			if err != nil {

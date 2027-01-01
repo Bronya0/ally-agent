@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"strings"
 	"time"
 
@@ -58,15 +57,11 @@ func (a *App) apiStableSessionSnapshot(w http.ResponseWriter, id string) (apiSes
 
 func (a *App) apiHandleSessionContext(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if ws, ok := a.lookupSessionWorkspaceOverride(id); ok {
-		apiWriteOK(w, a.GetContextBreakdown(id, ws.workspace))
-		return
-	}
-	snapshot, ok := a.apiLoadSession(w, id)
+	workspace, ok := a.apiSessionWorkspace(w, id)
 	if !ok {
 		return
 	}
-	apiWriteOK(w, a.GetContextBreakdown(snapshot.ID, snapshot.Workspace))
+	apiWriteOK(w, a.GetContextBreakdown(id, workspace))
 }
 
 func (a *App) apiHandleTokenStats(w http.ResponseWriter, r *http.Request) {
@@ -81,13 +76,9 @@ func (a *App) apiHandleTokenStats(w http.ResponseWriter, r *http.Request) {
 // Usage shares the bounded dashboard recorder. Aggregation only happens on
 // request; model turns keep using its existing non-blocking queue.
 func (a *App) apiHandleSessionUsage(w http.ResponseWriter, r *http.Request) {
-	snapshot, err := a.LoadSession(r.PathValue("id"))
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			apiWriteError(w, http.StatusNotFound, "session not found")
-		} else {
-			apiWriteError(w, http.StatusInternalServerError, err.Error())
-		}
+	id := r.PathValue("id")
+	workspace, ok := a.apiSessionWorkspace(w, id)
+	if !ok {
 		return
 	}
 	if a.stats == nil {
@@ -104,7 +95,7 @@ func (a *App) apiHandleSessionUsage(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		for _, record := range records {
-			if record.SessionID != snapshot.ID {
+			if record.SessionID != id {
 				continue
 			}
 			sessionRecords = append(sessionRecords, record)
@@ -114,7 +105,7 @@ func (a *App) apiHandleSessionUsage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.stats.mu.Unlock()
-	out := map[string]any{"sessionId": snapshot.ID, "sessionUsage": summarizeStatsRecords(sessionRecords), "context": a.GetContextBreakdown(snapshot.ID, snapshot.Workspace)}
+	out := map[string]any{"sessionId": id, "sessionUsage": summarizeStatsRecords(sessionRecords), "context": a.GetContextBreakdown(id, workspace)}
 	if runID != "" {
 		out["runId"] = runID
 		out["runUsage"] = summarizeStatsRecords(runRecords)

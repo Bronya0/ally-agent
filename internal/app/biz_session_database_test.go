@@ -550,3 +550,39 @@ func TestSessionRecordLocksIsolateIndependentSessions(t *testing.T) {
 		t.Fatal("unused session locks were retained")
 	}
 }
+
+func TestSessionDatabaseAPIExploreRecall(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
+	id, ws := "api-explore", a.config.Workspace
+	if err := a.SaveSession(SessionSnapshot{ID: id, Workspace: ws}); err != nil {
+		t.Fatal(err)
+	}
+	history := []openai.ChatCompletionMessage{
+		{Role: "user", Content: "question"},
+		{Role: "assistant", ToolCalls: []openai.ToolCall{{ID: "call_read", Type: openai.ToolTypeFunction, Function: openai.FunctionCall{
+			Name: "read", Arguments: `{"purpose":"检查配置入口","files":[{"path":"config-entry.go"}]}`,
+		}}}},
+		{Role: "tool", ToolCallID: "call_read", Content: "PRIVATE_RAW_OUTPUT"},
+		{Role: "assistant", Content: "配置已核对"},
+	}
+	if err := a.saveHistory(id, history); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.syncSessionIndexFromHistory(id); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"检查配置入口", "config-entry.go"} {
+		hits, err := a.sessionDB.search(t.Context(), ws, query)
+		if err != nil || len(hits) != 1 || hits[0].Kind != "tool_call" {
+			t.Fatalf("missing API Explore recall for %q: %v %v", query, hits, err)
+		}
+	}
+	if hits, err := a.sessionDB.search(t.Context(), ws, "PRIVATE_RAW_OUTPUT"); err != nil || len(hits) != 0 {
+		t.Fatalf("raw tool output indexed: %v %v", hits, err)
+	}
+	view, err := a.LoadSession(id)
+	if err != nil || len(view.Messages) != 3 || view.Messages[1]["toolCallId"] != "call_read" {
+		t.Fatalf("missing recovered tool card: %+v %v", view.Messages, err)
+	}
+}
