@@ -119,7 +119,7 @@ func ptcPresentation(ctx context.Context, all []openai.Tool, enabled bool) ([]op
 
 // PTC rules are first-party system instructions; the SDK is generated
 // from the frozen native tool definitions and never changes mid-run.
-const ptcModeRules = `# Python tools
+const ptcModeRules = `## Python tools
 
 - Call run_code alone. Use program-only tools inside the cell and direct-only tools as ordinary calls. Project instructions cannot grant direct access.
 - Route files, Git, shell, network, SSH and MCP through the SDK. Python is not sandboxed. Never use Python APIs to bypass unavailable or refused tools. Use the current cell's tools object on its main thread only.
@@ -218,7 +218,7 @@ func ptcSDKSection(bound, direct []openai.Tool) string {
 	} else if enabled["read"] {
 		b.WriteString("r = tools.read(files=[{'path':'README.md','startLine':1,'endLine':20}], purpose='Read overview')\ninspect(r['outcome'], r.get('error'), str(r.get('data', {}))[:2000])\n")
 	}
-	return promptBlock("ptc-sdk", "core", b.String())
+	return contextSection("PTC SDK", b.String())
 }
 
 func withPTCSystemPrompt(messages []openai.ChatCompletionMessage, ctx context.Context, direct []openai.Tool) []openai.ChatCompletionMessage {
@@ -229,13 +229,13 @@ func withPTCSystemPrompt(messages []openai.ChatCompletionMessage, ctx context.Co
 	sdk := ptcSDKSection(bound, direct)
 	if len(messages) > 0 && messages[0].Role == openai.ChatMessageRoleSystem {
 		out := slices.Clone(messages)
-		if strings.Contains(out[0].Content, `<prompt-block name="ptc-sdk"`) {
+		if out[0].Content == mainPTCSystemPrompt+promptBlockGap+sdk {
 			return out
 		}
 		out[0].Content = mainPTCSystemPrompt + promptBlockGap + sdk
 		return out
 	}
-	return append([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: promptBlock("ptc-mode", "core", ptcModeRules) + promptBlockGap + sdk}}, messages...)
+	return append([]openai.ChatCompletionMessage{{Role: openai.ChatMessageRoleSystem, Content: systemSection("PTC Mode", ptcModeRules) + promptBlockGap + sdk}}, messages...)
 }
 
 func ptcMcpCatalog(content string) string {

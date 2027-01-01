@@ -209,18 +209,17 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 	if tools == nil || run.control != nil {
 		tools = subagentTools(cfg, run.control != nil)
 	}
-	system := subagentSystemPrompt(tools)
+	system := subagentSystemPrompt(tools) + promptBlockGap + contextSection("Tool Budget", subagentBudgetStartNotice(budget))
 	ctx = withBuiltinToolAvailability(ctx, tools)
 	canMicrocompact := toolsContainBuiltin(tools, microcompactName)
 	ctx = a.withDelegateSkillScope(ctx, cfg, sessionID)
 	messages := a.subagentPrefix(ctx, cfg, sessionID, system)
 	taskStart := len(messages)
-	task := "## Task\n" + req.Task
+	task := req.Task
 	if req.Role != "" {
 		task = "Role: " + req.Role + "\n\n" + task
 	}
 	messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: task})
-	messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: subagentBudgetStartNotice(budget)})
 
 	compaction := newSubagentCompaction(messages, taskStart, tools)
 	messages = compaction.withMcpCatalog(a, ctx, cfg, messages)
@@ -241,8 +240,8 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 		// Warn the sub-agent as its tool-call budget runs low so it can wrap up
 		// and produce a report before the hard limit.
 		notice := subagentBudgetLowNotice(budget-step, budget)
-		if notice != "" {
-			messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
+		if step > 0 && notice != "" {
+			messages = append(messages, openai.ChatCompletionMessage{Role: noticeRole, Content: notice})
 		}
 
 		compaction.prepareTurn(a, ctx, cfg, run, &messages, notice)
@@ -332,7 +331,7 @@ func (a *App) delegateLoop(ctx context.Context, cfg ConfigState, req AgentDelega
 			a.publishSubagentContext(run, compaction.tokens(append(messages, assistantMessage)))
 			if summary == "" {
 				messages = append(messages, openai.ChatCompletionMessage{
-					Role:    openai.ChatMessageRoleUser,
+					Role:    noticeRole,
 					Content: "[REPORT REQUIRED] You sent no final report. Continue the task with available tools if needed, or provide your findings and anything incomplete as normal text. Reasoning is not a final report.",
 				})
 				continue
@@ -597,7 +596,7 @@ var errForcedReportMissing = errors.New("the step budget ran out and no report w
 // reaches the parent.
 func (a *App) forceSubagentFinalReport(ctx context.Context, cfg ConfigState, messages []openai.ChatCompletionMessage, tools []openai.Tool, run *SubagentRun, compaction *subagentCompaction) (string, error) {
 	notice := subagentBudgetExhaustedNotice()
-	messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
+	messages = append(messages, openai.ChatCompletionMessage{Role: noticeRole, Content: notice})
 	var lastText string
 	for attempt := 0; attempt < maxForcedReportTurns; attempt++ {
 		compaction.prepareTurn(a, ctx, cfg, run, &messages, notice)
@@ -629,7 +628,7 @@ func (a *App) forceSubagentFinalReport(ctx context.Context, cfg ConfigState, mes
 			break
 		}
 		messages = append(messages, openai.ChatCompletionMessage{
-			Role:    openai.ChatMessageRoleUser,
+			Role:    noticeRole,
 			Content: subagentReportNudge(len(resp.ToolCalls) > 0),
 		})
 	}
@@ -736,7 +735,7 @@ func (a *App) recordSubagentUsage(ctx context.Context, run *SubagentRun, model, 
 
 // subagentBudgetStartNotice announces the tool-call budget at task start.
 func subagentBudgetStartNotice(budget int) string {
-	return fmt.Sprintf("## Tool Budget\nYou have a hard budget of %d tool-call rounds (each LLM turn that calls tools uses one; a turn with neither tools nor a final report also consumes one). Plan for it: gather only what the task needs, batch tool calls, and finish with a report before the budget runs out. You will be warned when only a few rounds remain, and on the final turn you must output the report with no tool calls.", budget)
+	return fmt.Sprintf("You have a hard budget of %d tool-call rounds (each LLM turn that calls tools uses one; a turn with neither tools nor a final report also consumes one). Plan for it: gather only what the task needs, batch tool calls, and finish with a report before the budget runs out. You will be warned when only a few rounds remain, and on the final turn you must output the report with no tool calls.", budget)
 }
 
 // subagentBudgetLowNotice returns a warning when 1-3 rounds remain, else "".
@@ -809,7 +808,7 @@ func subagentSystemPrompt(tools []openai.Tool) string {
 		b.WriteString("Report missing decisions or authorization in your final report.\n")
 	}
 	b.WriteString("Leave global profile and memory updates to the parent. Use the network only when the assignment needs it.\n\n")
-	b.WriteString(sharedToolUseRules() + sharedBatchStrategy())
+	b.WriteString("## Tool Use\n\n" + sharedToolUseRules() + sharedBatchStrategy())
 	if enabled(microcompactName) {
 		b.WriteString(microcompactRule)
 	}
@@ -828,9 +827,9 @@ func subagentSystemPrompt(tools []openai.Tool) string {
 	if enabled("ssh_cluster") {
 		b.WriteString(sharedRemoteAccessRules())
 	}
-	b.WriteString("\n# Coding Guidelines\n\n" + sharedCodingGuidelines() + "\n# Safety\n\n" + sharedSafetyBoundaries())
+	b.WriteString("\n## Coding Guidelines\n\n" + sharedCodingGuidelines() + "\n## Safety\n\n" + sharedSafetyBoundaries())
 	b.WriteString("\nReport concise findings, evidence, changes, checks and unresolved issues. Distinguish verified results from assumptions.")
-	return promptBlock("system-rules", "core", b.String())
+	return systemSection("Core Rules", b.String())
 }
 
 // Use the parent's frozen preload, not its conversation. Standalone
@@ -851,16 +850,16 @@ func (a *App) subagentPrefix(ctx context.Context, cfg ConfigState, sessionID, sy
 	}
 	preload := &sessionContext{system: system, environment: source.environment}
 	if cfg.Workspace != "" {
-		preload.parts = append(preload.parts, contextPart{content: promptBlock("workspace", "background", "Workspace: "+cfg.Workspace)})
+		preload.parts = append(preload.parts, contextPart{content: contextSection("Workspace", "Workspace: "+cfg.Workspace)})
 	}
 	if scope, ok := ctx.Value(delegateSkillScopeKey{}).(delegateSkillScope); ok {
 		if listing := buildSkillListingMeta(scope.skills); listing != "" {
-			preload.parts = append(preload.parts, contextPart{label: "技能清单", content: promptBlock("skills", "background", listing)})
+			preload.parts = append(preload.parts, contextPart{label: "技能清单", content: contextSection("Available Skills", listing)})
 		}
 	}
 	for _, part := range source.parts {
 		// Skills above use the child's frozen permissions; MCP is assembled separately.
-		if !strings.HasPrefix(part.content, promptBlockOpen("skills", "background")) {
+		if part.label != skillListingPartLabel {
 			preload.parts = append(preload.parts, part)
 		}
 	}

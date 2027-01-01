@@ -113,14 +113,14 @@ func loadAgentsMd(workspace string, disabled ...[]string) string {
 		if b.Len() > 0 {
 			appendAutomaticContextText(&b, "\n\n")
 		}
-		appendAutomaticContextText(&b, fmt.Sprintf("<!-- From: %s -->\n", key))
+		appendAutomaticContextText(&b, fmt.Sprintf("Source: %s\n", key))
 		appendAutomaticContextText(&b, header)
 		appendAutomaticContextText(&b, content)
 		return true
 	}
 
 	tryRead := func(path string) bool {
-		// Resolve first so the truncation notice and the <!-- From: --> marker name
+		// Resolve first so the truncation notice and the source label name
 		// the same file, whatever the caller's working directory is.
 		abs, err := filepath.Abs(path)
 		if err != nil {
@@ -173,7 +173,7 @@ func loadAgentsMd(workspace string, disabled ...[]string) string {
 				if err != nil {
 					continue
 				}
-				collect(path, content, fmt.Sprintf("### AGENTS.md under directory `%s/`\n\n", entry.Name()))
+				collect(path, content, fmt.Sprintf("AGENTS.md under directory `%s/`\n\n", entry.Name()))
 			}
 		}
 	}
@@ -212,7 +212,7 @@ func buildCodeGraphPromptPart(workspace string) string {
 	if cg == "" {
 		return ""
 	}
-	return promptBlock("code-graph", "reference-only", "Reference navigation map; verify current source before editing.\n\n"+cg)
+	return contextSection("Code Graph", "Reference navigation map; verify current source before editing.\n\n"+cg)
 }
 
 // An empty path clears the background. Decode before taking the config lock,

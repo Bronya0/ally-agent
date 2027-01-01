@@ -197,7 +197,16 @@ func (a *App) ExportSessionContext(sessionID string, cfg ConfigState, modes ...s
 		}
 	}
 	prefix = withSessionContextBlock(prefix, content)
-	messages := wireRequestMessages(a.assembleMessages(ChatRequest{SessionID: sessionID}, cfg, prefix))
+	// Export only the handoff already captured for this session. Never
+	// advance the workspace marker or capture another session during preview.
+	if cfg.ContextEnabled(workspaceHandoffContext) {
+		record := a.loadSessionHandoffRecord(sessionID)
+		handoff := workspaceHandoffPromptBlock(record.contentForWorkspace(cfg.Workspace))
+		if handoff != "" && automaticContextFits(prefix, sessionContextBlockCost(prefix, handoff)) {
+			prefix = withSessionContextBlock(prefix, handoff)
+		}
+	}
+	messages := buildModelMessages(a.assembleMessages(ChatRequest{SessionID: sessionID}, cfg, prefix))
 	out := make([]contextMessage, 0, len(messages))
 	for _, m := range messages {
 		var content any = m.Content

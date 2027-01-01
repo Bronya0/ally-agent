@@ -32,7 +32,7 @@ func TestSubagentQuestionsUseMainAskAndIsolateAnswers(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		which := req.Messages[2].Content
+		which := req.Messages[1].Content
 		w.Header().Set("Content-Type", "text/event-stream")
 		output := ""
 		switch {

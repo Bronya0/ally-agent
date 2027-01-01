@@ -78,7 +78,7 @@ func testDelegateReportsFitModelWindow(t *testing.T, count, window int, interrup
 			return
 		}
 		last := req.Messages[len(req.Messages)-1].Content
-		if strings.HasPrefix(last, turnNoticeMarker(delegateNoticeID)) {
+		if strings.Contains(last, turnNoticeMarker(delegateNoticeID)) {
 			// A terminally rejected second batch must leave both its own
 			// reports and those still queued unacknowledged for next run.
 			if interrupt && batches == 1 && !failed {

@@ -27,7 +27,7 @@ func TestAutomaticContextBudgetChecksTheWireBeforeCallingProvider(t *testing.T) 
 			h := newSubagentReportHarness(t, subagentTextReply("accepted"))
 			a := newIsolatedChatTestApp(t)
 			cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
-			resp, err := a.streamModelResponse(t.Context(), cfg, cfg.Model, tc.messages, nil, nil)
+			resp, err := a.streamAgentTurn(t.Context(), cfg, tc.messages, nil, nil)
 			if tc.reject {
 				if err == nil || len(h.recorded()) != 0 {
 					t.Fatalf("oversized automatic context reached provider: error=%v requests=%d", err, len(h.recorded()))
@@ -49,11 +49,11 @@ func TestAutomaticContextBudgetChecksTheWireBeforeCallingProvider(t *testing.T) 
 
 func TestWorkspaceHandoffFitsOnlyInRemainingBudget(t *testing.T) {
 	catalog := mcpCatalogContent("catalog", "", true)
-	preload := promptBlock("session-context", "background", catalog)
+	preload := catalog
 	handoff := workspaceHandoffPromptBlock("previous conversation")
 	extraBytes := len(promptBlockGap) + len(handoff)
 	messages := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleSystem, Content: strings.Repeat("x", AutomaticContextBudgetBytes-len(preload)-extraBytes)},
+		{Role: openai.ChatMessageRoleSystem, Content: strings.Repeat("x", AutomaticContextBudgetBytes-len(preload)-extraBytes-len(referenceHeader)-len(promptBlockGap))},
 		newRequestContextMessage(preload),
 		{Role: openai.ChatMessageRoleUser, Content: "current task"},
 	}

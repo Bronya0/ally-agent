@@ -22,7 +22,7 @@ func TestForkSessionCopiesExactReplyAndOwnsMetadata(t *testing.T) {
 		{Role: "assistant", Content: "working", ToolCalls: []openai.ToolCall{{ID: "call-1", Type: "function", Function: openai.FunctionCall{Name: "calculate", Arguments: `{"expression":"2+2"}`}}}},
 		{Role: "tool", ToolCallID: "call-1", Content: "4"},
 		{Role: "assistant", Content: "same answer", ReasoningContent: "native replay must not carry over"},
-		{Role: "user", Content: turnNoticeMarker("run-status") + "snapshot\nPrevious run usage"},
+		{Role: noticeRole, Content: turnNoticeMarker("run-status") + "Previous run usage"},
 		{Role: "user", Content: "later question"},
 		{Role: "assistant", Content: "same answer"},
 	}

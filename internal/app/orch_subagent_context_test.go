@@ -60,26 +60,29 @@ func TestSubagentWorkspaceContext(t *testing.T) {
 				t.Fatalf("got %d model requests, want 1", len(requests))
 			}
 			messages := requests[0].Messages
-			if len(messages) < 3 || messages[0].Role != "system" || messages[1].Role != "user" || messages[2].Role != "user" {
-				t.Fatal("sub-agent should send one system, independent context, then its delegated task")
+			if len(messages) != 2 || messages[0].Role != "system" || messages[1].Role != "user" {
+				t.Fatal("sub-agent should send one system, one user task")
 			}
-			prompt, task := messages[1].Content, messages[2].Content
+			prompt, task := messages[0].Content, messages[1].Content
+			if task != "Role: "+req.Role+promptBlockGap+req.Task {
+				t.Fatalf("unexpected task input %q", task)
+			}
 			if got := strings.Contains(prompt, "delegate-catalog-fixture"); got == tc.restricted {
 				t.Fatal("MCP catalog did not follow the sub-agent's injected tools")
 			}
 			for i, message := range messages {
-				if i != 1 && strings.Contains(message.Content, "delegate-catalog-fixture") {
+				if i != 0 && strings.Contains(message.Content, "delegate-catalog-fixture") {
 					t.Fatal("MCP catalog leaked outside the sub-agent's automatic context")
 				}
 			}
 			for _, data := range []string{"project rule", "custom rule"} {
 				mustContain(t, prompt, data)
-				mustNotContain(t, messages[0].Content, data)
+
 				mustNotContain(t, task, data)
 			}
 			for _, data := range []string{"fixture-reviewer", "fixture delegated task"} {
 				mustContain(t, task, data)
-				mustNotContain(t, messages[0].Content, data)
+
 				mustNotContain(t, prompt, data)
 			}
 			mustNotContain(t, prompt, "workspace-file.go")

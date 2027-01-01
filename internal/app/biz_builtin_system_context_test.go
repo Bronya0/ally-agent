@@ -15,12 +15,12 @@ func TestBuiltinSystemContextSwitchOmitsOnlyItsOwnData(t *testing.T) {
 	off.CustomPrompt = "custom-context-fixture"
 	off.DisabledContext = []string{BuiltinSystemContext}
 	old := app.buildSessionPrefixMessages("old", on, nil)
-	if len(old) < 2 || old[0].Role != openai.ChatMessageRoleSystem || !strings.Contains(old[1].Content, "name=\"platform\"") {
+	if len(old) < 2 || old[0].Role != openai.ChatMessageRoleSystem || !strings.Contains(old[1].Content, sessionEnvironment(on)) {
 		t.Fatal("default is missing the system prompt or runtime")
 	}
 	newPrefix := app.buildSessionPrefixMessages("new", off, nil)
 	if len(newPrefix) != 1 || !isRequestContextMessage(newPrefix[0]) ||
-		!strings.Contains(newPrefix[0].Content, off.CustomPrompt) || strings.Contains(newPrefix[0].Content, "name=\"platform\"") {
+		!strings.Contains(newPrefix[0].Content, off.CustomPrompt) || strings.Contains(newPrefix[0].Content, sessionEnvironment(off)) {
 		t.Fatalf("unexpected prefix with built-in prompt off: %+v", newPrefix)
 	}
 	if got := app.buildSessionPrefixMessages("old", off, nil); got[0].Content != old[0].Content || got[1].Content != old[1].Content {
@@ -50,12 +50,12 @@ func TestBuiltinSystemContextSwitchOmitsOnlyItsOwnData(t *testing.T) {
 
 func TestAutomaticContextCanPrecedeConversationWithoutSystemPrompt(t *testing.T) {
 	user := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: "hello"}
-	messages := withSessionContextBlock([]openai.ChatCompletionMessage{user}, promptBlock("mcp-tools", "reference-only", "lookup"))
+	messages := withSessionContextBlock([]openai.ChatCompletionMessage{user}, contextSection("MCP Tools", "lookup"))
 	if len(messages) != 2 || leadingRequestPrefixCount(messages) != 1 || !isRequestContextMessage(messages[0]) || messages[1].Content != user.Content {
 		t.Fatalf("automatic block was not sent before the user input: %+v", messages)
 	}
 	const budget = AutomaticContextBudgetBytes
-	if automaticContextFits(messages, budget) || wireRequestMessages(messages)[0].Name != "" || !isRequestContextMessage(messages[0]) {
+	if automaticContextFits(messages, budget) || buildModelMessages(messages)[0].Name != "" || !isRequestContextMessage(messages[0]) {
 		t.Fatal("automatic block was not budgeted or its private name leaked")
 	}
 }

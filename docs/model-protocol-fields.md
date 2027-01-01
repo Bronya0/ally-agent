@@ -51,7 +51,7 @@ V2 数据按 Chat Completions API 根地址（完整规范化端点）聚合为�
 | 请求字段 | 当前发送规则 |
 |---|---|
 | `model` | 当前模型 ID |
-| `messages` | 固定规则保留为首条 `system`；自动加载资料作为独立 `user` 消息（不写入对话历史），其后为历史与当前输入 |
+| `messages` | 固定规则与自动参考资料共用首条 `system`，其后为历史与当前输入。首轮提问及附件独占 `user` |
 | `stream:true` | SDK 流式接口补入 |
 | `stream_options.include_usage:true` | 默认请求流尾用量；端点明确拒绝时重试一次不带该字段，并记住兼容结果 |
 | `max_tokens` / `max_completion_tokens` | 按[自动选择输出字段](#configuration)执行；只发送一个字段，omit 不发送 |
@@ -76,7 +76,7 @@ V2 数据按 Chat Completions API 根地址（完整规范化端点）聚合为�
 | 请求字段 | 普通 API-key / 兼容端点 | ChatGPT 登录订阅 |
 |---|---|---|
 | `model` | 当前模型 ID | 同左 |
-| `input` | GPT-6.2 及以上将非空首条 `system` 映射为首个 `developer` 条目。所有模型都保留独立的自动资料和用户提问 `user` 条目及所需历史 | 同左，必须为数组 |
+| `input` | GPT-6.2 及以上将非空首条 `system` 映射为首个 `developer` 条目。参考资料跟随系统规则，提问单独使用 `user` 条目 | 同左，必须为数组 |
 | `instructions` | GPT-6.2 及以上省略。其他模型沿用非空首条 `system` 的内容 | 同左 |
 | `stream:true` | 发送 | 强制发送 |
 | `max_output_tokens` | 默认发送经下限校正的配置输出上限，高级设置 omit 时不发送 | 兼容层删除，不发送 |

@@ -307,7 +307,7 @@ func isCompactSkip(err error) bool {
 // compactRunHistory selects the threshold strategy and rebuilds the request.
 // A full summary replaces the current user turn, so only that strategy needs
 // to reappend it. Local compaction preserves the current task and replaces only
-// earlier protocol turns with user-role reference records.
+// earlier protocol turns with archive records.
 //
 // reason labels the compact:start / run:compacted event pair so the UI can tell
 // a threshold compaction from the context-overflow recovery.
@@ -493,7 +493,7 @@ func (a *App) compactHistory(ctx context.Context, cfg ConfigState, sessionID, in
 
 	// Replace history cleanly with just the compacted summary as a clean start.
 	newHistory := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: fullSummary},
+		{Role: openai.ChatMessageRoleUser, Name: summaryName, Content: fullSummary},
 	}
 
 	if err := a.saveRewrittenHistory(sessionID, newHistory, nil, 0, func() {
@@ -597,7 +597,7 @@ INFORMATION BUDGET:
 	if compactionMaxTokens <= 0 {
 		compactionMaxTokens = defaultMaxTokensForAPIFormat(cfg.APIFormat)
 	}
-	summary, usage, err := a.streamModelTextWithUsage(ctx, cfg, cfg.Model, compactionMessages, compactionMaxTokens, onDelta)
+	summary, usage, err := a.streamModelTextWithUsage(ctx, cfg, cfg.Model, buildModelMessages(compactionMessages), compactionMaxTokens, onDelta)
 	if err != nil {
 		// The model and endpoint belong in the error: the transport error only
 		// names the URL, which is exactly what the user cannot map back to a
@@ -616,7 +616,7 @@ INFORMATION BUDGET:
 	// turn is what would break the request prefix and the cache behind it).
 	fullSummary := summary
 	if plan := latestPlanSnapshot(history); plan != "" {
-		fullSummary = strings.TrimRight(fullSummary, "\n") + "\n\n" + planSnapshotTagOpen + "\n" + plan + "\n" + planSnapshotTagClose
+		fullSummary = strings.TrimRight(fullSummary, "\n") + "\n\n" + planSnapshotHeader + "\n" + plan
 	}
 
 	return fullSummary, usage, nil
@@ -624,11 +624,9 @@ INFORMATION BUDGET:
 
 // planToolName is the built-in tool whose result carries the agent's plan.
 const planToolName = "plan"
+const summaryName = "ally-summary"
 
-const (
-	planSnapshotTagOpen  = "<ally-plan-snapshot>"
-	planSnapshotTagClose = "</ally-plan-snapshot>"
-)
+const planSnapshotHeader = "## Plan Snapshot"
 
 // latestPlanSnapshot carries forward the latest plan across ordinary turns,
 // local archives and prior summaries. Pair IDs within a tool batch: relays may
@@ -642,11 +640,9 @@ func latestPlanSnapshot(messages []openai.ChatCompletionMessage) string {
 		}
 	}
 	rememberPinned := func(text string) {
-		if content, ok := strings.CutSuffix(strings.TrimSpace(text), "\n"+planSnapshotTagClose); ok {
-			marker := "\n\n" + planSnapshotTagOpen + "\n"
-			if start := strings.LastIndex(content, marker); start >= 0 {
-				remember(content[start+len(marker):])
-			}
+		marker := "\n\n" + planSnapshotHeader + "\n"
+		if start := strings.LastIndex(text, marker); start >= 0 {
+			remember(text[start+len(marker):])
 		}
 	}
 	for _, m := range messages {
@@ -668,7 +664,7 @@ func latestPlanSnapshot(messages []openai.ChatCompletionMessage) string {
 		case openai.ChatMessageRoleUser:
 			if entries, ok := decodeFastCompactHistory(m); ok {
 				for _, entry := range entries {
-					if entry.Role == openai.ChatMessageRoleUser {
+					if entry.Role == openai.ChatMessageRoleUser && entry.Name == summaryName {
 						rememberPinned(entry.Content)
 					}
 					if entry.Role == "tool_call" && entry.Name == planToolName && entry.Status != "error" {
@@ -679,7 +675,9 @@ func latestPlanSnapshot(messages []openai.ChatCompletionMessage) string {
 				}
 				continue
 			}
-			rememberPinned(m.Content)
+			if m.Name == summaryName {
+				rememberPinned(m.Content)
+			}
 		}
 	}
 	return latest

@@ -431,7 +431,7 @@ func (a *App) loadSkillFromDefinitions(skills []SkillDefinition, skillName, skil
 			}, nil
 		}
 	}
-	return nil, fmt.Errorf("skill %q is disabled or not found in the current skill listing; check the exact name in the session-context skills block", skillName)
+	return nil, fmt.Errorf("skill %q is disabled or not found in the current skill listing; check the exact name in the Available Skills section", skillName)
 }
 
 const (

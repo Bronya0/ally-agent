@@ -158,7 +158,7 @@ func TestAPIResultSkipsNativeCancellationAfterRestart(t *testing.T) {
 		foundPartial := false
 		for _, raw := range rows {
 			content := stringValue(raw.(map[string]any)["content"])
-			if strings.Contains(content, "<ally-cancelled>") {
+			if strings.Contains(content, cancelledTurnMarker().Content) {
 				t.Fatal("private control marker appeared in the transcript")
 			}
 			foundPartial = foundPartial || content == partial
@@ -223,7 +223,7 @@ func TestAPIResultSkipsIncompleteNativeReplyAfterFailure(t *testing.T) {
 				foundPartial := false
 				for _, raw := range rows {
 					content := stringValue(raw.(map[string]any)["content"])
-					if strings.Contains(content, "<ally-incomplete-reply>") {
+					if strings.Contains(content, incompleteReplyNotice) {
 						t.Fatal("private control marker appeared in the transcript")
 					}
 					foundPartial = foundPartial || content == partial

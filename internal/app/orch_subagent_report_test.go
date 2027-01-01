@@ -159,24 +159,11 @@ func TestForceSubagentFinalReportKeepsToolsAndRetriesDiscardedCalls(t *testing.T
 			t.Fatalf("request %d tools = %+v, want the sub-agent tool list kept", i, req.Tools)
 		}
 	}
-	// 追加式重试：每次请求逐字重复上一次并只多一条提示，前缀不变才读得到缓存。
-	for i := 1; i < len(sent); i++ {
-		previous, current := sent[i-1].Messages, sent[i].Messages
-		if len(current) != len(previous)+1 {
-			t.Fatalf("request %d messages = %d, want %d (append-only)", i, len(current), len(previous)+1)
+	for i, req := range sent {
+		want := history[0].Content + promptBlockGap + subagentBudgetExhaustedNotice() + strings.Repeat(promptBlockGap+subagentReportNudge(true), i)
+		if len(req.Messages) != 1 || req.Messages[0].Role != "user" || req.Messages[0].Content != want {
+			t.Fatalf("report attempt %d lost task or retry notices: %+v", i, req.Messages)
 		}
-		for j := range previous {
-			if current[j].Role != previous[j].Role || current[j].Content != previous[j].Content {
-				t.Fatalf("request %d message %d changed: %+v → %+v", i, j, previous[j], current[j])
-			}
-		}
-	}
-	// 比对提示语构造函数本身，不钉文案：改措辞不该让测试变红。
-	if got := sent[0].Messages[len(sent[0].Messages)-1].Content; got != subagentBudgetExhaustedNotice() {
-		t.Fatalf("first report turn last message = %q, want the exhaustion notice", got)
-	}
-	if got := sent[1].Messages[len(sent[1].Messages)-1].Content; got != subagentReportNudge(true) {
-		t.Fatalf("second turn last message = %q, want the discarded-call nudge", got)
 	}
 	if _, statErr := os.Stat(filepath.Join(workspace, "marker.txt")); !os.IsNotExist(statErr) {
 		t.Fatalf("marker.txt exists (stat err = %v); a discarded tool call must never run", statErr)
@@ -211,7 +198,7 @@ func TestForceSubagentFinalReportRetriesAnEmptyAnswer(t *testing.T) {
 	if len(sent) != 2 {
 		t.Fatalf("model requests = %d, want 2 (empty answer then retry)", len(sent))
 	}
-	if last := sent[1].Messages[len(sent[1].Messages)-1].Content; last != subagentReportNudge(false) {
+	if last := sent[1].Messages[len(sent[1].Messages)-1].Content; !strings.HasSuffix(last, subagentReportNudge(false)) {
 		t.Fatalf("retry nudge = %q, want the empty-answer wording", last)
 	}
 }

@@ -63,14 +63,14 @@ return runID, nil                          // 立刻返回，前端靠事件推�
 ## 4. 组装请求：`buildMessages`（`biz_context.go`）
 
 ```go
-messages = a.buildSessionPrefixMessages(...)          // 一条固定 system + 自动加载的 user 资料
+messages = a.buildSessionPrefixMessages(...)          // 系统规则和自动参考资料
 messages = append(messages, a.loadSessionHistoryCopy(sessionID)...)
 messages = appendUserMessageWithAttachments(messages, req.Message, req.Attachments)
-return messages                                      // 图片按原始多模态内容发送
+return buildModelMessages(messages)                  // 生成协议消息
 ```
 
-- **自动加载资料按会话冻结**：记忆索引、`AGENTS.md`、`CODEGRAPH.md`、工作区地图等不进入 `system`。请求前缀复用快照，成功压缩后才按原加载开关重建；统计预览不创建快照。
-- **前置资料与原始提问分开**：导出和 Chat Completions 请求都保留单独的前置 `user`，不改写后续消息。各协议适配器仍可按本协议转换（例如 Anthropic 合并相邻的同角色内容块）。模型入口拒绝额外或非首条的 `system`。
+- **自动加载资料按会话冻结**：记忆索引、`AGENTS.md`、`CODEGRAPH.md`、工作区地图等作为参考资料进入 `system`。请求前缀复用快照，成功压缩后才按原加载开关重建；统计预览不创建快照。
+- 模型请求和导出共用同一构建函数。首条 `system` 包含固定规则和分区参考资料。首轮 `user` 独立承载提问和附件。后续输入按轮构建，上轮统计置于提问末尾。模型入口校验系统消息位置和连续 `user`。
 
 ## 5. 调用模型：`streamModelResponse`（`prov_model.go:453`）
 

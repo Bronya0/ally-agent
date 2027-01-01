@@ -129,7 +129,7 @@ func TestTruncateSessionHistorySkipsCancellationNotices(t *testing.T) {
 		a := newIsolatedChatTestApp(t)
 		history := []openai.ChatCompletionMessage{
 			{Role: "user", Content: question},
-			{Role: "user", Content: "<ally-cancelled>\n上一条提问已被用户取消\n</ally-cancelled>"},
+			cancelledTurnMarker(),
 			{Role: "user", Content: "again"}, {Role: "assistant", Content: "kept"},
 			{Role: "user", Content: "again"}, cancelledTurnMarker(),
 		}

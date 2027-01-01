@@ -1023,7 +1023,7 @@ func TestSubagentInstructionContextIncludesProjectAndCustomInstructions(t *testi
 	cfg := ConfigState{Workspace: root, CustomPrompt: "Custom rule: concise summaries."}
 
 	got := app.subagentPrefix(t.Context(), cfg, "", "worker instructions")[1].Content
-	for _, want := range []string{"Project rule: use focused tests.", "Custom rule: concise summaries.", `name="code-graph"`, "# Code Graph", "entry: main.go"} {
+	for _, want := range []string{"Project rule: use focused tests.", "Custom rule: concise summaries.", "# Code Graph", "entry: main.go"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("expected %q in subagent context, got %q", want, got)
 		}
@@ -1032,7 +1032,7 @@ func TestSubagentInstructionContextIncludesProjectAndCustomInstructions(t *testi
 	// Disabled context sources must be omitted while other rules remain.
 	cfg.DisabledContext = []string{"code_graph"}
 	clean := app.subagentPrefix(t.Context(), cfg, "", "worker instructions")[1].Content
-	for _, banned := range []string{`name="code-graph"`, "entry: main.go"} {
+	for _, banned := range []string{"entry: main.go"} {
 		if strings.Contains(clean, banned) {
 			t.Fatalf("disabled setting must skip %q, got %q", banned, clean)
 		}
@@ -1071,7 +1071,7 @@ func TestLoadAgentsMdAppendsFirstLevelSubdirsAfterRoot(t *testing.T) {
 	if rootIdx > subIdx {
 		t.Fatalf("root AGENTS.md must be placed before subdirectory files, got %q", got)
 	}
-	if !strings.Contains(got, "### AGENTS.md under directory `frontend/`") {
+	if !strings.Contains(got, "`frontend/`") {
 		t.Fatalf("expected directory label isolating frontend rules, got %q", got)
 	}
 	if strings.Contains(got, "Hidden rule") {
@@ -1093,7 +1093,7 @@ func TestLoadAgentsMdLoadsSubdirsWhenRootMissing(t *testing.T) {
 	if !strings.Contains(got, "API rule: version all endpoints.") {
 		t.Fatalf("expected subdirectory AGENTS.md without a root file, got %q", got)
 	}
-	if !strings.Contains(got, "### AGENTS.md under directory `api/`") {
+	if !strings.Contains(got, "`api/`") {
 		t.Fatalf("expected directory label, got %q", got)
 	}
 }

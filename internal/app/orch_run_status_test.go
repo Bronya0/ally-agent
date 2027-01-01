@@ -49,7 +49,7 @@ func TestSubagentPeriodicStatusSurvivesOverflow(t *testing.T) {
 	for i, request := range requests {
 		var statuses []string
 		for _, message := range request.Messages {
-			if isRunStatusNotice(message) {
+			if strings.Contains(message.Content, turnNoticeMarker("run-status")) {
 				statuses = append(statuses, message.Content)
 			}
 		}
@@ -93,7 +93,7 @@ func TestMainRunSendsCompletedAtWithUsageOnNextRequest(t *testing.T) {
 		t.Fatalf("the answer and its completion notice were not saved in order: %+v", history)
 	}
 	notice := history[len(history)-1]
-	fields := strings.Split(strings.TrimPrefix(notice.Content, completedRunMarker), " | ")
+	fields := strings.Split(strings.TrimSuffix(strings.TrimPrefix(notice.Content, completedRunMarker), "]"), " | ")
 	if len(fields) != 4 || fields[0] != stamp.Format(runCompletionMinute) || fields[1] != runStatusDuration(done["durationMs"].(int64)) ||
 		fields[2] != "6 steps" || fields[3] != "72k input / 3k output tokens" {
 		t.Fatalf("saved notice did not match terminal event (%q): %v", notice.Content, done)
@@ -110,7 +110,7 @@ func TestMainRunSendsCompletedAtWithUsageOnNextRequest(t *testing.T) {
 	for i, request := range requests {
 		var notices int
 		for _, m := range request.Messages {
-			if isRunStatusNotice(m) {
+			if strings.Contains(m.Content, notice.Content) {
 				notices++
 			}
 		}
@@ -125,7 +125,7 @@ func TestMainRunSendsCompletedAtWithUsageOnNextRequest(t *testing.T) {
 		}
 	}
 	next := requests[6].Messages
-	if len(next) < 3 || next[len(next)-3].Content != "finished" || next[len(next)-2].Content != notice.Content || next[len(next)-1].Content != "second question" {
+	if len(next) < 2 || next[len(next)-2].Content != "finished" || next[len(next)-1].Content != "second question"+promptBlockGap+notice.Content || strings.Contains(notice.Content, "\n") {
 		t.Fatalf("next request did not continue from the previous answer: %+v", next)
 	}
 }
@@ -185,7 +185,7 @@ func TestSubagentStatusPreservesLiveRequestPrefix(t *testing.T) {
 	}
 	var notices int
 	for _, m := range requests[6].Messages {
-		if isRunStatusNotice(m) {
+		if strings.Contains(m.Content, turnNoticeMarker("run-status")) {
 			notices++
 		}
 	}
@@ -234,7 +234,7 @@ func TestCompletedTurnNoticeUsesReadableUnits(t *testing.T) {
 	usage := &modelRunUsageTotals{input: 1_250_000, output: 999, hit: 1_000, miss: 350, calls: 2, unknown: 1,
 		modelDuration: 59*time.Second + 800*time.Millisecond}
 	notice := completedTurnNotice(finishedAt, (time.Hour + 2*time.Minute + 3*time.Second).Milliseconds(), 1, usage)
-	fields := strings.Split(strings.TrimPrefix(notice.Content, completedRunMarker), " | ")
+	fields := strings.Split(strings.TrimSuffix(strings.TrimPrefix(notice.Content, completedRunMarker), "]"), " | ")
 	if !isRunStatusNotice(notice) || len(fields) != 4 || fields[0] != "2026-12-18 13:24" || fields[1] != "1h02m03s" ||
 		fields[2] != "1 step" || fields[3] != "1.2m (partial) input / 999 output tokens" {
 		t.Fatalf("unexpected status fields: %q", notice.Content)

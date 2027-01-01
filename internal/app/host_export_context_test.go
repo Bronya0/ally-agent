@@ -64,21 +64,16 @@ func TestExportSessionContextRendersRequestMessages(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("export is not a JSON array: %v", err)
 	}
-	if len(got) != 5 || got[0]["role"] != openai.ChatMessageRoleSystem || got[1]["role"] != openai.ChatMessageRoleUser || got[2]["role"] != openai.ChatMessageRoleUser {
-		t.Fatal("expected system, independent automatic context, user question, assistant and tool result")
+	if len(got) != 4 || got[0]["role"] != openai.ChatMessageRoleSystem || got[1]["role"] != openai.ChatMessageRoleUser || got[2]["role"] != openai.ChatMessageRoleAssistant {
+		t.Fatal("expected system, one user turn, assistant and tool result")
 	}
 	system, _ := got[0]["content"].(string)
-	preload, _ := got[1]["content"].(string)
-	if system == "" || strings.Contains(system, cfg.CustomPrompt) || !strings.Contains(preload, cfg.CustomPrompt) || strings.Contains(preload, "read the file") || got[2]["content"] != "read the file" {
+	question, _ := got[1]["content"].(string)
+	if !strings.Contains(system, cfg.CustomPrompt) || question != "read the file" {
 		t.Fatal("export did not keep custom settings separate from the system rules and user's task")
 	}
-	if strings.Contains(raw, "obsolete-tool") || strings.Contains(system, "export-mcp-fixture") || !strings.Contains(preload, "export-mcp-fixture") {
+	if strings.Contains(raw, "obsolete-tool") || !strings.Contains(system, "export-mcp-fixture") {
 		t.Fatal("export did not replace the old history notice with the current catalog in the automatic context")
-	}
-	for _, block := range []string{"system-rules", "session-context", "platform", "custom-instructions", "mcp-tools"} {
-		if !strings.Contains(raw, `<prompt-block name=\"`+block+`\" priority=\"`) {
-			t.Fatalf("expected a readable, uniformly marked %s block", block)
-		}
 	}
 	if app.sessionRequestPrefixes[sessionID] != nil || len(app.sessionContextSettings) != 0 {
 		t.Fatal("export prematurely froze the next request")
@@ -129,10 +124,10 @@ func TestExportSessionContextCarriesReasoningAndImageContent(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &got); err != nil {
 		t.Fatalf("export is not a JSON array: %v", err)
 	}
-	if len(got) != 4 || got[1]["role"] != openai.ChatMessageRoleUser || got[2]["role"] != openai.ChatMessageRoleUser || got[3]["role"] != openai.ChatMessageRoleAssistant {
-		t.Fatal("export must keep the context separate from the saved image and answer")
+	if len(got) != 3 || got[1]["role"] != openai.ChatMessageRoleUser || got[2]["role"] != openai.ChatMessageRoleAssistant {
+		t.Fatal("export must separate system context from the image and answer")
 	}
-	imageMessage, assistantMessage := got[2], got[3]
+	imageMessage, assistantMessage := got[1], got[2]
 	if _, ok := imageMessage["MultiContent"]; ok {
 		t.Fatalf("image parts leaked under a Go field name: %#v", imageMessage)
 	}

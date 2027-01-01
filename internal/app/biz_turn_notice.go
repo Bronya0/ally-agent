@@ -36,7 +36,7 @@ var turnNoticeKinds = []turnNoticeKind{
 	extraRootsTurnNotice,
 }
 
-// State notices put their payload on the header line. Completed runs use a standalone header.
+// State notices put their payload on the header line. Completed runs have a separate one-line format.
 const turnNoticePrefix = "[ally-notice:"
 
 func turnNoticeMarker(id string) string { return turnNoticePrefix + id + "] " }
@@ -122,19 +122,20 @@ func (a *App) withTurnNotices(sessionID string, cfg ConfigState, history, messag
 
 func turnNoticeMessage(k turnNoticeKind, cfg ConfigState) openai.ChatCompletionMessage {
 	return openai.ChatCompletionMessage{
-		Role:    openai.ChatMessageRoleUser,
+		Role:    noticeRole,
 		Content: turnNoticeMarker(k.id) + k.state(cfg) + "\n" + k.body(cfg),
 	}
 }
 
 // parseTurnNotice reads the kind id and state payload back out of a notice.
 func parseTurnNotice(m openai.ChatCompletionMessage) (id, payload string, ok bool) {
-	if m.Role != openai.ChatMessageRoleUser || !strings.HasPrefix(m.Content, turnNoticePrefix) {
-		return "", "", false
-	}
-	if strings.HasPrefix(m.Content, completedRunMarker) {
+	if m.Role == noticeRole && strings.HasPrefix(m.Content, completedRunMarker) {
 		return "run-status", "snapshot", true
 	}
+	if m.Role != noticeRole || !strings.HasPrefix(m.Content, turnNoticePrefix) {
+		return "", "", false
+	}
+
 	rest := m.Content[len(turnNoticePrefix):]
 	end := strings.Index(rest, "] ")
 	if end < 0 {
@@ -163,7 +164,7 @@ var extraRootsTurnNotice = turnNoticeKind{
 	},
 	body: func(cfg ConfigState) string {
 		var b strings.Builder
-		b.WriteString("The user changed the session extra roots. These are the write roots beyond the primary workspace that are in effect now. They replace the list in the \"Session Extra Roots\" section of the system prompt; an empty list means no extra roots are active:\n")
+		b.WriteString("The user changed the session extra roots. These are the write roots beyond the primary workspace that are in effect now. They replace the list in the Extra Workspaces section of the system prompt; an empty list means no extra roots are active:\n")
 		roots := normalizeExtraRoots(cfg.ExtraRoots)
 		if len(roots) == 0 {
 			b.WriteString("(none)\n")

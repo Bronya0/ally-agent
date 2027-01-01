@@ -213,14 +213,14 @@ func TestMcpCatalogPreservesRequestPrefix(t *testing.T) {
 	req := ChatRequest{SessionID: "catalog-prefix", Message: "first question"}
 	const answer = "first answer"
 	initial := run(a, cfg, req, handoffTestResult{answer, "stop"})
-	if len(initial) != 3 || initial[0].Role != "system" || initial[1].Role != "user" || initial[2].Role != "user" || initial[2].Content != req.Message {
-		t.Fatalf("expected system, automatic context, then unmodified user question; got %d messages", len(initial))
+	if len(initial) != 2 || initial[0].Role != "system" || initial[1].Role != "user" || initial[1].Content != req.Message {
+		t.Fatalf("expected system and one user turn; got %d messages", len(initial))
 	}
-	preload := initial[1].Content
+	preload := initial[0].Content
 	if !strings.Contains(preload, "srv.lookup-fixture") || !strings.Contains(m.toolCatalog(false), "srv.lookup-fixture") {
 		t.Fatal("MCP catalog did not expose a complete registered tool ID in both modes")
 	}
-	if strings.Contains(initial[0].Content, "lookup-fixture") || strings.Contains(preload, req.Message) || !strings.Contains(preload, "lookup-fixture") || !strings.Contains(preload, "&lt;/prompt-block&gt;") {
+	if strings.Contains(preload, req.Message) || !strings.Contains(preload, "lookup-fixture") || !strings.Contains(preload, "&lt;/prompt-block&gt;") {
 		t.Fatal("MCP catalog is not isolated in the automatic context or its external data was not escaped")
 	}
 	saved := a.loadSessionHistoryCopy(req.SessionID)
@@ -233,8 +233,8 @@ func TestMcpCatalogPreservesRequestPrefix(t *testing.T) {
 	m.mu.Unlock()
 	req.Message = "second question"
 	next := run(a, cfg, req, handoffTestResult{"second answer", "stop"})
-	if len(next) != 6 || !reflect.DeepEqual(next[:3], initial) || next[3].Content != answer ||
-		next[4].Content != saved[2].Content || next[5].Content != req.Message {
+	if len(next) != 4 || !reflect.DeepEqual(next[:2], initial) || next[2].Content != answer ||
+		next[3].Content != req.Message+promptBlockGap+saved[2].Content {
 		t.Fatal("a catalog change rewrote the existing prefix or inserted an unexpected message")
 	}
 	tools := a.buildToolsForSession(req.SessionID, cfg)

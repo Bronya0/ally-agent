@@ -118,14 +118,24 @@ func TestWorkspaceHandoffLatestPair(t *testing.T) {
 	current := ChatRequest{SessionID: "destination", Message: "current question"}
 	wire := run(b, cfg, current, handoffTestResult{"current reply", "stop"})
 	assertNoHandoffText(t, wire, otherQ, earlierA, "private-attachment-data", "private-reasoning-data", "private-suggest-data", latest.Message)
-	if len(wire) != 3 || wire[1].Role != openai.ChatMessageRoleUser || wire[2].Content != current.Message {
+	if len(wire) != 2 || wire[1].Role != openai.ChatMessageRoleUser || wire[1].Content != current.Message {
 		t.Fatal("handoff must stay inside the automatic context without displacing the current user input")
 	}
-	handoffText := wire[1].Content
+	handoffText := wire[0].Content
 	_, data, found := strings.Cut(handoffText, workspaceHandoffIntro)
-	data, _, closed := strings.Cut(data, "\n</prompt-block>")
-	if !found || !closed || strings.Count(handoffText, workspaceHandoffIntro) != 1 {
+	if !found || strings.Count(handoffText, workspaceHandoffIntro) != 1 {
 		t.Fatal("expected one bounded handoff block before the current user message")
+	}
+	dump, err := b.ExportSessionContext(current.SessionID, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var exported []openai.ChatCompletionMessage
+	if err := json.Unmarshal([]byte(dump), &exported); err != nil {
+		t.Fatal(err)
+	}
+	if len(exported) != 3 || exported[0].Role != "system" || !strings.Contains(exported[0].Content, workspaceHandoffIntro+data) || exported[1].Content != current.Message || exported[2].Content != "current reply" {
+		t.Fatal("export must keep the captured handoff in system and preserve the visible exchange")
 	}
 	handoffTokens := estimateTokensFromText(workspaceHandoffPromptBlock(workspaceHandoffIntro + data))
 	var record struct {
@@ -151,7 +161,7 @@ func TestWorkspaceHandoffLatestPair(t *testing.T) {
 	follow := run(b, cfg, current, handoffTestResult{"another reply", "stop"})
 	seen := 0
 	for _, m := range follow {
-		if m.Content == handoffText {
+		if strings.Contains(m.Content, workspaceHandoffIntro+data) {
 			seen++
 		}
 	}
@@ -165,7 +175,7 @@ func TestWorkspaceHandoffLatestPair(t *testing.T) {
 	c.initialized, c.sessionsDir, c.historiesDir = true, a.sessionsDir, a.historiesDir
 	seen = 0
 	for _, m := range run(c, cfg, current, handoffTestResult{"third reply", "stop"}) {
-		if m.Content == handoffText {
+		if strings.Contains(m.Content, workspaceHandoffIntro+data) {
 			seen++
 		}
 	}
@@ -238,7 +248,7 @@ func TestWorkspaceHandoffWindowsCaseSpelling(t *testing.T) {
 			wire := run(a, cfg, ChatRequest{SessionID: "destination", Message: "new question"}, handoffTestResult{"new reply", "stop"})
 			switch mode {
 			case "alternate spelling":
-				if len(wire) < 2 || !strings.Contains(wire[len(wire)-2].Content, question) || !strings.Contains(wire[len(wire)-2].Content, answer) {
+				if len(wire) < 2 || !strings.Contains(wire[0].Content, question) || !strings.Contains(wire[0].Content, answer) {
 					t.Fatal("destination did not receive the prior conversation from the same workspace")
 				}
 			case "obsolete alternate marker", "canonical marker wins", "disabled clears both", "disable then alternate spelling":
@@ -294,7 +304,7 @@ func TestWorkspaceHandoffDistinguishesCaseSensitiveDirectories(t *testing.T) {
 	run(a, cfg, ChatRequest{SessionID: "source", Message: question}, handoffTestResult{answer, "stop"})
 	recipient := ChatRequest{SessionID: "recipient", Message: "new question in original workspace"}
 	wire := run(a, cfg, recipient, handoffTestResult{"new reply", "stop"})
-	if len(wire) < 2 || !strings.Contains(wire[len(wire)-2].Content, question) {
+	if len(wire) < 2 || !strings.Contains(wire[0].Content, question) {
 		t.Fatal("original workspace did not capture the handoff")
 	}
 	wire = run(a, other, ChatRequest{SessionID: "destination", Message: "new question"}, handoffTestResult{"new reply", "stop"})
@@ -319,7 +329,7 @@ func TestCapturedWorkspaceHandoffRespectsSourceAndWorkspace(t *testing.T) {
 			run(a, cfg, ChatRequest{SessionID: "source", Message: question}, handoffTestResult{answer, "stop"})
 			req := ChatRequest{SessionID: "destination", Message: "first destination question"}
 			wire := run(a, cfg, req, handoffTestResult{"destination answer", "stop"})
-			if len(wire) < 2 || !strings.Contains(wire[len(wire)-2].Content, question) {
+			if len(wire) < 2 || !strings.Contains(wire[0].Content, question) {
 				t.Fatal("destination did not receive the source handoff")
 			}
 			path := a.sessionHandoffPath(req.SessionID)
@@ -334,7 +344,7 @@ func TestCapturedWorkspaceHandoffRespectsSourceAndWorkspace(t *testing.T) {
 			case "different workspace":
 				cfg.Workspace = t.TempDir()
 			case "legacy record":
-				data, err := json.Marshal(map[string]string{"content": wire[len(wire)-2].Content})
+				data, err := json.Marshal(map[string]string{"content": wire[0].Content})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -368,7 +378,7 @@ func TestWorkspaceHandoffBreakdownFollowsRequestBudget(t *testing.T) {
 
 	cfg.CustomPrompt = "x"
 	systemBytes := 0
-	for _, message := range a.buildSessionPrefixMessages("", cfg, nil) {
+	for _, message := range buildModelMessages(a.buildSessionPrefixMessages("", cfg, nil)) {
 		systemBytes += len(message.Content)
 	}
 	// Leave room for the system context, but too little for the handoff.
@@ -376,6 +386,9 @@ func TestWorkspaceHandoffBreakdownFollowsRequestBudget(t *testing.T) {
 	req := ChatRequest{SessionID: "destination", Message: "destination question"}
 	wire := run(a, cfg, req, handoffTestResult{"done", "stop"})
 	assertNoHandoffText(t, wire, question)
+	if dump, err := a.ExportSessionContext(req.SessionID, cfg); err != nil || strings.Contains(dump, question) {
+		t.Fatalf("export must respect the handoff budget: %v", err)
+	}
 	if _, err := os.Stat(a.sessionHandoffPath(req.SessionID)); err != nil {
 		t.Fatalf("setup did not capture the handoff: %v", err)
 	}

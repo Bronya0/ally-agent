@@ -20,9 +20,9 @@ func TestChatModeProjectsToolOnlyBackgroundAndMeter(t *testing.T) {
 	// Explicit fixtures exercise the exact frozen prefix used by main, export,
 	// preview, and compaction, even when the machine has no user skills.
 	base := &sessionContext{system: mainSystemPrompt, parts: []contextPart{
-		{label: skillListingPartLabel, content: promptBlock("skills", "background", "fixture_skill_ONLY")},
-		{label: memoryIndexPartLabel, content: promptBlock("memory-index", "reference-only", "fixture_memory_ONLY")},
-		{label: "project", content: promptBlock("project-instructions", "lower-than-core", "keep_project_fact")},
+		{label: skillListingPartLabel, content: contextSection("Available Skills", "fixture_skill_ONLY")},
+		{label: memoryIndexPartLabel, content: contextSection("Memory Index", "fixture_memory_ONLY")},
+		{label: "project", content: contextSection("Project Instructions", "keep_project_fact")},
 	}}
 	a.mu.Lock()
 	prefix := a.requestPrefixLocked(id)

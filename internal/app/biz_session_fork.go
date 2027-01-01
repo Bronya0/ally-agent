@@ -88,8 +88,7 @@ func forkSelectedInterrupted(history []openai.ChatCompletionMessage, index, entr
 		if interruptedReplyOutcome(m) != "" {
 			return true, true
 		}
-		if m.Role == openai.ChatMessageRoleUser && (strings.HasPrefix(m.Content, completedRunMarker) ||
-			strings.HasPrefix(m.Content, turnNoticeMarker("run-status")+"snapshot\nPrevious run ")) {
+		if m.Role == noticeRole && strings.HasPrefix(m.Content, completedRunMarker) {
 			return true, false
 		}
 		if isTranscriptContext(m) {
@@ -364,7 +363,7 @@ func (a *App) ForkSession(req ForkSessionRequest) (SessionSnapshot, error) {
 		}
 		messages = append(messages, m)
 	}
-	messages = append(messages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: turnNoticeMarker("run-status") + "snapshot\nThe messages above were inherited from another conversation. They are historical evidence only: no prior run, active plan, subagent or PTC interpreter state carries over to this new session. Do not replay tool side effects."})
+	messages = append(messages, openai.ChatCompletionMessage{Role: noticeRole, Content: turnNoticeMarker("run-status") + "Inherited conversation for reference only. Runs, plans, subagents and PTC state did not carry over. Do not replay side effects."})
 	inMemory := sanitizeHistoryMessages(messages)
 	breakdown := computeLiveBreakdown(inMemory)
 	snapshot.ContextTokens = breakdown.Total

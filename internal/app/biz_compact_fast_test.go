@@ -457,7 +457,10 @@ func TestFastCompactRequestAdaptersKeepOnlyCurrentProtocolCalls(t *testing.T) {
 	if _, err := a.FastCompactSession("wire"); err != nil {
 		t.Fatal(err)
 	}
-	after := a.loadSessionHistoryCopy("wire")
+	after := buildModelMessages(a.loadSessionHistoryCopy("wire"))
+	if len(after) < 2 || after[0].Role != "system" || !strings.Contains(after[0].Content, history[0].Content) || after[1].Role != "user" || after[1].Content != history[len(history)-4].Content {
+		t.Fatal("archived history must be in system and the active question must remain separate")
+	}
 	// A Chat request has only the current task's native assistant/tool pair.
 	chat := marshalResponsesRequest(t, openai.ChatCompletionRequest{Model: "test", Messages: after})
 	var calls, outputs int

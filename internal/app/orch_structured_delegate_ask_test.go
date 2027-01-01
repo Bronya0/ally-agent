@@ -96,7 +96,7 @@ func TestStructuredDelegateAskUsesSameToolCallAndOnlyParentPopup(t *testing.T) {
 		}
 		notices := map[string]childQuestion{}
 		for _, m := range req.Messages {
-			if !strings.HasPrefix(m.Content, turnNoticeMarker(delegateNoticeID)) {
+			if !strings.Contains(m.Content, turnNoticeMarker(delegateNoticeID)) {
 				continue
 			}
 			for _, line := range strings.Split(m.Content, "\n") {

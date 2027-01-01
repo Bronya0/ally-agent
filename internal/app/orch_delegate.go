@@ -333,7 +333,7 @@ func delegateUpdateMessage(updates []delegateUpdate) openai.ChatCompletionMessag
 		}
 		fmt.Fprintf(&body, "\n%s %q", u.run.ID, u.text)
 	}
-	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: body.String()}
+	return openai.ChatCompletionMessage{Role: noticeRole, Content: body.String()}
 }
 
 func (a *App) confirmDelegateUpdates(updates []delegateUpdate) {

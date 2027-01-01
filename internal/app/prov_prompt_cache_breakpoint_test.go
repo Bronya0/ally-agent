@@ -41,7 +41,7 @@ func TestResponsesImplicitCacheCompatibility(t *testing.T) {
 			tools := []openai.Tool{{Type: "function", Function: &openai.FunctionDefinition{Name: "read", Parameters: map[string]any{"type": "object"}}}}
 			wire := func(messages []openai.ChatCompletionMessage) map[string]any {
 				t.Helper()
-				body := marshalResponsesRequest(t, buildOpenAIResponsesRequest(cfg, tc.model, messages, tools, nil))
+				body := marshalResponsesRequest(t, buildOpenAIResponsesRequest(cfg, tc.model, buildModelMessages(messages), tools, nil))
 				if tc.auth == authChatGPTOAuth {
 					if err := chatGPTResponsesRequest(body); err != nil {
 						t.Fatal(err)
@@ -56,15 +56,15 @@ func TestResponsesImplicitCacheCompatibility(t *testing.T) {
 			}
 			input, _ := first["input"].([]any)
 			wantInput := []any{
-				map[string]any{"type": "message", "role": "user", "content": preload},
 				map[string]any{"type": "message", "role": "user", "content": question},
 			}
+			system := rules + promptBlockGap + referenceHeader + preload
 			if tc.developerPrefix {
 				if _, present := first["instructions"]; present {
 					t.Fatal("reusable rules sent as uncached top-level instructions")
 				}
-				wantInput = append([]any{map[string]any{"type": "message", "role": "developer", "content": rules}}, wantInput...)
-			} else if first["instructions"] != rules {
+				wantInput = append([]any{map[string]any{"type": "message", "role": "developer", "content": system}}, wantInput...)
+			} else if first["instructions"] != system {
 				t.Fatal("missing top-level instructions")
 			}
 			if !reflect.DeepEqual(input, wantInput) {

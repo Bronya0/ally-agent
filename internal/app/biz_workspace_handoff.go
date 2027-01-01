@@ -343,10 +343,7 @@ func (m workspaceHandoffMarker) content(history []openai.ChatCompletionMessage) 
 	}
 	for i := replyAt - 1; i >= 0; i-- {
 		input := &history[i]
-		if input.Role != openai.ChatMessageRoleUser || isImageInjectionMessage(input) || isFastCompactHistory(*input) {
-			continue
-		}
-		if _, _, notice := parseTurnNotice(*input); notice {
+		if !isHistoryTaskInput(*input) {
 			continue
 		}
 		text := textFromMessage(*input)
@@ -381,5 +378,5 @@ func formatWorkspaceHandoff(finishedAt int64, question, reply string) string {
 }
 
 func workspaceHandoffPromptBlock(content string) string {
-	return promptBlock("workspace-handoff", "reference-only", content)
+	return contextSection("Workspace Handoff", content)
 }

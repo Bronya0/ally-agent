@@ -16,10 +16,11 @@ import (
 const fastCompactToolMarker = "[Fast-compacted tool result; partial excerpt, not the full output. Do not repeat mutations.]\n"
 const fastCompactReasoningMarker = "[Earlier reasoning excerpt; incomplete]\n"
 const fastCompactAssistantMarker = "[Earlier assistant reply; partial excerpt]\n"
-const fastCompactHistoryMarker = "[历史对话（已压缩）]\n"
+const archiveName = "ally-archive"
+const fastCompactHistoryMarker = "## 历史对话（已压缩）\n\n"
 const fastCompactRecordMarker = "[工具执行记录（已压缩）]\n"
 
-// The record is ordinary user-role reference text on the wire. Keeping its
+// An explicit archive name distinguishes records from user-supplied text. Keeping its
 // original speakers in JSON also lets snapshot recovery rebuild real UI rows,
 // without displaying an application-generated record as a new user question.
 type fastCompactEntry struct {
@@ -45,7 +46,7 @@ type fastCompactCandidate struct {
 }
 
 func isFastCompactHistory(m openai.ChatCompletionMessage) bool {
-	return m.Role == openai.ChatMessageRoleUser && strings.HasPrefix(m.Content, fastCompactHistoryMarker)
+	return m.Role == openai.ChatMessageRoleUser && m.Name == archiveName && strings.HasPrefix(m.Content, fastCompactHistoryMarker)
 }
 
 func decodeFastCompactHistory(m openai.ChatCompletionMessage) ([]fastCompactEntry, bool) {
@@ -61,7 +62,7 @@ func decodeFastCompactHistory(m openai.ChatCompletionMessage) ([]fastCompactEntr
 
 func encodeFastCompactHistory(entries []fastCompactEntry) openai.ChatCompletionMessage {
 	data, _ := json.Marshal(entries) // Entries contain only strings.
-	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: fastCompactHistoryMarker + string(data)}
+	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Name: archiveName, Content: fastCompactHistoryMarker + string(data)}
 }
 
 // The UI records the original question, while buildAttachmentTextContext
@@ -231,7 +232,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 			continue
 		}
 		switch m.Role {
-		case openai.ChatMessageRoleUser, openai.ChatMessageRoleAssistant:
+		case openai.ChatMessageRoleUser, openai.ChatMessageRoleAssistant, noticeRole:
 			content := messageText(m)
 			if m.Role == openai.ChatMessageRoleAssistant {
 				content = fastCompactAnswerText(content)
@@ -241,7 +242,7 @@ func (a *App) projectFastCompactHistory(ctx context.Context, sessionID string, h
 				}
 			}
 			if content != "" {
-				entries = append(entries, fastCompactEntry{Role: m.Role, Content: content})
+				entries = append(entries, fastCompactEntry{Role: m.Role, Name: m.Name, Content: content})
 			}
 			for _, call := range m.ToolCalls {
 				calls[call.ID] = append(calls[call.ID], call)

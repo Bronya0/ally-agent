@@ -88,7 +88,7 @@ func TestChatModeNoToolsOrCatalogAndRestoresConfiguredTools(t *testing.T) {
 		}
 	}
 	dump, err := a.ExportSessionContext(id, cfg, ChatMode)
-	if err != nil || strings.Contains(dump, catalog.content) || strings.Contains(dump, "ptc-sdk") {
+	if err != nil || strings.Contains(dump, catalog.content) || strings.Contains(dump, "# PTC SDK") {
 		t.Fatalf("chat export exposed tool catalog: %v", err)
 	}
 	chat := a.GetContextBreakdown(id, cfg.Workspace, ChatMode)

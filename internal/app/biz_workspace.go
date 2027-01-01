@@ -470,7 +470,7 @@ func buildWorkspaceMapContext(root string) string {
 	if tree == "" {
 		return ""
 	}
-	return "# Workspace Map\n\nRoot: " + filepath.ToSlash(root) + "\n\n" + tree
+	return "Root: " + filepath.ToSlash(root) + "\n\n" + tree
 }
 
 // WalkDir visits directories in lexical order. Files and symlink entries

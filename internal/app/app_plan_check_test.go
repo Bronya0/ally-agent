@@ -128,10 +128,10 @@ func TestPlanCheckMarkerSpeaksOnlyWhenThePlanLags(t *testing.T) {
 	if !ok {
 		t.Fatal("a running plan must be checkable")
 	}
-	if marker.Role != openai.ChatMessageRoleUser {
+	if buildModelMessages([]openai.ChatCompletionMessage{marker})[0].Role != openai.ChatMessageRoleUser {
 		t.Fatalf("the check must ride a user message, got role %q", marker.Role)
 	}
-	for _, want := range []string{"<ally-plan-check>", "B", "1 of 3", `{"finish":"<`} {
+	for _, want := range []string{"B", "1 of 3", `{"finish":"<`} {
 		if !strings.Contains(marker.Content, want) {
 			t.Fatalf("the check must carry %q, got %q", want, marker.Content)
 		}
@@ -156,12 +156,12 @@ func TestRunChatAsksForAPlanReportWhenWorkOutranThePlan(t *testing.T) {
 			// The model stops calling tools: this is where the check fires, so
 			// the message cannot be in this request yet. The body is JSON, so the
 			// marker's angle brackets arrive escaped: match on the tag's name.
-			if strings.Contains(request, "ally-plan-check") {
+			if strings.Contains(request, "[Plan Check]") {
 				t.Errorf("the plan check must not appear before the run stops calling tools")
 			}
 			return sseChatChunk("工作做完了") + sseChatFinishChunk("stop") + sseDone
 		case 3:
-			if !strings.Contains(request, "ally-plan-check") {
+			if !strings.Contains(request, "[Plan Check]") {
 				t.Errorf("the round after the run stops must carry the plan check")
 			}
 			if !strings.Contains(request, "改造入口") {
@@ -200,7 +200,7 @@ func TestRunChatAsksForAPlanReportWhenWorkOutranThePlan(t *testing.T) {
 	saved := app.histories["plan-check-report"]
 	app.mu.Unlock()
 	for _, m := range saved {
-		if strings.Contains(m.Content, "ally-plan-check") {
+		if strings.Contains(m.Content, "[Plan Check]") {
 			t.Fatalf("the plan check must not persist in the saved history: %#v", m.Content)
 		}
 	}
@@ -213,7 +213,7 @@ func TestRunChatSkipsThePlanCheckWhenTheRunDidNoWork(t *testing.T) {
 	t.Parallel()
 	server := &planCheckServer{}
 	server.script = func(round int, request string) string {
-		if strings.Contains(request, "ally-plan-check") {
+		if strings.Contains(request, "[Plan Check]") {
 			t.Errorf("a run without work must not be asked about the plan")
 		}
 		return sseChatChunk("只是回答了一个问题") + sseChatFinishChunk("stop") + sseDone
@@ -240,7 +240,7 @@ func TestRunChatSkipsThePlanCheckWhenTheBatchMovedThePlan(t *testing.T) {
 	t.Parallel()
 	server := &planCheckServer{}
 	server.script = func(round int, request string) string {
-		if strings.Contains(request, "ally-plan-check") {
+		if strings.Contains(request, "[Plan Check]") {
 			t.Errorf("a run whose batch moved the plan must not be asked about it")
 		}
 		if round == 1 {

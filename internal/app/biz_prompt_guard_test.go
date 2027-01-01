@@ -76,7 +76,7 @@ func TestMemoryIndexStaysWithinBudget(t *testing.T) {
 	if !strings.Contains(got, "more memories omitted from index") {
 		t.Fatalf("a trimmed index must report the omissions, got %q", got)
 	}
-	index := got[strings.Index(got, "## Memory index"):]
+	index := got[strings.Index(got, "mem-00.md"):]
 	if len(index) > memoryIndexMaxBytes+200 {
 		t.Fatalf("index block = %d bytes, want around the %d-byte budget", len(index), memoryIndexMaxBytes)
 	}

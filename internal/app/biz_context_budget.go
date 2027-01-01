@@ -93,7 +93,13 @@ func validateAutomaticContext(messages []openai.ChatCompletionMessage) error {
 
 func automaticContextFits(messages []openai.ChatCompletionMessage, extraBytes int) bool {
 	remaining := AutomaticContextBudgetBytes - extraBytes
-	for _, message := range messages[:leadingRequestPrefixCount(messages)] {
+	for i, message := range messages[:leadingRequestPrefixCount(messages)] {
+		if isRequestContextMessage(message) {
+			remaining -= len(referenceHeader)
+			if i > 0 {
+				remaining -= len(promptBlockGap)
+			}
+		}
 		if len(message.Content) > remaining {
 			return false
 		}

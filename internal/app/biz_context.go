@@ -84,13 +84,12 @@ func (a *App) planCheckMarker(sessionID string) (openai.ChatCompletionMessage, b
 		progress = fmt.Sprintf("it is closed, with %d of %d steps done", done, len(list))
 	}
 	return openai.ChatCompletionMessage{
-		Role: openai.ChatMessageRoleUser,
-		Content: "<ally-plan-check>\n" +
+		Role: noticeRole,
+		Content: "[Plan Check] " +
 			"This run did work — file changes or commands — while the plan has not moved since, so the panel may be behind it: " + progress + ".\n" +
 			"If the work reached further, report it with one call: {\"finish\":\"<the title of the last step it reached>\"} marks that step and every step before it done, and naming the last step ends the plan. Send {\"steps\":[...]} instead if the plan itself needs to change.\n" +
 			"If the plan already matches the work, end the run as it is: the plan stays where it is.\n" +
-			"Keep the reply to one short line, and do not restate your answer.\n" +
-			"</ally-plan-check>",
+			"Keep the reply to one short line, and do not restate your answer.",
 	}, true
 }
 
@@ -488,7 +487,7 @@ func (a *App) peekSessionWorkspaceMap(sessionID string, cfg ConfigState) string 
 	return workspaceMapSnapshotNote + content
 }
 
-// Both the system rules and automatic user-role context count as preload.
+// The fixed rules and reference material both count as preload.
 func (a *App) sessionPrefixBreakdown(sessionID string, cfg ConfigState, allSkills []SkillDefinition, modes ...string) (int, []ContextBreakdownPart, int) {
 	cfg = a.contextSettingsForSession(sessionID, cfg, false)
 	if len(modes) > 0 && NormalizeToolMode(modes[0]) == ChatMode {
@@ -521,20 +520,30 @@ func measureSessionPrefix(preload *sessionContext, workspaceMap string) (total i
 			parts = append(parts, ContextBreakdownPart{Label: label, Tokens: tokens})
 		}
 	}
-	framing := []string{sessionContextOpen, promptBlockClose}
+	gap := referenceHeader
 	if preload.system != "" {
-		appendPart("内置系统提示词与运行环境", preload.system, sessionContextOpen, preload.environment, promptBlockClose)
-		framing = nil
+		gap = promptBlockGap + gap
 	}
 	appendContext := func(label, content string) {
-		appendPart(label, append(framing, promptBlockGap, content)...)
-		framing = nil
+		if content == "" {
+			return
+		}
+		appendPart(label, gap, content)
+		gap = promptBlockGap
+	}
+	if preload.system != "" || preload.environment != "" {
+		if preload.environment == "" {
+			appendPart("内置系统提示词与运行环境", preload.system)
+		} else {
+			appendPart("内置系统提示词与运行环境", preload.system, gap, preload.environment)
+			gap = promptBlockGap
+		}
 	}
 	for _, part := range preload.parts {
 		appendContext(part.label, part.content)
 	}
 	if workspaceMap != "" {
-		appendContext(workspaceMapPartLabel, promptBlock("workspace-map", "background", workspaceMap))
+		appendContext(workspaceMapPartLabel, contextSection("Workspace Map", workspaceMap))
 	}
 	return total, parts, bytes
 }
@@ -684,7 +693,7 @@ func (a *App) getContextBreakdown(sessionID string, workspaceHint string, modes 
 	catalogBytes := 0
 	framingBytes := len(promptBlockGap)
 	if systemBytes == 0 {
-		framingBytes = len(sessionContextOpen) + len(promptBlockClose)
+		framingBytes = len(referenceHeader)
 	}
 	if catalog.content != "" {
 		catalogBytes = framingBytes + len(catalog.content)
@@ -825,7 +834,7 @@ func (acc *liveBreakdownAccumulator) addMessage(message openai.ChatCompletionMes
 		acc.addToolCall(call, callTokens)
 	}
 	switch message.Role {
-	case openai.ChatMessageRoleUser:
+	case openai.ChatMessageRoleUser, noticeRole:
 		result.UserMessages += tokens
 	case openai.ChatMessageRoleAssistant:
 		result.AssistantMsgs += tokens
@@ -870,7 +879,7 @@ type contextAnchor struct {
 	tokens  int
 }
 
-// conversationMessageCount excludes automatic context, even at user role.
+// conversationMessageCount excludes automatic context.
 func conversationMessageCount(messages []openai.ChatCompletionMessage) int {
 	count := 0
 	for _, message := range messages {
@@ -1291,32 +1300,19 @@ func (a *App) assembleMessages(req ChatRequest, cfg ConfigState, messages []open
 	return a.withTurnNotices(req.SessionID, cfg, history, messages, turnStart)
 }
 
-// cancelledTurnMarker returns the user-role control message recorded when the
-// user interrupts a run (ESC / stop). It is persisted into the saved history so
-// the next request can distinguish a user-cancelled turn from provider errors;
-// the XML tag marks it as machine-generated status rather than a user utterance.
-// It also declares priority: the user's next message continues the conversation
-// and outranks any in-flight plan, mirroring kimicode's interruption reminder.
+// Store interruptions as host events even if the model returned no text.
 func cancelledTurnMarker() openai.ChatCompletionMessage {
-	return openai.ChatCompletionMessage{
-		Role: openai.ChatMessageRoleUser,
-		Content: "<ally-cancelled>\n" +
-			"上一轮已被用户手动中断，此前的部分输出可能不完整\n" +
-			"用户接下来的消息延续本次会话，其意图优先级最高：先回应用户的新消息，\n" +
-			"仅当用户明确要求继续时才恢复被中断的任务或计划\n" +
-			"</ally-cancelled>",
-	}
+	return openai.ChatCompletionMessage{Role: noticeRole, Content: "[Cancelled] The user stopped the previous turn. Follow the new request and resume previous work only if asked."}
 }
 
-// This control message marks persisted assistant text the provider did not finish.
-const incompleteReplyNotice = "<ally-incomplete-reply>\nThe preceding assistant text is incomplete because the model request failed.\n</ally-incomplete-reply>"
+const incompleteReplyNotice = "[Incomplete reply] The preceding answer was interrupted by a model request failure."
 
 func incompleteReplyMarker() openai.ChatCompletionMessage {
-	return openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: incompleteReplyNotice}
+	return openai.ChatCompletionMessage{Role: noticeRole, Content: incompleteReplyNotice}
 }
 
 func isIncompleteReplyMarker(m openai.ChatCompletionMessage) bool {
-	return m.Role == openai.ChatMessageRoleUser && m.Content == incompleteReplyNotice
+	return m.Role == noticeRole && m.Content == incompleteReplyNotice
 }
 
 func (a *App) buildSessionPrefixMessages(sessionID string, cfg ConfigState, allSkills []SkillDefinition, modes ...string) []openai.ChatCompletionMessage {
@@ -1496,7 +1492,7 @@ func appendFrontendHistoryDelta(messages []openai.ChatCompletionMessage, backend
 func comparableMessageKey(role, content string) string {
 	role = strings.TrimSpace(role)
 	content = strings.TrimSpace(content)
-	if content == "" || isRunStatusNotice(openai.ChatCompletionMessage{Role: role, Content: content}) {
+	if content == "" {
 		return ""
 	}
 	if role != openai.ChatMessageRoleUser && role != openai.ChatMessageRoleAssistant {
@@ -1638,7 +1634,7 @@ func buildAttachmentTextContext(text string, attachments []AttachmentInput) stri
 				state = "sent as text"
 			}
 		}
-		// 图片状态只描述图片本身，而同一个附件的文本仍会作为 <attached_file> 发出去
+		// 图片状态只描述图片本身，而同一个附件的文本仍会单独发送
 		// （见下面的循环）。不写明这一点，模型会把「图没发」读成「这个附件什么都没到」。
 		if state != "sent as text" && strings.TrimSpace(att.Text) != "" {
 			state += " (its text is sent below)"
@@ -1674,16 +1670,12 @@ func buildAttachmentTextContext(text string, attachments []AttachmentInput) stri
 			text = utf8Prefix(text, maxAttachmentText)
 			truncated = true
 		}
-		b.WriteString("\n<attached_file name=\"")
-		b.WriteString(escapeAttribute(att.Name))
-		b.WriteString("\" mime=\"")
-		b.WriteString(escapeAttribute(att.Type))
-		b.WriteString("\">\n")
+		fmt.Fprintf(&b, "\n## Attachment %q, %q\n\n", att.Name, att.Type)
 		b.WriteString(text)
 		if truncated {
 			b.WriteString("\n[attachment text truncated]\n")
 		}
-		b.WriteString("\n</attached_file>\n")
+		b.WriteString("\n")
 	}
 	return b.String()
 }
@@ -1701,15 +1693,6 @@ func validImageDataURL(value string) bool {
 		strings.HasPrefix(lower, "data:image/jpg;base64,") ||
 		strings.HasPrefix(lower, "data:image/webp;base64,") ||
 		strings.HasPrefix(lower, "data:image/gif;base64,")
-}
-
-// attributeEscaper is built once: escapeAttribute runs per attachment while
-// assembling the text context, and constructing a Replacer costs more than the
-// replacements it performs.
-var attributeEscaper = strings.NewReplacer("&", "&amp;", "\"", "&quot;", "<", "&lt;", ">", "&gt;")
-
-func escapeAttribute(value string) string {
-	return attributeEscaper.Replace(value)
 }
 
 func estimateTokensFromMessages(msgs []openai.ChatCompletionMessage) int {

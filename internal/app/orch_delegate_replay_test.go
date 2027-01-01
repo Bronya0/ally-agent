@@ -48,7 +48,7 @@ func TestSubagentUndeliveredReportReplaysOnNextChat(t *testing.T) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		count := 0
 		for _, msg := range req.Messages {
-			if strings.HasPrefix(msg.Content, turnNoticeMarker(delegateNoticeID)) && strings.Contains(msg.Content, evidence) {
+			if strings.Contains(msg.Content, turnNoticeMarker(delegateNoticeID)) && strings.Contains(msg.Content, evidence) {
 				count++
 			}
 		}

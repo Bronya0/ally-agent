@@ -21,7 +21,7 @@
 type ContextBreakdown struct {
     Total        int   // 权威值
     Estimated    int   // 各分项估算之和
-    SystemPrompt int   // 请求前缀：固定 system + 自动加载的 user 资料
+    SystemPrompt int   // 请求前缀：系统规则和自动参考资料
     ToolSchemas  int
     UserMessages, AssistantMsgs, ToolResults, Reasoning int
     MeasuredTokens   int  // provider 实测（prompt + completion）
@@ -55,7 +55,7 @@ if result.MeasuredTokens > 0 { result.Total = result.MeasuredTokens + result.Tra
 
 ### 3.1 前缀：`sessionPrefixBreakdown`（`biz_context.go:503`）
 
-`measureSessionPrefix` 把两条前缀一起计入 `SystemPrompt`：第一条 `system` 只含固定规则，第二条 `user` 包含自动加载资料（如项目指令、自定义提示词和工作区地图），不与原始提问合并。
+`measureSessionPrefix` 把固定规则、参考区标题和自动加载资料一起计入 `SystemPrompt`。它们共用首条 `system`。压缩摘要和归档属于历史，构建请求时也放在参考区，不占自动加载额度。
 
 - **peek 语义**：还没有冻结的 session 用实时内容计数，但**不去冻结它**——footer 的轮询不能抢在首次真实请求之前把提示词字节定下来。
 - 计划任务与进度完全由内置 `plan` 工具的调用与返回结果（Tool Message）自然保存在历史中，不向前缀动态注入非持久快照，保证消息序列 100% 严格单调追加与 KV 缓存复用。
@@ -87,7 +87,7 @@ func (acc *liveBreakdownAccumulator) update(messages) ContextBreakdown {
 type contextAnchor struct { covered int; tokens int }   // biz_context.go:695
 ```
 
-- **covered 按「会话消息条数」计，不是列表下标**。`conversationMessageCount` 跳过固定 `system` 和自动上下文 `user`：这两条只在请求中出现，不写入会话历史。
+- **covered 按「会话消息条数」计，不是列表下标**。`conversationMessageCount` 跳过系统规则和自动资料。它们只在请求中出现，不写入会话历史。
 - **写入**：`recordContextAnchor`（`:755`）在每个 assistant 回合之后调用（`app.go:2024`、`:2032`、`:2060`），`tokens = PromptTokens + CompletionTokens`。
 - **解析**：`resolveContextAnchor`（`:723`）只在两种情况下有效——有实测，且当前列表的会话消息条数 **≥** 记录的 `covered`（即锚点仍覆盖一个前缀）；否则回退纯估算。列表变短（压缩、截断）时锚点必须失效，这是安全方向：估算不会少于真实请求。
 - **失效**：`clearContextAnchor`（`:786`）在会话被重写时调用（压缩里 `biz_compact.go:365`）。
@@ -134,7 +134,7 @@ h := sanitizeHistoryMessages(history)
 if len(h) <= 2 { return nil, nil, errHistoryTooShortToCompact }   // 非「失败」，只是没东西可压
 a.emit("run:compact", ...)
 result, err := a.compactHistory(ctx, cfg, sessionID, "", h, tokensBefore)
-messages := a.buildSessionPrefixMessages(...)  // 重建固定 system 与自动上下文 user
+messages := a.buildSessionPrefixMessages(...)  // 重建系统规则与参考资料
 messages = append(messages, compacted...)       // 压缩后的历史（含 summary）
 if 本轮有用户消息 { messages = append(messages, 当前用户回合) }   // 再补一次，否则它被并进 summary 而丢失
 ```
@@ -152,7 +152,7 @@ if 本轮有用户消息 { messages = append(messages, 当前用户回合) }   /
    - 文件路径、命令、函数名必须精确；只输出 Markdown、不得调用任何工具。
 3. **思考档位原样传递**：`completeModelTextWithUsage(ctx, cfg, ...)` 用用户自己的 `cfg`。注释明确了原因：写死档位会与设置静默漂移，而强推「关闭思考」会让必思考模型直接 400。
 4. **计入统计**：压缩请求的 token 与主循环、子代理走**同一个记账入口** `recordLLMUsage`（`biz_stats.go`），footer 累计与统计面板因此是同一份事件的两个视图。
-5. **落地与失效**：新历史 = 单条 user 消息（summary），然后
+5. **落地与失效**：新历史保留一条带标识的摘要记录，构建请求时放入系统参考资料，然后
    `clearContextAnchor`（实测覆盖的消息已不存在）+ `reasoningStash.clearSession`（思考台账跟那些回合一起成了死重，而台账唯一的回收点就是这里——因为 `appendTurn` 为了前缀稳定从不裁剪）+ `saveHistory`。
 
 ### 6.3 并发与取消

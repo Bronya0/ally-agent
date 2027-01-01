@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -28,6 +29,9 @@ func newSubagentCompaction(initial []openai.ChatCompletionMessage, taskStart int
 	prefix := estimateToolSchemaTokens(tools)
 	for _, m := range initial[:leadingRequestPrefixCount(initial)] {
 		prefix += estimateMessageBodyTokens(m)
+		if isRequestContextMessage(m) {
+			prefix += estimateTokensFromText(referenceHeader)
+		}
 	}
 	return &subagentCompaction{initial: initial, taskStart: taskStart, prefixTokens: prefix}
 }
@@ -76,7 +80,7 @@ func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigS
 		noticeAfter := ""
 		if canMicrocompact {
 			if notice, after := microcompactAvailableNotice(request, c.microcompactNoticeAfter); notice != "" {
-				hint := openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice}
+				hint := openai.ChatCompletionMessage{Role: noticeRole, Content: notice}
 				wire = append(wire, hint)
 				// The history accumulator only caches durable/accepted
 				// messages, never this temporary extra request message.
@@ -85,7 +89,7 @@ func (c *subagentCompaction) streamTurn(a *App, ctx context.Context, cfg ConfigS
 			}
 		}
 		a.publishSubagentContext(run, used)
-		resp, err := a.streamModelResponse(ctx, cfg, cfg.Model, wire, tools, func(event modelStreamEvent) {
+		resp, err := a.streamAgentTurn(ctx, cfg, wire, tools, func(event modelStreamEvent) {
 			// Only public text becomes a partial report if the stream breaks.
 			if event.ContentDelta != "" {
 				partial = append(partial, event.ContentDelta)
@@ -147,9 +151,9 @@ func (c *subagentCompaction) compact(a *App, ctx context.Context, cfg ConfigStat
 	c.microcompactNoticeAfter = ""
 	c.anchor = contextAnchor{}
 	a.reasoningStash.clearScope(reasoningReplayScope(cfg))
-	next := append(cloneChatMessages(c.initial), openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: summary})
+	next := slices.Insert(cloneChatMessages(c.initial), c.taskStart, openai.ChatCompletionMessage{Role: noticeRole, Name: summaryName, Content: summary})
 	if resumeNotice != "" {
-		next = append(next, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: resumeNotice})
+		next = append(next, openai.ChatCompletionMessage{Role: noticeRole, Content: resumeNotice})
 	}
 	*messages = c.withMcpCatalog(a, ctx, cfg, next)
 	c.breakdown.reset(nil)

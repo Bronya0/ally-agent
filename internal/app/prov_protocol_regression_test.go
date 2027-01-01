@@ -288,7 +288,7 @@ func TestRetryModelTurnOnlyOwnsInterruptedOrEmptyResponses(t *testing.T) {
 	}
 }
 
-func TestChatSendsSingleSystemWithIndependentUserContext(t *testing.T) {
+func TestChatSendsSingleSystemAndOneUserTurn(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
@@ -303,7 +303,7 @@ func TestChatSendsSingleSystemWithIndependentUserContext(t *testing.T) {
 	writeTestFile(t, cfg.Workspace, "LESSONS.md", "fixture-lesson-entry")
 	writeTestFile(t, cfg.Workspace, "src/example.txt", "example")
 	skills := []SkillDefinition{{Name: "fixture-project-skill", Description: "example", Source: "project"}}
-	messages := a.buildMessages(ChatRequest{SessionID: sessionID, Message: question}, cfg, skills)
+	messages := buildModelMessages(a.buildMessages(ChatRequest{SessionID: sessionID, Message: question}, cfg, skills))
 	workspaceMap := a.sessionWorkspaceMap(sessionID, cfg)
 	if workspaceMap == "" {
 		t.Fatal("fixture requires a workspace map")
@@ -317,17 +317,17 @@ func TestChatSendsSingleSystemWithIndependentUserContext(t *testing.T) {
 			return
 		}
 		wire := request.Messages
-		if len(wire) != 3 || wire[0].Role != "system" || wire[1].Role != "user" || wire[2].Role != "user" {
-			t.Errorf("expected system, independent automatic context, and separate user question, got %d messages", len(wire))
+		if len(wire) != 2 || wire[0].Role != "system" || wire[1].Role != "user" {
+			t.Errorf("expected system and one user turn, got %d messages", len(wire))
 			http.Error(w, "invalid request message boundaries", http.StatusBadRequest)
 			return
 		}
 		for _, marker := range []string{cfg.CustomPrompt, "fixture-project-rule", "fixture-lesson-entry", "fixture-project-skill", workspaceMap} {
-			if strings.Contains(wire[0].Content, marker) || !strings.Contains(wire[1].Content, marker) {
-				t.Errorf("session data is not confined to the user turn: %q", marker)
+			if !strings.Contains(wire[0].Content, marker) || strings.Contains(wire[1].Content, marker) {
+				t.Errorf("session data is not confined to the system: %q", marker)
 			}
 		}
-		if wire[0].Content == "" || wire[1].Name != "" || strings.Contains(wire[1].Content, question) || wire[2].Content != question {
+		if wire[0].Content == "" || wire[1].Name != "" || wire[1].Content != question || strings.Contains(wire[0].Content, question) {
 			t.Error("missing base rules, misplaced user question, or internal participant name on the wire")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -359,9 +359,9 @@ func TestModelRequestRejectsAdditionalOrMisplacedSystem(t *testing.T) {
 		t.Run(format, func(t *testing.T) {
 			cfg := protocolConfig(server.URL, format)
 			cfg.LLMRetries = 0
-			for _, messages := range [][]openai.ChatCompletionMessage{{core, extra, question}, {question, extra}} {
+			for _, messages := range [][]openai.ChatCompletionMessage{{core, extra, question}, {question, extra}, {question, question}} {
 				if _, err := a.streamModelResponse(t.Context(), cfg, cfg.Model, messages, nil, nil); err == nil {
-					t.Fatal("invalid system placement was accepted")
+					t.Fatal("invalid role sequence was accepted")
 				}
 			}
 		})
@@ -1032,5 +1032,45 @@ func TestResponsesFinalImageEventsDoNotRepeat(t *testing.T) {
 	want = []modelImage{want[2], want[4], want[5]}
 	if !reflect.DeepEqual(r.Images, want) {
 		t.Fatalf("final images = %+v, want %+v", r.Images, want)
+	}
+}
+
+func TestAgentTurnKeepsArchiveSeparateFromAutomaticBudgetAndUserText(t *testing.T) {
+	h := newSubagentReportHarness(t, subagentTextReply("ok"))
+	a := newIsolatedChatTestApp(t)
+	cfg := subagentReportBaseConfig(h.server.URL, a.config.Workspace)
+	archive := encodeFastCompactHistory([]fastCompactEntry{{Role: "assistant", Content: strings.Repeat("x", AutomaticContextBudgetBytes)}})
+	question := fastCompactHistoryMarker + "[]"
+	records := []openai.ChatCompletionMessage{{Role: "system", Content: "rules"}, newRequestContextMessage("background"), archive, {Role: "user", Content: question}}
+	if _, err := a.streamAgentTurn(t.Context(), cfg, records, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	sent := h.recorded()
+	if len(sent) != 1 || len(sent[0].Messages) != 2 {
+		t.Fatal("expected system plus one question")
+	}
+	wire := sent[0].Messages
+	if wire[0].Role != "system" || !strings.Contains(wire[0].Content, archive.Content) || strings.Contains(wire[0].Content, question) || wire[1].Role != "user" || wire[1].Content != question {
+		t.Fatal("the archive must stay in the reference section and user-supplied markers must stay in the question")
+	}
+}
+
+func TestAgentTurnPreservesQueuedImagesAndPreviousUsage(t *testing.T) {
+	status := completedTurnNotice(time.Unix(10, 0), 100, 1, &modelRunUsageTotals{calls: 1, input: 12, output: 3})
+	records := []openai.ChatCompletionMessage{{Role: "user", Content: "first"}, {Role: "assistant", Content: "answer"}, status}
+	if got := buildModelMessages(records); len(got) != 2 {
+		t.Fatal("a completed turn cannot create a standalone user message")
+	}
+	for _, s := range []string{"a", "b"} {
+		records = appendUserMessageWithAttachments(records, s, []AttachmentInput{{Name: s + ".png", Kind: "image", DataURL: "data:image/png;base64," + s + "A=="}})
+	}
+	before := cloneChatMessages(records)
+	wire := buildModelMessages(records)
+	if len(wire) != 3 || wire[2].Role != "user" || !reflect.DeepEqual(records, before) {
+		t.Fatal("queued input changed history or produced extra turns")
+	}
+	parts := wire[2].MultiContent
+	if len(parts) != 5 || parts[0].Text != records[3].MultiContent[0].Text || parts[2].Text != records[4].MultiContent[0].Text || parts[4].Text != status.Content || !reflect.DeepEqual(parts[1], records[3].MultiContent[1]) || !reflect.DeepEqual(parts[3], records[4].MultiContent[1]) {
+		t.Fatal("expected both text/image pairs in order, followed by previous usage")
 	}
 }

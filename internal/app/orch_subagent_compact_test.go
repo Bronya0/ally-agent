@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -109,9 +110,9 @@ func TestSubagentCompactsAndContinuesWithoutResettingBudget(t *testing.T) {
 			for _, request := range sent[1:] {
 				var hasCheckpoint, hasOldTool, hasTask bool
 				for _, m := range request.Messages {
-					hasCheckpoint = hasCheckpoint || m.Content == checkpoint
+					hasCheckpoint = hasCheckpoint || strings.Contains(m.Content, checkpoint)
 					hasOldTool = hasOldTool || m.ToolCallID == "initial-create"
-					hasTask = hasTask || m.Content == "## Task\n"+task
+					hasTask = hasTask || strings.Contains(m.Content, task)
 				}
 				if len(request.Tools) == 0 && hasOldTool {
 					summarized = true

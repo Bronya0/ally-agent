@@ -2593,7 +2593,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 					requestMessages = append(requestMessages, *stepPlanCheck)
 				}
 				if notice != "" {
-					requestMessages = append(requestMessages, openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, Content: notice})
+					requestMessages = append(requestMessages, openai.ChatCompletionMessage{Role: noticeRole, Content: notice})
 				}
 			}
 			emittedEvents := false
@@ -2677,7 +2677,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			}
 			func() {
 				defer streamDeltas.finish()
-				modelResp, err = a.streamModelResponse(attemptCtx, cfg, cfg.Model, wireMessages, tools, onModelEvent)
+				modelResp, err = a.streamAgentTurn(attemptCtx, cfg, wireMessages, tools, onModelEvent)
 			}()
 			if errors.Is(err, errModelRetryInputChanged) {
 				// A provider retry already spent its retry allowance. Rebuild

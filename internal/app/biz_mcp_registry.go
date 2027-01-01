@@ -473,7 +473,7 @@ func mcpCatalogContent(catalog, exampleID string, canSearch bool) string {
 		content += "Join the server ID (without brackets) and exact tool name with a dot. Example ID: " +
 			html.EscapeString(fmt.Sprintf("%q", exampleID)) + ".\n"
 	}
-	return promptBlock("mcp-tools", "reference-only", content+"\n"+strings.TrimRight(catalog, "\n"))
+	return contextSection("MCP Tools", content+"\n"+strings.TrimRight(catalog, "\n"))
 }
 
 // mcpCatalogFor uses the run's injected tool permissions when available.

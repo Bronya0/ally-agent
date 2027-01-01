@@ -392,7 +392,7 @@ func TestCompactSessionManualAlwaysRunsTheSummaryTier(t *testing.T) {
 	if len(after) != 1 || after[0].Role != openai.ChatMessageRoleUser {
 		t.Fatalf("history after compaction = %#v, want the single summary message", after)
 	}
-	if !strings.Contains(after[0].Content, "<ally-plan-snapshot>") || !strings.Contains(after[0].Content, "收尾前端") {
+	if !strings.Contains(latestPlanSnapshot(after), "收尾前端") {
 		t.Fatalf("the plan snapshot must survive the rewrite: %q", after[0].Content)
 	}
 	if after[0].Content != summary {
@@ -427,13 +427,13 @@ func TestLatestPlanSnapshotSurvivesFurtherCompaction(t *testing.T) {
 	const previous = "Todos:\n- [ ] carry state"
 	const archived = "Todos:\n- [x] carry state"
 	messages := []openai.ChatCompletionMessage{
-		{Role: openai.ChatMessageRoleUser, Content: "Previous summary\n\n" + planSnapshotTagOpen + "\n" + previous + "\n" + planSnapshotTagClose},
+		{Role: openai.ChatMessageRoleUser, Name: summaryName, Content: "Previous summary\n\n" + planSnapshotHeader + "\n" + previous},
 	}
 	if got := latestPlanSnapshot(messages); got != previous {
 		t.Fatalf("plan in prior summary lost: %q", got)
 	}
 	if got := latestPlanSnapshot([]openai.ChatCompletionMessage{encodeFastCompactHistory([]fastCompactEntry{
-		{Role: "user", Content: messages[0].Content},
+		{Role: "user", Name: summaryName, Content: messages[0].Content},
 	})}); got != previous {
 		t.Fatalf("plan in archived prior summary lost: %q", got)
 	}
@@ -461,7 +461,7 @@ func TestLatestCompactUserInputSkipsGeneratedUserMessages(t *testing.T) {
 		{Role: "user", Content: "original request"},
 		{Role: "assistant", Content: "previous response"},
 		latest,
-		{Role: "user", Content: turnNoticeMarker("run-status") + "snapshot\ncontext status"},
+		{Role: noticeRole, Content: turnNoticeMarker("run-status") + "context status"},
 		encodeFastCompactHistory([]fastCompactEntry{{Role: "assistant", Content: "archived"}}),
 	}
 	got, ok := latestCompactUserInput(messages)

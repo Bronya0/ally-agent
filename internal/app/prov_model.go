@@ -939,15 +939,21 @@ func (a *App) streamModelResponse(ctx context.Context, cfg ConfigState, model st
 	if err := checkModelRetryInput(ctx); err != nil {
 		return nil, err
 	}
-	if err := validateAutomaticContext(messages); err != nil {
-		return nil, err
-	}
-	for i := 1; i < len(messages); i++ {
-		if messages[i].Role == legacyopenai.ChatMessageRoleSystem {
+	for i, m := range messages {
+		if m.Role == noticeRole || m.Role == contextRole {
+			return nil, errors.New("unexpected internal record in model request")
+		}
+		if i == 0 {
+			continue
+		}
+		if m.Role == legacyopenai.ChatMessageRoleUser && messages[i-1].Role == legacyopenai.ChatMessageRoleUser {
+			return nil, errors.New("consecutive user messages in model request")
+		}
+		if m.Role == legacyopenai.ChatMessageRoleSystem {
 			return nil, errors.New("a model request can only have one system message, at the beginning")
 		}
 	}
-	result, err := a.streamModelResponseInner(ctx, cfg, model, wireRequestMessages(messages), tools, onEvent)
+	result, err := a.streamModelResponseInner(ctx, cfg, model, messages, tools, onEvent)
 	// Empty successful responses are retried by callers before their normal
 	// accounting path. Preserve any provider-reported spend for that attempt.
 	if err == nil && result != nil && result.Usage != nil && modelResponseStopError(cfg, result) == nil && emptyModelResponseError(result) != nil {

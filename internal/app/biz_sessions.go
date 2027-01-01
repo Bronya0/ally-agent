@@ -258,24 +258,14 @@ func (a *App) reconcileSessionEntries(ctx context.Context, entries []SessionInde
 	return normalizeSessionIndexEntries(entries), changed, nil
 }
 
-// Host-generated inputs have a user role only on the model wire. Keep
-// transcript recovery and user-turn deletion on the same visible ordinals.
+// Keep host-generated notices out of the visible transcript so that
+// transcript recovery and user-turn deletion use the same visible ordinals.
 func isTranscriptContext(m openai.ChatCompletionMessage) bool {
-	if isRequestPrefixMessage(m) || isImageInjectionMessage(&m) {
-		return true
-	}
-	if isCancelledTurnMarker(m) || isIncompleteReplyMarker(m) {
-		return true
-	}
-	id, _, ok := parseTurnNotice(m)
-	return ok && (id == "run-status" || id == delegateNoticeID || id == extraRootsTurnNotice.id)
+	return m.Role == noticeRole || isRequestPrefixMessage(m) || isImageInjectionMessage(&m)
 }
 
 func isCancelledTurnMarker(m openai.ChatCompletionMessage) bool {
-	// ESC is retained for the next model request, not as a user question.
-	// Match the two shipped notices exactly; users may discuss the XML tag.
-	const legacyCancel = "<ally-cancelled>\n上一条提问已被用户取消\n</ally-cancelled>"
-	return m.Role == openai.ChatMessageRoleUser && (m.Content == cancelledTurnMarker().Content || m.Content == legacyCancel)
+	return m.Role == noticeRole && m.Content == cancelledTurnMarker().Content
 }
 
 // LoadSession loads exactly one session snapshot from disk. Legacy model
@@ -1120,7 +1110,7 @@ func historyTranscriptEntries(history []openai.ChatCompletionMessage, keepInterr
 				}
 				continue
 			}
-			if m.Role != openai.ChatMessageRoleUser && m.Role != openai.ChatMessageRoleAssistant {
+			if m.Role != openai.ChatMessageRoleUser && m.Role != openai.ChatMessageRoleAssistant && interruptedReplyOutcome(m) == "" {
 				continue
 			}
 			content := m.Content

@@ -191,7 +191,7 @@ func TestPTCChatThroughMainLoop(t *testing.T) {
 			if !strings.Contains(system, "Program-only tools") || strings.Contains(system, "Plan the next exploration batch before calling tools") || strings.Contains(system, "x-ally-purpose-field") {
 				t.Error("incorrect PTC-specific wire prompt")
 			}
-			if strings.Count(system, `<prompt-block name="ptc-sdk"`) != 1 {
+			if strings.Count(system, "# PTC SDK") != 1 {
 				t.Error("SDK duplicated")
 			}
 		}
@@ -269,15 +269,15 @@ func TestPTCPromptProjectionModeSwitchAndExport(t *testing.T) {
 		t.Fatal("PTC system prefix not stable")
 	}
 	noSystem := withPTCSystemPrompt([]openai.ChatCompletionMessage{{Role: "user", Content: "task"}}, ctx, direct)
-	if len(noSystem) != 2 || noSystem[0].Role != "system" || !strings.Contains(noSystem[0].Content, "ptc-sdk") {
+	if len(noSystem) != 2 || noSystem[0].Role != "system" || !strings.Contains(noSystem[0].Content, "# PTC SDK") {
 		t.Fatal("PTC guidance missing with built-in context disabled")
 	}
 	p, err := a.ExportSessionContext(id, cfg, PTCMode)
-	if err != nil || !strings.Contains(p, "ptc-sdk") || strings.Contains(p, "Plan the next exploration batch before calling tools") {
+	if err != nil || !strings.Contains(p, "# PTC SDK") || strings.Contains(p, "Plan the next exploration batch before calling tools") {
 		t.Fatalf("PTC export incorrect: %v", err)
 	}
 	p, err = a.ExportSessionContext(id, cfg, StandardMode)
-	if err != nil || strings.Contains(p, "ptc-sdk") {
+	if err != nil || strings.Contains(p, "# PTC SDK") {
 		t.Fatalf("Standard export incorrect: %v", err)
 	}
 }

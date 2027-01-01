@@ -61,7 +61,7 @@ func TestSubagentParallelChatAndTargetedCancellation(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		task := req.Messages[2].Content
+		task := req.Messages[1].Content
 		w.Header().Set("Content-Type", "text/event-stream")
 		hasCommand := false
 		for _, tool := range req.Tools {

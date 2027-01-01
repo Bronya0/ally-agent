@@ -33,7 +33,7 @@ flowchart LR
 | 结果信封 | `internal/app/infra_result.go`；模型正文与摘要见 `tool_specs.go` |
 | 批次策略 | `internal/app/orch_batch_policy.go` |
 
-本地内容搜索统一通过 `command` 执行 `rg`；内置 `grep` 已移除。本地命令和后台服务在执行前拒绝 `grep` / `egrep` / `fgrep`，返回 `E_COMMAND_BLOCKED`。英文用法由 `ContentSearchRule` 与 `ContentSearchGuidance` 提供，主对话和子代理共用定位与批量读取规则。远端通过 `remote_run_command` 默认使用 `grep`；仅在已知服务器安装了 `rg` 时使用它，不为搜索额外探测或安装。本地 `command` 与后台 `service` 都优先使用 Ally 可执行文件旁的 `tools/rg` 和 `tools/fd`（Windows 带 `.exe` 后缀）：有可执行的随包版才把该目录置于命令的 `PATH` 最前，否则保持原有顺序并回退到系统版。不会修改系统 `PATH`。本地 `command` 自带随包的 `fd` 和 ripgrep（`rg`），按需直接使用，不依赖用户自行安装的版本；前置 `user` 的 `platform` 块说明这一点。
+本地内容搜索统一通过 `command` 执行 `rg`；内置 `grep` 已移除。本地命令和后台服务在执行前拒绝 `grep` / `egrep` / `fgrep`，返回 `E_COMMAND_BLOCKED`。英文用法由 `ContentSearchRule` 与 `ContentSearchGuidance` 提供，主对话和子代理共用定位与批量读取规则。远端通过 `remote_run_command` 默认使用 `grep`；仅在已知服务器安装了 `rg` 时使用它，不为搜索额外探测或安装。本地 `command` 与后台 `service` 都优先使用 Ally 可执行文件旁的 `tools/rg` 和 `tools/fd`（Windows 带 `.exe` 后缀）：有可执行的随包版才把该目录置于命令的 `PATH` 最前，否则保持原有顺序并回退到系统版。不会修改系统 `PATH`。本地 `command` 自带随包的 `fd` 和 ripgrep（`rg`），按需直接使用，不依赖用户自行安装的版本；`system` 的 `## Environment` 分区说明这一点。
 
 本地 `command` 每次在主工作区根目录启动 shell，根目录下直接执行命令即可；进入子目录用 `cd`，切目录只影响本次调用。工具没有 `cwd` 参数，围栏解析相对目标也以工作区根为基准。
 
@@ -75,7 +75,7 @@ func functionTool(name, desc string, params map[string]any) openai.Tool {  // :4
 
 主会话首次请求固定内置工具集合。主代理和子代理共用内置工具定义，包括同一个 `fetch` 工具，支持读取网页、请求 API 和下载文件。子代理和定时任务按各自获得的工具集合执行。LLM 定时任务不提供 `ask`、`subagent` 或 `scheduled_task`；普通会话仍可派发子代理。交互式子代理额外受「子代理工具」设置限制：`ask` 只向主代理转交问题，`skill` 按冻结清单加载；不开放嵌套派活、父会话计划或共享后台服务。主代理不调用 `wait` 或轮询来等子代理，宿主会转交需要处理的更新；`status` 仍可按需查看进度。MCP 启停与刷新保持协议工具声明稳定。管理器分页读取服务端的原始工具定义，连接恢复或收到列表变更通知后按服务器更新。
 
-MCP 目录按服务器和工具名排序。「上下文加载 → MCP 工具清单」开启且 ToolExec 可用时，目录随请求放在前置 `user` 的 `mcp-tools` 子块，不进入聊天历史。会话内复用同一快照，成功压缩后重建。关闭清单不停止连接、不改变工具权限；目录和系统前缀共用自动加载总预算，超限拒发而不静默隐藏工具。用 `ToolSearch({"query":["github.search_repositories","mysql.list_tables"]})` 按需取完整定义。每项是精确 `server_id.tool_name` 或服务器 ID，后者展开该服务器已启用工具；按请求顺序分页，每页最多 20 项、64KiB JSON，`nextOffset` 非零时用相同 query 和该 offset 继续。单个超大定义返回明确错误，不截断 Schema。页面只复制本页定义；查询读取当前本地注册表，不固定跨页版本。没有模糊匹配，不确定名字就看目录。已知参数时可以直接用 `ToolExec({"name":"mysql.list_tables","arguments":{}})`。执行时检查目标是否仍可用，并按当前服务端 InputSchema 校验。工具名区分大小写，服务器 ID 中的点转义为 `%2E`。
+MCP 目录按服务器和工具名排序。「上下文加载 → MCP 工具清单」开启且 ToolExec 可用时，目录随请求放在 `system` 参考资料的 `## MCP Tools` 分区，不进入聊天历史。会话内复用同一快照，成功压缩后重建。关闭清单不停止连接、不改变工具权限；目录和系统前缀共用自动加载总预算，超限拒发而不静默隐藏工具。用 `ToolSearch({"query":["github.search_repositories","mysql.list_tables"]})` 按需取完整定义。每项是精确 `server_id.tool_name` 或服务器 ID，后者展开该服务器已启用工具；按请求顺序分页，每页最多 20 项、64KiB JSON，`nextOffset` 非零时用相同 query 和该 offset 继续。单个超大定义返回明确错误，不截断 Schema。页面只复制本页定义；查询读取当前本地注册表，不固定跨页版本。没有模糊匹配，不确定名字就看目录。已知参数时可以直接用 `ToolExec({"name":"mysql.list_tables","arguments":{}})`。执行时检查目标是否仍可用，并按当前服务端 InputSchema 校验。工具名区分大小写，服务器 ID 中的点转义为 `%2E`。
 
 ## 三、分发层：`executeTool` 是唯一入口
 

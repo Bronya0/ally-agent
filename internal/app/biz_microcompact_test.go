@@ -1100,7 +1100,7 @@ func TestMainRunOffersMicrocompactAtTheIntervalMidTask(t *testing.T) {
 	for i, request := range requests {
 		var notices int
 		for _, m := range request.Messages {
-			if id, _, ok := parseTurnNotice(m); ok && id == microcompactName {
+			if strings.Contains(m.Content, turnNoticeMarker(microcompactName)) {
 				notices++
 			}
 		}
@@ -1114,7 +1114,7 @@ func TestMainRunOffersMicrocompactAtTheIntervalMidTask(t *testing.T) {
 	}
 	stored, _ := a.readHistoryFromDisk(session)
 	for _, m := range stored {
-		if id, _, ok := parseTurnNotice(m); ok && id == microcompactName {
+		if strings.Contains(m.Content, turnNoticeMarker(microcompactName)) {
 			t.Fatal("microcompact notice entered the saved history")
 		}
 	}
@@ -1155,7 +1155,7 @@ func TestMainRunMicrocompactNoticeFollowsWireToolList(t *testing.T) {
 			}
 			var notice bool
 			for _, message := range requests[0].Messages {
-				if id, _, ok := parseTurnNotice(message); ok && id == microcompactName {
+				if strings.Contains(message.Content, turnNoticeMarker(microcompactName)) {
 					notice = true
 				}
 			}
@@ -1242,7 +1242,7 @@ func TestMainRunMicrocompactNoticeSurvivesRejectedRequests(t *testing.T) {
 			for i, req := range sent {
 				notices := 0
 				for _, m := range req.Messages {
-					if id, _, ok := parseTurnNotice(m); ok && id == microcompactName {
+					if strings.Contains(m.Content, turnNoticeMarker(microcompactName)) {
 						notices++
 					}
 				}
@@ -1255,7 +1255,7 @@ func TestMainRunMicrocompactNoticeSurvivesRejectedRequests(t *testing.T) {
 				}
 			}
 			for _, m := range a.loadSessionHistoryCopy(session) {
-				if id, _, ok := parseTurnNotice(m); ok && id == microcompactName {
+				if strings.Contains(m.Content, turnNoticeMarker(microcompactName)) {
 					t.Fatal("transient reminder entered history")
 				}
 			}

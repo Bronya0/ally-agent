@@ -1854,23 +1854,16 @@ func TestAnthropicInterleavedThinkingBeta(t *testing.T) {
 	}
 }
 
-func TestBuildAnthropicMessagesKeepsUserContextInSeparateContentBlocks(t *testing.T) {
+func TestAnthropicKeepsReferencesInSystem(t *testing.T) {
 	const rules, preload, question = "base system prompt", "project background", "user question"
-	system, messages := buildAnthropicMessages([]legacyopenai.ChatCompletionMessage{
-		{Role: legacyopenai.ChatMessageRoleSystem, Content: rules},
-		newRequestContextMessage(preload),
-		{Role: legacyopenai.ChatMessageRoleUser, Content: question},
-	}, nil, true)
-	if system != rules {
-		t.Fatalf("system = %q, want %q", system, rules)
+	system, messages := buildAnthropicMessages(buildModelMessages([]legacyopenai.ChatCompletionMessage{
+		{Role: "system", Content: rules}, newRequestContextMessage(preload), {Role: "user", Content: question},
+	}), nil, true)
+	if system != rules+promptBlockGap+referenceHeader+preload || len(messages) != 1 || messages[0].Role != anthropic.MessageParamRoleUser || len(messages[0].Content) != 1 {
+		t.Fatalf("unexpected system or user turns: %q %#v", system, messages)
 	}
-	if len(messages) != 1 || messages[0].Role != anthropic.MessageParamRoleUser || len(messages[0].Content) != 2 {
-		t.Fatalf("expected one user turn with two content blocks, got %#v", messages)
-	}
-	for i, want := range []string{preload, question} {
-		if block := messages[0].Content[i].OfText; block == nil || block.Text != want {
-			t.Fatalf("user block %d = %+v, want %q", i, block, want)
-		}
+	if block := messages[0].Content[0].OfText; block == nil || block.Text != question {
+		t.Fatalf("bad user block: %+v", block)
 	}
 }
 
