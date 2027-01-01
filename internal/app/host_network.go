@@ -23,8 +23,7 @@ import (
 	"time"
 )
 
-// networkEventSink publishes Agent events to the headless API's SSE and polling
-// routes. The owning HTTP server is created and shut down by RunHeadless.
+// networkEventSink publishes events for the headless API or the desktop LAN listener.
 type networkEventSink struct {
 	instance string
 	done     <-chan struct{} // host shutdown closes active SSE requests
@@ -187,6 +186,26 @@ func (s *networkEventSink) Emit(name string, payload any) {
 				if compact, err := json.Marshal(metadata); err == nil && len(compact) <= maxNetworkPayloadBytes {
 					raw = compact
 				}
+			}
+		}
+	}
+	// Large edits and tool results must not erase the tool's purpose, slot
+	// or timing. Only parse complete arguments, never partial stream deltas.
+	if size := len(raw); size > maxNetworkPayloadBytes && (name == "tool:start" || name == "tool:update" || name == "tool:result") {
+		if event, ok := payload.(map[string]any); ok {
+			meta := maps.Clone(event)
+			if args, ok := meta["args"].(string); ok && meta["argsStreaming"] != true {
+				tool, _ := meta["name"].(string)
+				field, _ := meta["purposeField"].(string)
+				if purpose := toolArgsPurpose(tool, args, field); purpose != "" {
+					meta["purpose"] = purpose
+				}
+			}
+			delete(meta, "args")
+			delete(meta, "result")
+			meta["truncated"], meta["size"] = true, size
+			if compact, err := json.Marshal(meta); err == nil && len(compact) <= maxNetworkPayloadBytes {
+				raw = compact
 			}
 		}
 	}

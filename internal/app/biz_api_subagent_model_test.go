@@ -32,11 +32,13 @@ func TestAPISendMessageRoutesSubagentModel(t *testing.T) {
 			rec, payload := apiRequest(t, handler, "POST", "/api/v1/sessions", token, `{"title":"s"}`)
 			sessionID := apiRequireOK(t, rec, payload)["id"].(string)
 			path := "/api/v1/sessions/" + sessionID + "/messages"
+			wantEffort := "low"
 			body := `{"message":"Delegate a review"}`
 			if mode == "explicit" {
 				rec, payload := apiRequest(t, handler, "GET", "/api/v1/models", token, "")
 				models := apiRequireOK(t, rec, payload)["models"].([]any)
-				body = fmt.Sprintf(`{"message":"Delegate a review","modelId":%q,"subagentModelId":%q}`, models[0].(map[string]any)["modelId"], models[1].(map[string]any)["modelId"])
+				wantEffort = "medium"
+				body = fmt.Sprintf(`{"message":"Delegate a review","reasoningEffort":"medium","modelId":%q,"subagentModelId":%q}`, models[0].(map[string]any)["modelId"], models[1].(map[string]any)["modelId"])
 			}
 			rec, payload = apiRequest(t, handler, "POST", path, token, body)
 			apiRequireOK(t, rec, payload)
@@ -65,7 +67,7 @@ func TestAPISendMessageRoutesSubagentModel(t *testing.T) {
 				t.Fatalf("requests (main, child) = (%d, %d), want (%d, %d)", len(mainRequests), len(childRequests), wantMain, wantChild)
 			}
 			for _, r := range mainRequests {
-				if r.Model != mainModel.Model || r.Authorization != "Bearer main-key" || r.ReasoningEffort != "low" {
+				if r.Model != mainModel.Model || r.Authorization != "Bearer main-key" || r.ReasoningEffort != wantEffort {
 					t.Fatal("main request used different model settings")
 				}
 			}
@@ -78,7 +80,7 @@ func TestAPISendMessageRoutesSubagentModel(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if cfg.LastUsedModel == nil || *cfg.LastUsedModel != activeID || cfg.LastSubagentModel == nil || *cfg.LastSubagentModel != desktopDefault {
+			if cfg.Models[0].ReasoningEffort != "low" || cfg.LastUsedModel == nil || *cfg.LastUsedModel != activeID || cfg.LastSubagentModel == nil || *cfg.LastSubagentModel != desktopDefault {
 				t.Fatal("per-run model selection changed the defaults")
 			}
 		})
@@ -97,6 +99,9 @@ func TestAPISendMessageValidatesSubagentModelID(t *testing.T) {
 	}{
 		{`{"message":"review","modelId":"unknown"}`, 404},
 		{`{"message":"review","subagentModelId":"unknown"}`, 404},
+		{`{"message":"review","reasoningEffort":"invalid"}`, 400},
+		{`{"message":"review","reasoningEffort":null}`, 400},
+		{`{"message":"review","reasoningEffort":""}`, 400},
 		{`{"message":"review","modelId":null}`, 400},
 		{`{"message":"review","subagentModelId":""}`, 400},
 		{`{"message":"review","SubagentModelId":"x"}`, 400},

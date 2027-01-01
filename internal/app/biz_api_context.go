@@ -57,7 +57,12 @@ func (a *App) apiStableSessionSnapshot(w http.ResponseWriter, id string) (apiSes
 }
 
 func (a *App) apiHandleSessionContext(w http.ResponseWriter, r *http.Request) {
-	snapshot, ok := a.apiLoadSession(w, r.PathValue("id"))
+	id := r.PathValue("id")
+	if ws, ok := a.lookupSessionWorkspaceOverride(id); ok {
+		apiWriteOK(w, a.GetContextBreakdown(id, ws.workspace))
+		return
+	}
+	snapshot, ok := a.apiLoadSession(w, id)
 	if !ok {
 		return
 	}

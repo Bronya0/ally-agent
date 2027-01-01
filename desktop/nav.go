@@ -78,6 +78,8 @@ func (a *desktop) refreshPage(page string) {
 		a.loadSettings()
 		if a.settings.Tab == "API" {
 			a.loadAPIService()
+		} else if a.settings.Tab == "Web 端" {
+			a.updateWeb(nil)
 		}
 	case "mcp":
 		a.refreshMCPAll()

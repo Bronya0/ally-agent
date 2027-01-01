@@ -68,3 +68,26 @@ func TestAPIRefreshUpdatesMountedStatusWithoutReplacingDraftInput(t *testing.T) 
 		t.Fatalf("refresh dropped the draft, focus or new address: %v", tt.Texts())
 	}
 }
+
+func TestAPIRunInputsPreserveLocalDraftAndOtherTab(t *testing.T) {
+	first, second := &conversation{ID: "a"}, &conversation{ID: "b"}
+	a := &desktop{tabs: []*conversation{first, second}}
+	first.setDraft("local draft")
+	a.applyEvent("run:start", map[string]any{"sessionId": "a", "runId": "one", "api": true, "input": "from phone"})
+	a.applyEvent("run:queued", map[string]any{"sessionId": "a", "runId": "old", "input": "stale"})
+	a.applyEvent("run:queued", map[string]any{"sessionId": "a", "runId": "one", "input": "follow-up"})
+	if !first.Busy || first.draftValue().Peek() != "local draft" || len(first.Messages) != 2 || first.Messages[0]["content"] != "from phone" || first.Messages[1]["content"] != "follow-up" {
+		t.Fatalf("incorrect draft or remote input routing: %+v", first.Messages)
+	}
+	if second.Busy || len(second.Messages) != 0 {
+		t.Fatal("remote input changed the other tab")
+	}
+	second.setDraft("cached draft")
+	a.tabs = a.tabs[:1]
+	a.rememberSession(second)
+	a.applyEvent("run:start", map[string]any{"sessionId": "b", "runId": "two", "api": true, "input": "cached input"})
+	a.applyEvent("run:stream", map[string]any{"sessionId": "b", "runId": "two", "content": "reply"})
+	if !second.Busy || second.draftValue().Peek() != "cached draft" || len(second.Messages) != 2 || second.Messages[1]["content"] != "reply" {
+		t.Fatalf("cached tab lost draft or remote conversation: %+v", second.Messages)
+	}
+}

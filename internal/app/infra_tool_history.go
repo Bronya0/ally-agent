@@ -68,21 +68,26 @@ const maxToolHistoryPurposeBytes = 512
 // Captured at the producer boundary, before bodies are discarded on disk.
 // Never discover batch headers by scanning arbitrary file/command/MCP output.
 type toolHistoryMetadata struct {
-	Purpose string `json:"purpose,omitempty"`
-	Headers string `json:"headers,omitempty"`
-	Status  string `json:"status,omitempty"`
+	DurationMS int64  `json:"durationMs,omitempty"`
+	Purpose    string `json:"purpose,omitempty"`
+	Headers    string `json:"headers,omitempty"`
+	Status     string `json:"status,omitempty"`
 }
 
 func toolHistoryPurpose(call openai.ToolCall, field string) string {
+	return toolArgsPurpose(call.Function.Name, call.Function.Arguments, field)
+}
+
+func toolArgsPurpose(name, arguments, field string) string {
 	if field == "" {
-		if isMcpToolFunctionName(call.Function.Name) {
+		if isMcpToolFunctionName(name) {
 			return ""
 		}
 		field = "purpose"
 	}
 	var args map[string]json.RawMessage
 	var purpose string
-	if json.Unmarshal([]byte(call.Function.Arguments), &args) == nil {
+	if json.Unmarshal([]byte(arguments), &args) == nil {
 		_ = json.Unmarshal(args[field], &purpose)
 	}
 	return strings.Clone(utf8Prefix(strings.TrimSpace(purpose), maxToolHistoryPurposeBytes))

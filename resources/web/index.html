@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+  <meta name="color-scheme" content="light dark">
+  <title>Ally</title>
+  <link rel="icon" href="/icon.png">
+  <link rel="stylesheet" href="/style.css">
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <form id="login" autocomplete="off">
+    <img src="/icon.png" width="56" height="56" alt="">
+    <h1>连接 Ally</h1>
+    <p>请先核对电脑上「设置 → Web 端」的证书指纹，再输入 API Token。</p>
+    <input id="token" type="password" aria-label="API Token" placeholder="API Token" autocomplete="off" required>
+    <button class="primary">连接</button>
+    <small>仅在此页面打开期间保留凭据</small>
+    <p id="loginError" role="alert"></p>
+  </form>
+  <main hidden>
+    <header>
+      <button id="menu" aria-label="会话列表"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h14M3 18h10"/></svg></button>
+      <div class="grow"><strong id="title"></strong><small id="workspace"></small></div>
+      <button id="active" aria-label="正在工作"></button>
+      <button id="new" aria-label="新建会话"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
+    </header>
+    <div id="offline" role="status" hidden>连接中断，正在重连…</div>
+    <section id="chat" aria-label="对话">
+      <div id="history"></div>
+      <div id="live"></div>
+      <div id="status" role="status"></div>
+    </section>
+    <footer>
+      <button id="bottom" aria-label="回到底部" hidden><svg viewBox="0 0 24 24"><path d="M12 4v16m-7-7 7 7 7-7"/></svg></button>
+      <button id="ask" class="primary" hidden>等待你的回答</button>
+      <button id="plan" hidden></button>
+      <div id="composer">
+        <textarea rows="1" id="draft" aria-label="任务" placeholder="给 Ally 安排任务…"></textarea>
+        <div class="row">
+          <button id="model" class="picker"></button>
+          <button id="effort" class="picker"></button>
+          <span class="grow"></span>
+          <button id="stop" aria-label="终止任务"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>终止</button>
+          <button id="send" aria-label="发送"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+        </div>
+      </div>
+      <div class="row" id="meta">
+        <button id="context"></button>
+        <button id="ssh"></button>
+        <span class="grow"></span>
+        <button id="logout">断开</button>
+      </div>
+    </footer>
+  </main>
+  <dialog id="sheet" aria-labelledby="heading">
+    <header><h2 class="grow" id="heading"></h2><button aria-label="关闭" id="close"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></svg></button></header>
+    <div id="panel"></div>
+  </dialog>
+  <div id="toast" role="alert" hidden></div>
+</body>
+</html>

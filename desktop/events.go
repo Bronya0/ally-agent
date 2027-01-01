@@ -228,6 +228,11 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 	}
 
 	switch name {
+	case "sessions:index-changed":
+		if a.core != nil && a.win != nil {
+			go a.publishSavedSessionIndex()
+		}
+		return
 	case "heartbeat:update":
 		a.refreshHeartbeat()
 		return
@@ -284,9 +289,12 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		}
 	}
 	if t == nil {
-		// No tab for this session: it runs in the background, so there is no
-		// surface for its progress and nothing to report.
-		return
+		// Reopening a cached tab reuses its transcript and draft. Keep that copy
+		// current if an API client starts a run while the tab is closed.
+		t = a.openSessions[str(p, "sessionId")]
+		if t == nil || !(name == "run:start" && boolOf(p, "api") || t.Busy && t.RunID != "" && t.RunID == str(p, "runId")) {
+			return
+		}
 	}
 	// finishRun releases the session before dispatching its terminal event.
 	// An API successor can already own this tab, including its retry notice.
@@ -328,7 +336,14 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		if raw, err := json.Marshal(p["plan"]); err == nil && json.Unmarshal(raw, &steps) == nil {
 			ui.setPlan(steps, true)
 		}
+	case "run:queued":
+		if t.RunID == str(p, "runId") {
+			appendAPIInput(t, p)
+		}
 	case "run:start":
+		if boolOf(p, "api") {
+			appendAPIInput(t, p)
+		}
 		a.removePendingDelegateNotice(t)
 		ui.WaitingChildren, ui.ParentInterrupted = false, false
 		ui.attempt = nil
@@ -1485,4 +1500,14 @@ func (a *desktop) ensureSSHWorkspaceLoaded(workspace string) {
 	}, func() {
 		a.win.Update(func() { delete(a.sshRefreshPending, workspace) })
 	})
+}
+
+// The desktop composer already inserts its own messages. Only remote API
+// inputs need to be inserted here, leaving the local unsent draft alone.
+func appendAPIInput(t *conversation, p map[string]any) {
+	if input := str(p, "input"); input != "" {
+		invalidateChatSearch(t)
+		t.finishChatBody()
+		t.Messages = append(t.Messages, map[string]any{"role": "user", "content": input})
+	}
 }

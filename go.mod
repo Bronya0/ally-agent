@@ -25,6 +25,7 @@ require (
 	github.com/santhosh-tekuri/jsonschema/v6 v6.0.3
 	github.com/sashabaranov/go-openai v1.44.0
 	github.com/sergi/go-diff v1.4.5
+	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	github.com/tidwall/gjson v1.22.2
 	github.com/zalando/go-keyring v0.2.9
 	go.yaml.in/yaml/v4 v4.0.0

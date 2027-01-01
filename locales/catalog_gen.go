@@ -6228,13 +6228,13 @@ func (msgs Messages) Ui63b9f7d618dc() string {
 	return Catalog.Format(msgs.locale, "ui_63b9f7d618dc", nil)
 }
 
-// Ui2b6c116728ae says "Controls the desktop API. This choice persists across restarts. Headless mode always enables the API."
+// Ui2b6c116728ae says "Disabling the API or changing its port or token stops web access. Headless mode always enables the API."
 // in the language the app shows.
 func Ui2b6c116728ae() string {
 	return Catalog.Say("ui_2b6c116728ae", nil)
 }
 
-// Ui2b6c116728ae says "Controls the desktop API. This choice persists across restarts. Headless mode always enables the API."
+// Ui2b6c116728ae says "Disabling the API or changing its port or token stops web access. Headless mode always enables the API."
 // in the language of msgs.
 func (msgs Messages) Ui2b6c116728ae() string {
 	return Catalog.Format(msgs.locale, "ui_2b6c116728ae", nil)
@@ -22234,4 +22234,124 @@ func UiE8b86f67d0f3() string {
 // in the language of msgs.
 func (msgs Messages) UiE8b86f67d0f3() string {
 	return Catalog.Format(msgs.locale, "ui_e8b86f67d0f3", nil)
+}
+
+// UiWeb says "Web"
+// in the language the app shows.
+func UiWeb() string {
+	return Catalog.Say("ui_web", nil)
+}
+
+// UiWeb says "Web"
+// in the language of msgs.
+func (msgs Messages) UiWeb() string {
+	return Catalog.Format(msgs.locale, "ui_web", nil)
+}
+
+// UiWebEnabled says "Enable web access"
+// in the language the app shows.
+func UiWebEnabled() string {
+	return Catalog.Say("ui_web_enabled", nil)
+}
+
+// UiWebEnabled says "Enable web access"
+// in the language of msgs.
+func (msgs Messages) UiWebEnabled() string {
+	return Catalog.Format(msgs.locale, "ui_web_enabled", nil)
+}
+
+// UiWebScope says "Use Ally on your phone over a trusted LAN. Anyone with the token can read chats, run tasks and grant SSH access."
+// in the language the app shows.
+func UiWebScope() string {
+	return Catalog.Say("ui_web_scope", nil)
+}
+
+// UiWebScope says "Use Ally on your phone over a trusted LAN. Anyone with the token can read chats, run tasks and grant SSH access."
+// in the language of msgs.
+func (msgs Messages) UiWebScope() string {
+	return Catalog.Format(msgs.locale, "ui_web_scope", nil)
+}
+
+// UiWebRuntime says "Until Ally exits. Starts the local API if needed, shares its port and token, and restores its previous state when dis…"
+// in the language the app shows.
+func UiWebRuntime() string {
+	return Catalog.Say("ui_web_runtime", nil)
+}
+
+// UiWebRuntime says "Until Ally exits. Starts the local API if needed, shares its port and token, and restores its previous state when dis…"
+// in the language of msgs.
+func (msgs Messages) UiWebRuntime() string {
+	return Catalog.Format(msgs.locale, "ui_web_runtime", nil)
+}
+
+// UiWebAddress says "LAN address"
+// in the language the app shows.
+func UiWebAddress() string {
+	return Catalog.Say("ui_web_address", nil)
+}
+
+// UiWebAddress says "LAN address"
+// in the language of msgs.
+func (msgs Messages) UiWebAddress() string {
+	return Catalog.Format(msgs.locale, "ui_web_address", nil)
+}
+
+// UiWebNetwork says "Listens only on the selected IPv4 address. Only devices on this subnet can connect via HTTPS."
+// in the language the app shows.
+func UiWebNetwork() string {
+	return Catalog.Say("ui_web_network", nil)
+}
+
+// UiWebNetwork says "Listens only on the selected IPv4 address. Only devices on this subnet can connect via HTTPS."
+// in the language of msgs.
+func (msgs Messages) UiWebNetwork() string {
+	return Catalog.Format(msgs.locale, "ui_web_network", nil)
+}
+
+// UiWebMissing says "No LAN IPv4 address found. Connect to the network and refresh."
+// in the language the app shows.
+func UiWebMissing() string {
+	return Catalog.Say("ui_web_missing", nil)
+}
+
+// UiWebMissing says "No LAN IPv4 address found. Connect to the network and refresh."
+// in the language of msgs.
+func (msgs Messages) UiWebMissing() string {
+	return Catalog.Format(msgs.locale, "ui_web_missing", nil)
+}
+
+// UiWebCopy says "Copy address"
+// in the language the app shows.
+func UiWebCopy() string {
+	return Catalog.Say("ui_web_copy", nil)
+}
+
+// UiWebCopy says "Copy address"
+// in the language of msgs.
+func (msgs Messages) UiWebCopy() string {
+	return Catalog.Format(msgs.locale, "ui_web_copy", nil)
+}
+
+// UiWebToken says "Copy API token"
+// in the language the app shows.
+func UiWebToken() string {
+	return Catalog.Say("ui_web_token", nil)
+}
+
+// UiWebToken says "Copy API token"
+// in the language of msgs.
+func (msgs Messages) UiWebToken() string {
+	return Catalog.Format(msgs.locale, "ui_web_token", nil)
+}
+
+// UiWebCert says "The QR code contains only the address. A new self-signed certificate is generated each time you enable web access. Ve…"
+// in the language the app shows.
+func UiWebCert() string {
+	return Catalog.Say("ui_web_cert", nil)
+}
+
+// UiWebCert says "The QR code contains only the address. A new self-signed certificate is generated each time you enable web access. Ve…"
+// in the language of msgs.
+func (msgs Messages) UiWebCert() string {
+	return Catalog.Format(msgs.locale, "ui_web_cert", nil)
 }

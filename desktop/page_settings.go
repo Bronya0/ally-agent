@@ -28,6 +28,7 @@ var settingsSections = [...]struct {
 	{"高级", "", "toolbox", true, (*desktop).settingsAdvanced},
 	{"网络", "", "network", false, func(a *desktop) { a.viewRegion("settings-network", a.settingsNetwork) }},
 	{"API", "", "code", false, (*desktop).settingsAPI},
+	{"Web 端", "", "network", false, (*desktop).settingsWeb},
 	{"无头模式", "", "terminal", false, (*desktop).settingsHeadless},
 	{"安全围栏", "安全", "shield", false, (*desktop).settingsFence},
 	{"版本亮点", "版本", "history", false, (*desktop).settingsReleaseNotes},
@@ -126,6 +127,8 @@ func (a *desktop) selectSettingsSection(section string) {
 	switch section {
 	case "API":
 		a.loadAPIService()
+	case "Web 端":
+		a.updateWeb(nil)
 	case "网络":
 		if a.configDraft.ProxyMode == "system" {
 			a.detectProxy()
@@ -880,7 +883,7 @@ func (a *desktop) settingsAPI() {
 	api := &a.settings.api
 	busy := func() bool { return api.view.signal().Get().busy }
 	a.settingsCard("settings-api", locales.Text("API 服务"), locales.Text("仅监听 127.0.0.1，供本机工具调用；请求需带 Bearer Token。"), func() {
-		a.settingsRow("api-enabled", locales.Text("启用 API 服务"), locales.Text("控制桌面版 API，重启后记住此选择。无头模式始终启用 API。"), 40, func() ui.Element {
+		a.settingsRow("api-enabled", locales.Text("启用 API 服务"), locales.Text("关闭 API 或更换端口、Token 会关闭 Web 端。无头模式始终启用 API。"), 40, func() ui.Element {
 
 			return ui.Box().Children(func() {
 				ui.DynamicOn(func() bool { return api.view.signal().Get().enabled }, func(enabled bool) {

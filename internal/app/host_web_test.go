@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: GPL-3.0-only
+package app
+
+import (
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+func TestWebAccessBoundary(t *testing.T) {
+	a := newApiTestApp(t)
+	model := ModelConfig{ProviderName: "test", Model: "test", BaseURL: "https://example.test/private-gateway", ReasoningEffort: "high"}
+	a.config.Models = []ModelConfig{model}
+	id := identityOfModel(model)
+	a.config.LastUsedModel = &id
+	const addr = "192.168.9.2:47821"
+	const token = "only-for-web-tests"
+	sink, err := newNetworkEventSink(addr, token, 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.webHandler(addr, netip.MustParsePrefix("192.168.9.2/24"), sink)
+	for _, tc := range []struct {
+		method, path, auth string
+		want               int
+	}{
+		{"GET", "/", "", 200}, {"GET", "/app.js", "", 200}, {"GET", "/style.css", "", 200},
+		{"GET", "/api/v1/sessions", "", 401}, {"GET", "/api/v1/events?token=" + token, "", 401},
+		{"GET", "/api/v1/models", token, 200}, {"GET", "/api/v1/models", "wrong", 401}, {"GET", "/api/v1/sessions?indexOnly=true", token, 200},
+		{"GET", "/api/v1/settings", token, 404}, {"POST", "/api/v1/models", token, 405},
+		{"DELETE", "/api/v1/sessions/x", token, 405}, {"PUT", "/api/v1/mcp/config", token, 404},
+		{"GET", "/generated-images/secret", token, 404},
+	} {
+		r := httptest.NewRequest(tc.method, "https://"+addr+tc.path, nil)
+		r.RemoteAddr = "192.168.9.4:3333"
+		if tc.auth != "" {
+			r.Header.Set("Authorization", "Bearer "+tc.auth)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if tc.path == "/api/v1/models" && tc.want == 200 {
+			body := w.Body.String()
+			if strings.Contains(body, "private-gateway") || strings.Count(body, `"reasoningEffort":"high"`) != 2 {
+				t.Errorf("incorrect LAN model projection: %s", body)
+			}
+		}
+		if w.Code != tc.want || strings.Contains(w.Body.String(), token) || w.Header().Get("Content-Security-Policy") == "" {
+			t.Errorf("%s %s: unexpected web response %d", tc.method, r.URL.Path, w.Code)
+		}
+	}
+	for _, bad := range []string{"cleartext", "host", "origin", "peer"} {
+		r := httptest.NewRequest("GET", "https://"+addr+"/api/v1/models", nil)
+		r.RemoteAddr = "192.168.9.4:3333"
+		r.Header.Set("Authorization", "Bearer "+token)
+		switch bad {
+		case "cleartext":
+			r.TLS = nil
+		case "host":
+			r.Host = "other.invalid"
+		case "origin":
+			r.Header.Set("Origin", "https://other.invalid")
+		case "peer":
+			r.RemoteAddr = "192.168.8.4:3333"
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != 403 {
+			t.Errorf("%s accepted: %d", bad, w.Code)
+		}
+	}
+}
+
+func TestWebTLSAndAPILifecycle(t *testing.T) {
+	a := newApiTestApp(t)
+	t.Setenv("ALLY_DATA_DIR", a.AppDataDir())
+	probe := httptest.NewUnstartedServer(nil)
+	port := probe.Listener.Addr().(*net.TCPAddr).Port
+	probe.Close()
+	if err := saveApiSettings(apiSettings{Port: port}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SetWebServiceEnabled(true, "0.0.0.0"); err == nil {
+		t.Fatal("accepted wildcard")
+	}
+	// Exercise the real TLS listener without opening a port on the LAN.
+	network := netip.MustParsePrefix("192.168.9.2/24")
+	var endpoint string
+	start := func() {
+		t.Helper()
+		apiSvc.opMu.Lock()
+		defer apiSvc.opMu.Unlock()
+		if err := a.startWebLocked(network, func(_, _ string) (net.Listener, error) {
+			l, err := net.Listen("tcp4", "127.0.0.1:0")
+			if err == nil {
+				endpoint = l.Addr().String()
+			}
+			return l, err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	start()
+	saved := mustLoadApiSettings(t)
+	sink := a.webEvents.Load()
+	if saved.Enabled || saved.Token == "" || sink == nil || sink.token != saved.Token || !runningApiServiceState().Enabled {
+		t.Fatal("temporary API did not share authentication and preserve preference")
+	}
+	leaf, err := x509.ParseCertificate(apiSvc.web.server.TLSConfig.Certificates[0].Certificate[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(leaf)
+	conn, err := tls.Dial("tcp", endpoint, &tls.Config{RootCAs: roots, ServerName: network.Addr().String()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := conn.ConnectionState()
+	conn.Close()
+	if state.Version != tls.VersionTLS13 || fmt.Sprintf("%X", sha256.Sum256(state.PeerCertificates[0].Raw)) != a.GetWebServiceState().Fingerprint {
+		t.Fatal("unexpected TLS version or certificate")
+	}
+	a.emit("service:update", map[string]any{"name": "private"})
+	a.emit("run:stream", map[string]any{"sessionId": "s", "content": "hi"})
+	events, _ := sink.ring.since(0)
+	if len(events) != 1 || events[0].Name != "run:stream" {
+		t.Fatalf("unexpected events: %v", events)
+	}
+	if err := a.SetWebServiceEnabled(false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if runningApiServiceState().Enabled || a.webEvents.Load() != nil {
+		t.Fatal("temporary listener survived disable")
+	}
+	if _, err := a.SetApiServiceEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	start()
+	if err := a.SetWebServiceEnabled(false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !runningApiServiceState().Enabled {
+		t.Fatal("independent API stopped")
+	}
+	start()
+	old := a.webEvents.Load()
+	if _, err := a.SaveApiSettings(ApiSettingsRequest{Port: port}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-old.done:
+	default:
+		t.Fatal("old stream survived token rotation")
+	}
+	if a.webEvents.Load() != nil || !runningApiServiceState().Enabled {
+		t.Fatal("wrong listeners after token rotation")
+	}
+}
+
+func TestWebOversizedToolKeepsDescriptionAndTiming(t *testing.T) {
+	sink, err := newNetworkEventSink("192.168.9.2:47821", "only-for-web-tests", 8)
+	if err != nil {
+		t.Fatal(err)
+	}
+	large := strings.Repeat("x", maxNetworkPayloadBytes)
+	sink.Emit("tool:update", map[string]any{"name": "edit", "toolCallId": "e", "args": `{"purpose":"fix","content":"` + large + `"}`, "argsStreaming": false})
+	sink.Emit("tool:result", map[string]any{"name": "edit", "toolCallId": "e", "result": large, "durationMs": 42})
+	events, _ := sink.ring.since(0)
+	if len(events) != 2 {
+		t.Fatalf("got %d events", len(events))
+	}
+	for i, event := range events {
+		var m map[string]any
+		if len(event.Payload) > maxNetworkPayloadBytes || json.Unmarshal(event.Payload, &m) != nil || m["truncated"] != true || m["toolCallId"] != "e" || m["name"] != "edit" ||
+			(i == 0 && m["purpose"] != "fix") || (i == 1 && m["durationMs"] != float64(42)) {
+			t.Fatalf("missing tool metadata or exceeded bound for %s", event.Name)
+		}
+	}
+}

@@ -409,6 +409,8 @@ type apiView struct {
 }
 
 type apiSettingsState struct {
+	web      viewData[webViewState]
+	webIP    viewValue[string]
 	view     viewData[apiView]
 	token    viewValue[string]
 	port     viewValue[float64]

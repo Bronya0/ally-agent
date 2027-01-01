@@ -168,14 +168,18 @@ func TestAPISSHAuthorizationIdentityAndDeletion(t *testing.T) {
 	if !a.IsServerAuthorizedForWorkspace(workspace, apiSSHTestNode(t, a, "renamed").ID) {
 		t.Fatal("alias edit lost stable ID authorization")
 	}
-	for _, body := range []string{`{}`, `null`, `{"allowed":null}`, `{"allowed":[null]}`, `{"allowed":[""]}`,
+	for _, body := range []string{`{}`, `null`, `{"allowed":[],"expectedAllowed":null}`, `{"allowed":null}`, `{"allowed":[null]}`, `{"allowed":[""]}`,
 		`{"allowed":["renamed","missing"]}`, `{"allowed":"renamed"}`, `{"allowed":[]} {}`} {
 		rec, _ = apiRequest(t, h, "PUT", path, token, body)
 		if rec.Code != http.StatusBadRequest || !a.IsServerAuthorizedForWorkspace(workspace, node.ID) {
 			t.Fatalf("invalid replacement changed grants: %s (%d)", body, rec.Code)
 		}
 	}
-	rec, payload = apiRequest(t, h, "PUT", path, token, `{"allowed":[]}`)
+	rec, _ = apiRequest(t, h, "PUT", path, token, `{"allowed":[],"expectedAllowed":[]}`)
+	if rec.Code != http.StatusConflict || !a.IsServerAuthorizedForWorkspace(workspace, node.ID) {
+		t.Fatalf("stale replacement changed grants or did not conflict: %d", rec.Code)
+	}
+	rec, payload = apiRequest(t, h, "PUT", path, token, apiSSHTestJSON(t, map[string]any{"allowed": []string{}, "expectedAllowed": []string{node.ID}}))
 	data = apiRequireOK(t, rec, payload)
 	if !reflect.DeepEqual(data["allowed"], []any{}) || len(a.GetWorkspaceAllowedServers(workspace)) != 0 {
 		t.Fatal("explicit [] did not revoke authorization")

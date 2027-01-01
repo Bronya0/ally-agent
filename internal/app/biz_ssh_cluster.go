@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -752,11 +753,17 @@ func (a *App) authorizeServerForWorkspaceLocked(normWS, alias string) error {
 // SetWorkspaceAllowedServers replaces a workspace's grants with canonical IDs.
 // Unknown IDs are rejected before any grant is changed.
 func (a *App) SetWorkspaceAllowedServers(workspace string, aliases []string) error {
+	return a.replaceWorkspaceAllowedServers(workspace, aliases, nil)
+}
+
+var errSSHGrantsChanged = errors.New("workspace SSH authorizations changed")
+
+func (a *App) replaceWorkspaceAllowedServers(workspace string, aliases, expected []string) error {
 	normWS := normalizeWorkspaceKey(workspace)
 	if normWS == "" {
 		return errors.New("workspace is required")
 	}
-	if err := a.setWorkspaceAllowedServersLocked(normWS, aliases); err != nil {
+	if err := a.setWorkspaceAllowedServersLocked(normWS, aliases, expected); err != nil {
 		return err
 	}
 	a.emitSSHClustersChanged()
@@ -764,10 +771,14 @@ func (a *App) SetWorkspaceAllowedServers(workspace string, aliases []string) err
 }
 
 // setWorkspaceAllowedServersLocked 整份替换一个工作区的白名单。调用方不得持有锁。
-func (a *App) setWorkspaceAllowedServersLocked(normWS string, aliases []string) error {
+func (a *App) setWorkspaceAllowedServersLocked(normWS string, aliases, expected []string) error {
 	a.sshClustersMu.Lock()
 	defer a.sshClustersMu.Unlock()
 
+	// Compare and replace under the same lock as desktop edits and node deletion.
+	if expected != nil && !slices.Equal(expected, a.workspaceAllowedServersLocked(normWS)) {
+		return errSSHGrantsChanged
+	}
 	m := make(map[string]bool, len(aliases))
 	for _, ref := range aliases {
 		node, exists := a.sshClusters[strings.TrimSpace(ref)]
@@ -805,6 +816,11 @@ func (a *App) GetWorkspaceAllowedServers(workspace string) []string {
 	normWS := normalizeWorkspaceKey(workspace)
 	a.sshClustersMu.RLock()
 	defer a.sshClustersMu.RUnlock()
+	return a.workspaceAllowedServersLocked(normWS)
+}
+
+// Caller holds sshClustersMu for reading or writing.
+func (a *App) workspaceAllowedServersLocked(normWS string) []string {
 	a.sshWorkspaceAllowedMu.RLock()
 	defer a.sshWorkspaceAllowedMu.RUnlock()
 	if a.sshWorkspaceAllowed == nil {

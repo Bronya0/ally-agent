@@ -516,7 +516,7 @@
   "ui_56410fc65314": "Start",
   "ui_33439d263173": "Starting",
   "ui_63b9f7d618dc": "Startup failed:",
-  "ui_2b6c116728ae": "Controls the desktop API. This choice persists across restarts. Headless mode always enables the API.",
+  "ui_2b6c116728ae": "Disabling the API or changing its port or token stops web access. Headless mode always enables the API.",
   "ui_14aedaac76f0": "Startup time",
   "ui_725504200db8": "Failed to start microphone:",
   "ui_f4f0ead1116b": "Enable",
@@ -2039,5 +2039,15 @@
   "ui_cd3266d91ae1": "Delete account",
   "ui_delete_chatgpt_models": "This will also delete all model configurations linked to this account. This cannot be undone.",
   "ui_f0df70b14004": "Account deleted",
-  "ui_e8b86f67d0f3": "Local account deleted, but the remote authorization was not revoked."
+  "ui_e8b86f67d0f3": "Local account deleted, but the remote authorization was not revoked.",
+  "ui_web": "Web",
+  "ui_web_enabled": "Enable web access",
+  "ui_web_scope": "Use Ally on your phone over a trusted LAN. Anyone with the token can read chats, run tasks and grant SSH access.",
+  "ui_web_runtime": "Until Ally exits. Starts the local API if needed, shares its port and token, and restores its previous state when disabled.",
+  "ui_web_address": "LAN address",
+  "ui_web_network": "Listens only on the selected IPv4 address. Only devices on this subnet can connect via HTTPS.",
+  "ui_web_missing": "No LAN IPv4 address found. Connect to the network and refresh.",
+  "ui_web_copy": "Copy address",
+  "ui_web_token": "Copy API token",
+  "ui_web_cert": "The QR code contains only the address. A new self-signed certificate is generated each time you enable web access. Verify its SHA-256 fingerprint in your phone browser before entering the API token. Stop if you cannot verify it."
 }

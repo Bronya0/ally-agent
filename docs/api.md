@@ -9,6 +9,15 @@ Ally 提供一组本地 HTTP API，供 Ally 插件、脚本、IDE 与自动化�
 
 桌面模式服务首次默认关闭，由 **设置 → API** 页开启；端口、Token 与开关保存到 `~/.ally_agent/ally.db`，重启 Ally 自动恢复已启用的服务。默认端口 `47821`，仅监听 `127.0.0.1`。端口冲突等启动失败会记录日志，设置页显示实际未运行状态；正常退出不会清除启用偏好。
 
+## 手机 Web 端
+
+桌面版在 **设置 → Web 端** 选择电脑的局域网 IPv4 地址并开启。手机连接同一子网，扫码打开 HTTPS 地址。每次启用生成新的自签名证书，私钥只在内存中。请在手机浏览器的证书详情中核对 SHA-256 指纹与电脑显示的一致，再输入已保存的 API Token。无法核对或指纹不符时停止连接。二维码不含 Token，网页刷新后需要重新输入。
+
+- 仅在可信网络开启。持有 Token 的设备能读会话、运行任务和修改工作区 SSH 授权。建议用「设置 → API」生成随机 Token，Web 端拒绝短于 16 字节的已有 Token。
+- Web 端独立监听选中的私网 IPv4 地址，使用 TLS 1.3，与本机 API 共用端口号和认证。未启用本机 API 时会临时启动它。关闭 Web 端时恢复原状态。退出、关闭 API、修改端口或更换 Token 都会关闭 Web 端。
+- 网页只使用路由清单中允许的会话、工作区、模型列表和 SSH 接口。浏览器通过带认证头的 `GET /api/v1/events` 接收会话 SSE，按会话和运行 ID 分流。断线可用 `Last-Event-ID` 续接，超出历史窗口则重新读取会话快照。运行中的部分输出可能要等本轮保存后才能补齐。
+- 手机和桌面可操作同一会话。切换会话和断开网页不会终止任务。手机终止或追加消息时会指定当前任务的 `runId`。
+
 ## 最小接入实践
 
 目标：把 Ally 当作宿主应用的无头服务。跑一轮实际的工作区任务，验证文件创建、读取、编辑和命令执行。需要接入外部工具时，再按需注册自定义 MCP。本节不使用 Ask、子代理或定时任务。只示范接口契约，不要求任何指定的 HTTP 客户端。
@@ -276,7 +285,8 @@ Query 参数（均可选）：
 | `sessions[].createdAt` / `updatedAt` | 毫秒时间戳 |
 | `sessions[].messageCount` / `contextTokens` | 消息条数 / 上下文 token 估算 |
 | `sessions[].hasSnapshot` | 是否已有完整快照 |
-| `sessions[].running` | 是否有活跃 run |
+| `sessions[].running` / `runId` / `waitingForAnswer` | 是否有活跃任务、当前运行 ID 和是否等待回答 |
+| `sessions[].runningModel` / `runningEffort` | 运行中的模型配置 ID 和思考档位，仅有活跃任务时提供 |
 | `count` | 条数 |
 
 ```bash
@@ -328,7 +338,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 
 ### `GET /api/v1/sessions/{id}/messages` — 获取完整消息快照
 
-返回 `data.{id,title,workspace,createdAt,updatedAt,contextTokens,messages}`。有后端模型历史时优先返回该历史，避免 API 执行后仍读到旧 UI 快照。`messages[]` 包含 `role`、`content`、`done`；assistant 工具调用为 `toolCalls: [{id,name,arguments}]`（arguments 是 JSON 字符串），tool 结果带 `toolCallId`。不含系统提示词或供应商思考签名。重启后工具输出使用落盘占位内容，图片不恢复；模型历史缺失或无法读取时回退到可用的 UI 快照（可能带界面展示字段）；完整可读的空历史仍优先于旧快照。这不是实时 token 流，只返回已保存的检查点；只要回答用 `/result`。没有消息时 `messages` 为 `[]`。
+返回 `data.{id,title,workspace,createdAt,updatedAt,contextTokens,messages}`。有后端模型历史时优先返回该历史，避免 API 执行后仍读到旧 UI 快照。`messages[]` 包含 `role`、`content`、`done`；assistant 工具调用为 `toolCalls: [{id,name,arguments}]`（arguments 是 JSON 字符串），tool 结果带 `toolCallId`，有记录时还包含 `purpose`、`status` 和 `durationMs`。不含系统提示词或供应商思考签名。重启后工具输出使用落盘占位内容，图片不恢复；模型历史缺失或无法读取时回退到可用的 UI 快照（可能带界面展示字段）；完整可读的空历史仍优先于旧快照。这不是实时 token 流，只返回已保存的检查点；只要回答用 `/result`。没有消息时 `messages` 为 `[]`。
 
 ### `GET /api/v1/sessions/{id}/todos` — 查询会话计划
 
@@ -367,6 +377,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 | `askTimeoutSeconds` | int | 否 | 每批 `ask` 的等待秒数 0–86400。无头默认 300，0 表示主代理若真正发起会话 Ask，则立即结束本轮并报告 `E_ASK_TIMEOUT`。 |
 | `attachments` | array | 否 | 空闲和运行中均接收；每项 `{name,id?,type?,size?,kind?,dataUrl?,imageRef?,text?,filePath?,truncated?,error?}`，kind 为 image/text/file，图片使用 data URL |
 | `modelId` | string | 否 | 本轮主代理的模型配置 ID，省略时使用最近使用模型 |
+| `reasoningEffort` | string | 否 | 本轮思考等级，可选 auto、off、low、medium、high、xhigh、max。省略时沿用模型配置，运行中追加消息不能改变档位。 |
 | `subagentModelId` | string | 否 | 本轮子代理的模型配置 ID，使用该条目配置的思考强度。省略时跟随本轮主代理 |
 
 *带 `attachments` 时 `message` 可为空；否则必填。
@@ -851,13 +862,13 @@ PUT 至少提供一个可写字段。未提供的字段保留；三个数组是*
 
 ### `PUT /api/v1/ssh/authorizations?workspace=...` — 替换工作区授权
 
-请求 `{ "allowed":["节点ID"] }`，授权管理只接受稳定 ID。返回与 GET 相同的 `{workspace,allowed}`，可原样回传。请求体中的 `workspace` 为只读字段，以 URL 查询参数指定的工作区为准。
+请求 `{ "allowed":["节点ID"] }`，授权管理只接受稳定 ID。可额外传 `expectedAllowed` 数组指定编辑前的授权集合，服务端保存时若集合已变化则返回 409 并保留当前授权。返回与 GET 相同的 `{workspace,allowed}`，可原样回传。请求体中的 `workspace` 为只读字段，以 URL 查询参数指定的工作区为准。
 显式 `[]` 撤销全部；缺字段、`null`、未知节点或无效工作区返回 400，不会清空旧授权。
 改别名不影响授权，删除节点清理其授权；复用桌面和远端工具使用的同一存储。
 
 ## 无头专用接口
 
-下列接口只在 `--headless` 的服务端口提供，使用与业务 API 相同的 Bearer Token：
+无头模式提供下列接口，使用与业务 API 相同的 Bearer Token。桌面 Web 端仅复用其中的会话 SSE，桌面回环端口不提供这些接口。
 
 | 方法和路径 | 请求及响应 |
 |---|---|

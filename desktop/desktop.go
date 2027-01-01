@@ -1602,11 +1602,16 @@ func (a *desktop) queueSessionWrite(id, resource string, write func() error) {
 			a.fail(err)
 			return
 		}
-		if list, revision, err := a.core.SessionIndexSnapshot(); err == nil {
-			a.win.Update(func() { a.applySessionIndex(list, revision) })
-		}
+		a.publishSavedSessionIndex()
 	}()
 }
+
+func (a *desktop) publishSavedSessionIndex() {
+	if list, revision, err := a.core.SessionIndexSnapshot(); err == nil {
+		a.win.Update(func() { a.applySessionIndex(list, revision) })
+	}
+}
+
 func (a *desktop) openSession(id string) {
 	if a.closing || a.quitReady || a.sessionDeleting[id] {
 		return

@@ -22,6 +22,17 @@ func (id *apiModelID) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type apiReasoningEffort string
+
+func (e *apiReasoningEffort) UnmarshalJSON(data []byte) error {
+	var value string
+	if err := json.Unmarshal(data, &value); err != nil || value == "" || normalizeReasoningEffort(value) != value {
+		return errors.New("invalid reasoningEffort")
+	}
+	*e = apiReasoningEffort(value)
+	return nil
+}
+
 var errModelNotFound = errors.New("modelId not found; see GET /models")
 
 func apiModelErrorStatus(err error) int {
@@ -49,8 +60,15 @@ func (a *App) apiModelConfig(id apiModelID) (ConfigState, error) {
 }
 
 // apiModelSummary 是模型条目的脱敏视图：绝不回传 apiKey / apiKeys 明文。
-func apiModelSummary(model ModelConfig) map[string]any {
+func apiModelSummary(model ModelConfig, web bool) map[string]any {
 	model = normalizeModelEntry(model)
+	// A gateway URL can contain credentials. The LAN picker only needs display and run fields.
+	if web {
+		return map[string]any{
+			"modelId": presetID(model), "model": model.Model, "displayName": model.DisplayName,
+			"providerName": model.ProviderName, "contextWindow": model.ContextWindow, "reasoningEffort": model.ReasoningEffort,
+		}
+	}
 	return map[string]any{
 		"modelId":         presetID(model),
 		"authType":        model.AuthType,
@@ -78,9 +96,10 @@ func (a *App) apiHandleListModels(w http.ResponseWriter, r *http.Request) {
 		apiWriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	web, _ := r.Context().Value(apiWebKey{}).(bool)
 	models := make([]map[string]any, 0, len(cfg.Models))
 	for _, model := range cfg.Models {
-		models = append(models, apiModelSummary(model))
+		models = append(models, apiModelSummary(model, web))
 	}
 	// active 是"下一回合将使用的模型"：API 会话没有 Tab 模型 overlay，就用配置里
 	// 的最近使用模型展开出来的结果（界面上的每个 Tab 各自有自己的模型，与它无关）。
@@ -93,7 +112,7 @@ func (a *App) apiHandleListModels(w http.ResponseWriter, r *http.Request) {
 		activeModel = cfg.Models[activeIndex]
 	}
 	apiWriteOK(w, map[string]any{
-		"active": apiModelSummary(activeModel),
+		"active": apiModelSummary(activeModel, web),
 		"models": models,
 		"count":  len(models),
 	})

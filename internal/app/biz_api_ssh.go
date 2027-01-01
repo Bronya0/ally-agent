@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -182,7 +183,8 @@ func (a *App) apiHandlePutSSHAuthorizations(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var body struct {
-		Allowed []string `json:"allowed"`
+		Allowed  []string        `json:"allowed"`
+		Expected json.RawMessage `json:"expectedAllowed"`
 	}
 	if err := apiDecodeBody(r, &body, "workspace"); err != nil {
 		apiWriteError(w, http.StatusBadRequest, err.Error())
@@ -207,7 +209,19 @@ func (a *App) apiHandlePutSSHAuthorizations(w http.ResponseWriter, r *http.Reque
 			return
 		}
 	}
-	if err := a.SetWorkspaceAllowedServers(workspace, body.Allowed); err != nil {
+	var expected []string
+	if body.Expected != nil {
+		if err := json.Unmarshal(body.Expected, &expected); err != nil || expected == nil {
+			apiWriteError(w, http.StatusBadRequest, "expectedAllowed must be an array")
+			return
+		}
+		slices.Sort(expected)
+	}
+	if err := a.replaceWorkspaceAllowedServers(workspace, body.Allowed, expected); err != nil {
+		if errors.Is(err, errSSHGrantsChanged) {
+			apiWriteError(w, http.StatusConflict, err.Error())
+			return
+		}
 		apiWriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

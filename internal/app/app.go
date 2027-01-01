@@ -194,6 +194,7 @@ type App struct {
 
 	chatGPT         *chatgpt.Manager // guarded by mu; initialized lazily, no credential IO at startup
 	ctx             context.Context
+	webEvents       atomic.Pointer[networkEventSink]
 	events          eventSink
 	thinkingPreview atomic.Bool
 
@@ -1908,6 +1909,7 @@ func (a *App) syncRunSessionIndex(sessionID string, needed bool) error {
 		a.logAppError("session index sync failed", "sessionId", sessionID, "error", err.Error())
 		return err
 	}
+	a.notifyNativeSessionIndex()
 	return nil
 }
 
@@ -2404,7 +2406,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 		}
 		return true
 	}
-	a.emit("run:start", map[string]any{"runId": runID, "sessionId": sessionID})
+	a.emitRunStart(runID, req, cfg)
 
 	var attachmentErr error
 	if cfg.ImageGeneration != nil && cfg.ImageGeneration.Enabled {
@@ -2929,6 +2931,7 @@ func (a *App) runChat(ctx context.Context, runID string, req ChatRequest, cfg Co
 			})
 			call := toolCalls[o.index]
 			meta := toolHistoryMetadataFor(call, toolPurposeFields(ctx)[normalizeToolName(call.Function.Name)], o.result, o.modelJSON)
+			meta.DurationMS = o.duration
 			a.reasoningStash.recordToolStatus(reasoningReplayScope(cfg), messages[len(messages)-1], o.result, meta)
 		}
 		// Never turn a missing human decision into permission to continue.

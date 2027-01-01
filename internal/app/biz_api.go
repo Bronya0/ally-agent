@@ -74,6 +74,7 @@ type ApiSettingsRequest struct {
 // apiServer 持有当前 listener。一个进程只有一个 App 实例，包级单例避免
 // 改动 App 结构体；handler 在 Start 时捕获具体 *App。
 type apiServer struct {
+	web      *webServer // protected by opMu
 	opMu     sync.Mutex // 串行化设置与 listener 生命周期，避免并发启停泄漏端口。
 	mu       sync.Mutex
 	server   *http.Server
@@ -204,11 +205,15 @@ func (a *App) SaveApiSettings(req ApiSettingsRequest) (ApiServiceState, error) {
 	wasRunning := apiSvc.running
 	apiSvc.mu.Unlock()
 	if wasRunning {
+		webOnly := apiSvc.web != nil && apiSvc.web.startedAPI
 		if err := a.startApiListenerLocked(settings); err != nil {
 			if restoreErr := saveApiSettings(previous); restoreErr != nil {
 				return ApiServiceState{}, errors.Join(err, restoreErr)
 			}
 			return ApiServiceState{}, err
+		}
+		if webOnly && apiSvc.web == nil {
+			stopApiListenerLocked()
 		}
 	}
 	return a.GetApiServiceState()
@@ -247,6 +252,9 @@ func (a *App) SetApiServiceEnabled(enabled bool) (ApiServiceState, error) {
 	if err := saveApiSettings(settings); err != nil {
 		stopApiListenerLocked()
 		return ApiServiceState{}, err
+	}
+	if apiSvc.web != nil {
+		apiSvc.web.startedAPI = false
 	}
 	return a.GetApiServiceState()
 }
@@ -291,8 +299,12 @@ func (a *App) startApiListenerLocked(settings apiSettings) error {
 
 	apiSvc.mu.Lock()
 	if apiSvc.running && apiSvc.port == port {
+		rotated := apiSvc.token != settings.Token
 		apiSvc.token = settings.Token
 		apiSvc.mu.Unlock()
+		if rotated {
+			stopWebLocked()
+		}
 		return nil
 	}
 	apiSvc.mu.Unlock()
@@ -366,6 +378,7 @@ func (a *App) startApiListenerLocked(settings apiSettings) error {
 func stopApiListenerLocked() { _ = drainApiListenerLocked() }
 
 func drainApiListenerLocked() error {
+	webErr := stopWebLocked()
 	apiSvc.mu.Lock()
 	server := apiSvc.server
 	apiSvc.server = nil
@@ -379,14 +392,14 @@ func drainApiListenerLocked() error {
 	}
 	apiSvc.mu.Unlock()
 	if server == nil {
-		return nil
+		return webErr
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := server.Shutdown(ctx); err != nil {
-		return errors.Join(err, server.Close())
+		return errors.Join(webErr, err, server.Close())
 	}
-	return nil
+	return webErr
 }
 
 // ── 鉴权 ──
@@ -429,8 +442,17 @@ func (a *App) apiMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	// Keep artifact URLs identical across the desktop host and authenticated API.
 	mux.Handle("/generated-images/", GeneratedImageMiddleware(a)(http.NotFoundHandler()))
+	a.registerAPI(mux, false)
+	return mux
+}
+
+type apiWebKey struct{}
+
+func (a *App) registerAPI(mux *http.ServeMux, webOnly bool) {
 	for _, route := range apiRoutes {
-		route := route
+		if webOnly && !route.web {
+			continue
+		}
 		mux.HandleFunc(route.method+" "+route.path, func(w http.ResponseWriter, r *http.Request) {
 			if _, ok := a.apiRuntimeContext(w); !ok {
 				return
@@ -445,11 +467,12 @@ func (a *App) apiMux() *http.ServeMux {
 				}
 				r.SetPathValue("id", id)
 			}
+			if webOnly {
+				r = r.WithContext(context.WithValue(r.Context(), apiWebKey{}, true))
+			}
 			route.handle(a, w, r)
 		})
 	}
-
-	return mux
 }
 
 // ── JSON 信封 ──
@@ -689,9 +712,11 @@ func (a *App) apiHandleListSessions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.mu.Lock()
-	active := make(map[string]bool, len(a.runSessions))
-	for _, sessionID := range a.runSessions {
-		active[sessionID] = true
+	type runningSession struct{ id, model, effort string }
+	active := make(map[string]runningSession, len(a.runSessions))
+	for runID, sessionID := range a.runSessions {
+		cfg := a.sessionModelConfigs[sessionID]
+		active[sessionID] = runningSession{runID, cfg.modelID, cfg.reasoningEffort}
 	}
 	a.mu.Unlock()
 	wsFilter := pathutil.NormalizeWorkspacePath(query.Get("workspace"))
@@ -700,18 +725,25 @@ func (a *App) apiHandleListSessions(w http.ResponseWriter, r *http.Request) {
 		if wsFilter != "" && entry.Workspace != wsFilter {
 			continue
 		}
-		out = append(out, map[string]any{
-			"id":            entry.ID,
-			"title":         entry.Title,
-			"firstPrompt":   entry.FirstPrompt,
-			"workspace":     entry.Workspace,
-			"createdAt":     entry.CreatedAt,
-			"updatedAt":     entry.UpdatedAt,
-			"messageCount":  entry.MessageCount,
-			"contextTokens": entry.ContextTokens,
-			"hasSnapshot":   entry.HasSnapshot,
-			"running":       active[entry.ID],
-		})
+		run := active[entry.ID]
+		item := map[string]any{
+			"id":               entry.ID,
+			"title":            entry.Title,
+			"firstPrompt":      entry.FirstPrompt,
+			"workspace":        entry.Workspace,
+			"createdAt":        entry.CreatedAt,
+			"updatedAt":        entry.UpdatedAt,
+			"messageCount":     entry.MessageCount,
+			"contextTokens":    entry.ContextTokens,
+			"hasSnapshot":      entry.HasSnapshot,
+			"running":          run.id != "",
+			"runId":            run.id,
+			"waitingForAnswer": a.waitingForAnswer(entry.ID, run.id),
+		}
+		if run.id != "" {
+			item["runningModel"], item["runningEffort"] = run.model, run.effort
+		}
+		out = append(out, item)
 	}
 	apiWriteOK(w, map[string]any{"sessions": out, "count": len(out)})
 }
@@ -753,6 +785,7 @@ func (a *App) apiHandleCreateSession(w http.ResponseWriter, r *http.Request) {
 		apiWriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	a.notifyNativeSessionIndex()
 	a.RetryFailedMcpServers()
 	apiWriteOK(w, map[string]any{
 		"id":         entry.ID,
@@ -819,12 +852,13 @@ func (a *App) apiHandleSessionStatus(w http.ResponseWriter, r *http.Request) {
 func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 	sessionID := r.PathValue("id")
 	var body struct {
-		Message           string            `json:"message"`
-		Attachments       []AttachmentInput `json:"attachments"`
-		ModelID           apiModelID        `json:"modelId"`
-		SubagentModelID   apiModelID        `json:"subagentModelId"`
-		AskTimeoutSeconds *int              `json:"askTimeoutSeconds"`
-		TimeoutSeconds    *int              `json:"timeoutSeconds"`
+		Message           string             `json:"message"`
+		Attachments       []AttachmentInput  `json:"attachments"`
+		ModelID           apiModelID         `json:"modelId"`
+		ReasoningEffort   apiReasoningEffort `json:"reasoningEffort,omitempty"`
+		SubagentModelID   apiModelID         `json:"subagentModelId"`
+		AskTimeoutSeconds *int               `json:"askTimeoutSeconds"`
+		TimeoutSeconds    *int               `json:"timeoutSeconds"`
 	}
 	if err := apiDecodeBody(r, &body); err != nil {
 		apiWriteError(w, http.StatusBadRequest, err.Error())
@@ -859,7 +893,7 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Unlock()
 	if runID != "" && key == "" {
-		if body.TimeoutSeconds != nil || body.AskTimeoutSeconds != nil || body.ModelID != "" || body.SubagentModelID != "" {
+		if body.TimeoutSeconds != nil || body.AskTimeoutSeconds != nil || body.ModelID != "" || body.SubagentModelID != "" || body.ReasoningEffort != "" {
 			apiWriteError(w, http.StatusConflict, "model and timeout options require an idle session")
 			return
 		}
@@ -871,6 +905,7 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 			apiWriteError(w, http.StatusConflict, err.Error())
 			return
 		}
+		a.emitQueuedAPIInput(sessionID, runID, message)
 		apiWriteOK(w, map[string]any{"runId": runID, "queued": true})
 		return
 	}
@@ -910,6 +945,9 @@ func (a *App) apiHandleSendMessage(w http.ResponseWriter, r *http.Request) {
 		cfg, err := a.apiModelConfig(body.ModelID)
 		if err != nil {
 			return "", err
+		}
+		if body.ReasoningEffort != "" {
+			cfg.ReasoningEffort = string(body.ReasoningEffort)
 		}
 		var subagent *subagentModelForRun
 		if body.SubagentModelID != "" {
@@ -1345,6 +1383,21 @@ func (a *App) apiHandleSessionMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	if snapshot.Messages == nil {
 		snapshot.Messages = []map[string]any{}
+	}
+	// Execution facts belong to the result body, since call IDs can recur.
+	metadata := a.reasoningStash.toolHistoryMetadata(openAIResponsesPromptCacheKey(snapshot.ID))
+	for _, row := range snapshot.Messages {
+		if row["role"] != "tool" || len(metadata) == 0 {
+			continue
+		}
+		id, _ := row["toolCallId"].(string)
+		content, _ := row["content"].(string)
+		if meta, ok := metadata[toolStatusIdentity(openai.ChatCompletionMessage{ToolCallID: id, Content: content})]; ok {
+			row["purpose"], row["status"] = meta.Purpose, meta.Status
+			if meta.DurationMS > 0 {
+				row["durationMs"] = meta.DurationMS
+			}
+		}
 	}
 	apiWriteOK(w, map[string]any{
 		"id":            snapshot.ID,
