@@ -11,6 +11,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -1222,10 +1223,14 @@ func mcpToolCallTimeout(cfg McpServerConfig) time.Duration {
 // 而"重连之后要不要重放"本身就是副作用风险（请求可能已经发出去过）。断开的
 // 服务端由 RetryFailedMcpServers 在会话或用户动作触发时统一重拨一次。
 func (m *McpManager) CallTool(ctx context.Context, serverName, toolName string, args map[string]any) (string, error) {
-	return m.callTool(ctx, serverName, toolName, args, nil)
+	result, err := m.callTool(ctx, serverName, toolName, args, nil)
+	if err != nil {
+		return "", err
+	}
+	return mcpToolResultText(result), nil
 }
 
-func (m *McpManager) callTool(ctx context.Context, serverName, toolName string, args map[string]any, overrides sessionOverrides) (string, error) {
+func (m *McpManager) callTool(ctx context.Context, serverName, toolName string, args map[string]any, overrides sessionOverrides) (*mcp.CallToolResult, error) {
 	if args == nil {
 		args = map[string]any{}
 	}
@@ -1245,15 +1250,15 @@ func (m *McpManager) serverConfig(serverName string) McpServerConfig {
 	return McpServerConfig{}
 }
 
-func (m *McpManager) callToolOnce(ctx context.Context, serverName, toolName string, args map[string]any, overrides sessionOverrides) (string, error) {
+func (m *McpManager) callToolOnce(ctx context.Context, serverName, toolName string, args map[string]any, overrides sessionOverrides) (*mcp.CallToolResult, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return nil, err
 	}
 	m.mu.RLock()
 	handle := m.clients[serverName]
 	if handle == nil {
 		m.mu.RUnlock()
-		return "", mcpToolNotFound(mcpServerID(serverName) + "." + toolName)
+		return nil, mcpToolNotFound(mcpServerID(serverName) + "." + toolName)
 	}
 	tool, err := m.resolveToolLocked(serverName, toolName, overrides)
 	if err == nil && handle.Status == "connected" {
@@ -1261,7 +1266,7 @@ func (m *McpManager) callToolOnce(ctx context.Context, serverName, toolName stri
 	}
 	if err != nil {
 		m.mu.RUnlock()
-		return "", err
+		return nil, err
 	}
 	status := handle.Status
 	handleErr := handle.Error
@@ -1269,14 +1274,14 @@ func (m *McpManager) callToolOnce(ctx context.Context, serverName, toolName stri
 	token := handle.token
 	m.mu.RUnlock()
 	if status != "connected" {
-		return "", fmt.Errorf("MCP server %s status: %s/%s", serverName, status, handleErr)
+		return nil, fmt.Errorf("MCP server %s status: %s/%s", serverName, status, handleErr)
 	}
 	if mcpClient == nil {
-		return "", fmt.Errorf("MCP server %s has no active client", serverName)
+		return nil, fmt.Errorf("MCP server %s has no active client", serverName)
 	}
 
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return nil, err
 	}
 	req := mcp.CallToolRequest{
 		Params: mcp.CallToolParams{
@@ -1294,30 +1299,33 @@ func (m *McpManager) callToolOnce(ctx context.Context, serverName, toolName stri
 		if mcpTransportTerminated(err) {
 			m.handleConnectionLost(serverName, token, "MCP call failed: "+err.Error())
 		}
-		return "", fmt.Errorf("MCP call failed: %w", err)
+		return nil, fmt.Errorf("MCP call failed: %w", err)
 	}
 
-	outText := mcpToolResultText(result)
 	if result.IsError {
+		outText := mcpToolResultText(result)
 		if strings.TrimSpace(outText) == "" {
 			outText = "MCP tool reported failure (isError: true)"
 		}
 		// 服务端确实执行了这个工具：错误文案再像网络故障也不能当成连接故障。
-		return "", fmt.Errorf("MCP tool %s error: %s", toolName, outText)
+		return nil, fmt.Errorf("MCP tool %s error: %s", toolName, outText)
 	}
-	return outText, nil
+	return result, nil
 }
 
-// mcpToolResultText renders every supported MCP content block into
-// model-readable text, preserving the server's content order. Text passes
-// through unchanged; binary blocks (image/audio/blob) become metadata
-// placeholders — base64 payloads are pure token noise for a text model;
-// embedded text resources inline their text; structured output (2025-06-18
-// spec) serializes as JSON so structured-only servers no longer read as empty.
 func mcpToolResultText(result *mcp.CallToolResult) string {
+	text, _ := mcpToolOutput(result, "")
+	return text
+}
+
+// Keep images out of tool JSON and retained logs. Only successful ToolExec
+// calls supply a label and forward images through the read injection path.
+func mcpToolOutput(result *mcp.CallToolResult, label string) (string, []readImageCandidate) {
 	if result == nil {
-		return ""
+		return "", nil
 	}
+	var images []readImageCandidate
+	imageBytes := 0
 	var parts []string
 	for _, content := range result.Content {
 		switch typed := content.(type) {
@@ -1326,6 +1334,15 @@ func mcpToolResultText(result *mcp.CallToolResult) string {
 				parts = append(parts, typed.Text)
 			}
 		case mcp.ImageContent:
+			if label != "" && len(images) < maxToolImages && imageBytes+len(typed.Data) <= maxToolImageBytes {
+				if url := mcpImageURL(typed); url != "" && imageBytes+len(url) <= maxToolImageBytes {
+					path := fmt.Sprintf("%s image %d", label, len(images)+1)
+					images = append(images, readImageCandidate{Path: path, DataURL: url})
+					imageBytes += len(url)
+					parts = append(parts, fmt.Sprintf("[%s: %s]", path, typed.MIMEType))
+					continue
+				}
+			}
 			parts = append(parts, fmt.Sprintf("[image content: %s, %d bytes base64 data omitted]", typed.MIMEType, len(typed.Data)))
 		case mcp.AudioContent:
 			parts = append(parts, fmt.Sprintf("[audio content: %s, %d bytes base64 data omitted]", typed.MIMEType, len(typed.Data)))
@@ -1369,7 +1386,19 @@ func mcpToolResultText(result *mcp.CallToolResult) string {
 			parts = append(parts, "structured output: "+structured)
 		}
 	}
-	return strings.Join(parts, "\n")
+	return strings.Join(parts, "\n"), images
+}
+
+func mcpImageURL(img mcp.ImageContent) string {
+	mime := strings.ToLower(strings.TrimSpace(img.MIMEType))
+	if !injectableImageMime(mime) || len(img.Data) > base64.StdEncoding.EncodedLen(maxReadImageBytes) {
+		return ""
+	}
+	raw, err := base64.StdEncoding.DecodeString(img.Data)
+	if err != nil || imageMimeFromHeader(raw) != mime {
+		return ""
+	}
+	return imageDataURL(mime, raw)
 }
 
 // Compare complete JSON values, preserving large integers. Prose, trailing

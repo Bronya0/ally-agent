@@ -524,6 +524,11 @@ func readImageInjectionMessage(results []readImageCandidate) *openai.ChatComplet
 	return &openai.ChatCompletionMessage{Role: openai.ChatMessageRoleUser, MultiContent: parts}
 }
 
+const (
+	maxToolImages     = 8
+	maxToolImageBytes = 16 << 20
+)
+
 // readImageCandidate is one image file to inject into model context.
 type readImageCandidate struct {
 	Path    string
@@ -537,6 +542,9 @@ type readImageCandidate struct {
 func collectReadImages(name string, result *toolResult) []readImageCandidate {
 	if result == nil || !result.OK || result.Data == nil {
 		return nil
+	}
+	if out, ok := result.Data.(toolTextOutput); ok {
+		return out.images
 	}
 	switch normalizeToolName(name) {
 	case ptcToolName:

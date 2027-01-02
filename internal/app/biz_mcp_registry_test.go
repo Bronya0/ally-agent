@@ -30,6 +30,26 @@ func (tr mcpRegistryTransport) SendRequest(ctx context.Context, req transport.JS
 	return &transport.JSONRPCResponse{Result: json.RawMessage(body)}, nil
 }
 
+const mcpFixturePNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+func TestMcpImageLimitsAndMime(t *testing.T) {
+	result := &mcp.CallToolResult{Content: []mcp.Content{
+		mcp.ImageContent{MIMEType: "image/jpeg", Data: mcpFixturePNG},
+		mcp.ImageContent{MIMEType: "image/png", Data: "invalid!"},
+	}}
+	text, images := mcpToolOutput(result, "demo.lookup")
+	if len(images) != 0 || strings.Contains(text, mcpFixturePNG) || strings.Contains(text, "invalid!") {
+		t.Fatal("invalid or mismatched image forwarded")
+	}
+	for range maxToolImages + 1 {
+		result.Content = append(result.Content, mcp.ImageContent{MIMEType: "image/png", Data: mcpFixturePNG})
+	}
+	text, images = mcpToolOutput(result, "demo.lookup")
+	if len(images) != maxToolImages || strings.Contains(text, mcpFixturePNG) {
+		t.Fatalf("forwarded %d images", len(images))
+	}
+}
+
 func TestMcpRegistryPaginationSearchAndLiveSchema(t *testing.T) {
 	m := NewMcpManager("", nil)
 	app := &App{mcpManager: m}
@@ -54,7 +74,7 @@ func TestMcpRegistryPaginationSearchAndLiveSchema(t *testing.T) {
 			calls++
 			raw, _ := json.Marshal(req.Params)
 			arguments = string(raw)
-			return `{"structuredContent":{"matched":true},"content":[{"type":"image","mimeType":"image/png","data":"AAAA"}]}`, nil
+			return `{"structuredContent":{"matched":true},"content":[{"type":"image","mimeType":"image/png","data":"` + mcpFixturePNG + `"},{"type":"image","mimeType":"image/png","data":"AAAA"}]}`, nil
 		default:
 			return "", fmt.Errorf("unexpected RPC %s", req.Method)
 		}
@@ -79,11 +99,20 @@ func TestMcpRegistryPaginationSearchAndLiveSchema(t *testing.T) {
 	if result := execute(ctx, "ToolExec", `{"name":"demo.compare","arguments":{}}`); result.ErrorCode != "E_BAD_ARGS" || calls != 0 {
 		t.Fatalf("root allOf not enforced: %+v", result)
 	}
-	if result := execute(ctx, "ToolExec", `{"name":"demo.compare","arguments":{"value":9007199254740993,"stage":6}}`); !result.OK ||
+	result := execute(ctx, "ToolExec", `{"name":"demo.compare","arguments":{"value":9007199254740993,"stage":6}}`)
+	if !result.OK ||
 		!strings.Contains(compactToolResultForModel("ToolExec", result, ""), "matched") ||
-		!strings.Contains(compactToolResultForModel("ToolExec", result, ""), "image/png") ||
+		strings.Contains(compactToolResultForModel("ToolExec", result, ""), mcpFixturePNG) ||
 		!strings.Contains(fmt.Sprint(arguments), `"arguments":{"stage":6,"value":9007199254740993}`) {
 		t.Fatalf("direct execution = %+v, forwarded = %s", result, arguments)
+	}
+	msg := readImageInjectionMessage(collectReadImages("ToolExec", &result))
+	encoded, err := json.Marshal(result.Data)
+	if err != nil || strings.Contains(string(encoded), mcpFixturePNG) {
+		t.Fatalf("unexpected tool JSON = %s, err = %v", encoded, err)
+	}
+	if msg == nil || len(msg.MultiContent) != 2 || msg.MultiContent[1].ImageURL == nil || msg.MultiContent[1].ImageURL.URL != "data:image/png;base64,"+mcpFixturePNG {
+		t.Fatalf("MCP image injection = %+v", msg)
 	}
 	m.refreshServerTools("demo", token)
 	if result := execute(ctx, "ToolExec", `{"name":"demo.compare","arguments":{"value":1}}`); result.ErrorCode != "E_BAD_ARGS" || calls != 1 {

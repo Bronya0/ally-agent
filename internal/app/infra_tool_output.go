@@ -86,6 +86,7 @@ func retainToolTextError(workspace string, err error) error {
 }
 
 type toolTextOutput struct {
+	images []readImageCandidate
 	Output string `json:"output"`
 	toolTextLogInfo
 }

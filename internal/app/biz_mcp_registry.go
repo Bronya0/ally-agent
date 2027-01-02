@@ -373,7 +373,10 @@ func (a *App) execMcpTool(ctx context.Context, req mcpExecRequest, overrides ses
 	if err != nil {
 		return nil, retainToolTextError(toolWorkspace(ctx), err)
 	}
-	return retainToolTextOutput(toolWorkspace(ctx), result), nil
+	text, images := mcpToolOutput(result, req.Name)
+	out := retainToolTextOutput(toolWorkspace(ctx), text)
+	out.images = images
+	return out, nil
 }
 
 func (m *McpManager) toolCatalog(canSearch bool) string {

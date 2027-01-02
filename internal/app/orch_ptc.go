@@ -28,15 +28,13 @@ import (
 var ptcProgram string
 
 const (
-	PTCMode          = "PTC"
-	StandardMode     = "Standard"
-	ptcToolName      = "run_code"
-	ptcDeadline      = 120 * time.Second
-	ptcMaxDeadline   = 600 * time.Second
-	ptcMaxImages     = 8
-	ptcMaxImageBytes = 16 << 20
-	ptcMaxCalls      = 256
-	ptcMaxFrame      = 32 << 20
+	PTCMode        = "PTC"
+	StandardMode   = "Standard"
+	ptcToolName    = "run_code"
+	ptcDeadline    = 120 * time.Second
+	ptcMaxDeadline = 600 * time.Second
+	ptcMaxCalls    = 256
+	ptcMaxFrame    = 32 << 20
 )
 
 type ptcBindingsKey struct{}
@@ -734,7 +732,7 @@ func (a *App) execPTC(ctx context.Context, cfg ConfigState, id string, args []by
 			for i, r := range results {
 				result.Calls = append(result.Calls, ptcReceipt{Name: batch[i].Function.Name, Outcome: r.outcome(), Error: ptcFailureSummary(r), ErrorCode: r.ErrorCode, Args: ptcObservedArgs(batch[i].Function.Arguments), DurationMs: durations[i]})
 				for _, img := range collectReadImages(batch[i].Function.Name, &r) {
-					if len(result.Images) >= ptcMaxImages || imageBytes+len(img.DataURL) > ptcMaxImageBytes {
+					if len(result.Images) >= maxToolImages || imageBytes+len(img.DataURL) > maxToolImageBytes {
 						result.ImagesOmitted++
 						continue
 					}
