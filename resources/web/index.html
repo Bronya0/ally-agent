@@ -22,6 +22,7 @@
   <main hidden>
     <header>
       <button id="menu" aria-label="会话列表"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h14M3 18h10"/></svg></button>
+      <strong class="brand">Ally</strong>
       <div class="grow"><strong id="title"></strong><small id="workspace"></small></div>
       <button id="active" aria-label="正在工作"></button>
       <button id="prompts" aria-label="提问导航" hidden><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></svg></button>
@@ -41,7 +42,7 @@
       <div id="composer">
         <input type="file" id="files" accept="image/*" multiple hidden>
         <div id="photos"></div>
-        <textarea rows="1" id="draft" aria-label="任务" placeholder="给 Ally 安排任务…"></textarea>
+        <textarea enterkeyhint="send" rows="1" id="draft" aria-label="任务" placeholder="给 Ally 安排任务…"></textarea>
         <div class="row">
           <button id="add" aria-label="图片和快捷消息"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
           <button id="model" class="picker"></button>

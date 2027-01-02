@@ -301,6 +301,7 @@ curl -H "Authorization: Bearer <token>" "http://127.0.0.1:47821/api/v1/sessions?
 |------|------|------|------|
 | `title` | string | 否 | 缺省用工作区目录名 |
 | `workspace` | string | 否 | 缺省用当前运行工作区（包括无头 --workspace） |
+| `temporary` | boolean | 否 | 设为 true 时在服务端创建临时工作区，退出程序时清理目录。不能同时指定工作区或附加目录。 |
 | `extraRoots` | string[] | 否 | 会话附加工作区；省略时为空，不继承实例默认附加根。使用服务端已存在的绝对目录，无效目录不能作为工具根。 |
 
 响应 `data`：`{ "id": "...", "title": "...", "workspace": "...", "extraRoots": [], "createdAt": 1756500000000 }`

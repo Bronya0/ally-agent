@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
 	openai "github.com/sashabaranov/go-openai"
 )
@@ -261,5 +263,60 @@ func TestWebHistoryReplayBoundary(t *testing.T) {
 	data = apiRequireOK(t, rec, payload)
 	if _, exists := data["liveFrom"]; exists {
 		t.Fatal("previous task boundary reused by its successor")
+	}
+}
+
+func TestWebTemporarySessionTranscript(t *testing.T) {
+	redirectTempRoot(t)
+	a := newApiTestApp(t)
+	initTestSessionDatabase(t, a)
+	t.Cleanup(a.cleanupTempWorkspacesOnExit)
+	mux := http.NewServeMux()
+	a.registerAPI(mux, true)
+	const path = "/api/v1/sessions"
+	rec, _ := apiRequest(t, mux, "POST", path, "", `{"temporary":true,"workspace":"conflict"}`)
+	if rec.Code != 400 {
+		t.Fatalf("ambiguous workspace accepted: %d", rec.Code)
+	}
+	rec, payload := apiRequest(t, mux, "POST", path, "", `{"temporary":true}`)
+	data := apiRequireOK(t, rec, payload)
+	dir := data["workspace"].(string)
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() || !isValidTempWorkspacePath(dir) {
+		t.Fatalf("temporary directory %q: %v", dir, err)
+	}
+	id := data["id"].(string)
+	rec, payload = apiRequest(t, mux, "GET", path+"?indexOnly=true", "", "")
+	list := apiRequireOK(t, rec, payload)["sessions"].([]any)
+	if len(list) != 1 || list[0].(map[string]any)["temporary"] != true {
+		t.Fatalf("temporary session missing from index: %v", list)
+	}
+	const prompt = "question\n\nAttached files:\n1. a.jpg (image/jpeg, 10 bytes): sent as image input"
+	history := []openai.ChatCompletionMessage{
+		{Role: "user", Content: prompt}, {Role: "assistant", Content: "answer"},
+		completedTurnNotice(time.Now(), 2300, 2, &modelRunUsageTotals{calls: 2, input: 120, output: 45}),
+		{Role: "user", Content: "literal\n\nAttached files:\n1. example"},
+	}
+	if err := a.saveHistory(id, history); err != nil {
+		t.Fatal(err)
+	}
+	for _, web := range []bool{true, false} {
+		h := http.NewServeMux()
+		a.registerAPI(h, web)
+		rec, payload = apiRequest(t, h, "GET", path+"/"+id+"/messages", "", "")
+		rows := apiRequireOK(t, rec, payload)["messages"].([]any)
+		first, answer := rows[0].(map[string]any), rows[1].(map[string]any)
+		if len(rows) != 3 || rows[2].(map[string]any)["content"] != history[3].Content {
+			t.Fatalf("corrupt history: %v", rows)
+		}
+		if !web {
+			if first["content"] != prompt || answer["turn"] != nil {
+				t.Fatalf("changed API response: %v", rows)
+			}
+			continue
+		}
+		stats, _ := answer["turn"].(map[string]any)
+		if first["content"] != "question" || first["hasAttachments"] != true || stats["duration"] != "2s" || stats["steps"] != "2" || stats["input"] != "120" || stats["output"] != "45" {
+			t.Fatalf("web projection: %v", rows)
+		}
 	}
 }

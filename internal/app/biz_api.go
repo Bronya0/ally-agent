@@ -649,7 +649,7 @@ func (s *apiSessionSnapshot) skipHistoryContext(message openai.ChatCompletionMes
 
 // apiLoadSession keeps metadata from the UI snapshot while reading conversation
 // data from backend history. API-only runs do not write UI snapshots.
-func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (apiSessionSnapshot, bool) {
+func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string, web bool) (apiSessionSnapshot, bool) {
 	var stored SessionSnapshot
 	var history []openai.ChatCompletionMessage
 	var present bool
@@ -693,6 +693,11 @@ func (a *App) apiLoadSession(w http.ResponseWriter, sessionID string) (apiSessio
 		for i, message := range history {
 			if i == start {
 				snapshot.liveRunID, snapshot.liveFrom = run, len(snapshot.Messages)
+			}
+			if web && message.Role == noticeRole && len(snapshot.Messages) > 0 {
+				if stats := webTurnStats(message.Content); stats != nil {
+					snapshot.Messages[len(snapshot.Messages)-1]["turn"] = stats
+				}
 			}
 			if snapshot.skipHistoryContext(message) {
 				continue
@@ -758,6 +763,7 @@ func (a *App) apiHandleListSessions(w http.ResponseWriter, r *http.Request) {
 		active[sessionID] = runningSession{runID, cfg.modelID, cfg.reasoningEffort}
 	}
 	a.mu.Unlock()
+	web, _ := r.Context().Value(apiWebKey{}).(bool)
 	wsFilter := pathutil.NormalizeWorkspacePath(query.Get("workspace"))
 	out := make([]map[string]any, 0, len(entries))
 	for _, entry := range entries {
@@ -779,6 +785,9 @@ func (a *App) apiHandleListSessions(w http.ResponseWriter, r *http.Request) {
 			"runId":            run.id,
 			"waitingForAnswer": a.waitingForAnswer(entry.ID, run.id),
 		}
+		if web {
+			item["temporary"] = isValidTempWorkspacePath(entry.Workspace)
+		}
 		if run.id != "" {
 			item["runningModel"], item["runningEffort"] = run.model, run.effort
 		}
@@ -789,6 +798,7 @@ func (a *App) apiHandleListSessions(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) apiHandleCreateSession(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Temporary  bool     `json:"temporary"`
 		Title      string   `json:"title"`
 		Workspace  string   `json:"workspace"`
 		ExtraRoots []string `json:"extraRoots"`
@@ -799,7 +809,18 @@ func (a *App) apiHandleCreateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.Workspace = pathutil.NormalizeWorkspacePath(body.Workspace)
-	if body.Workspace == "" {
+	if body.Temporary {
+		if body.Workspace != "" || len(body.ExtraRoots) != 0 {
+			apiWriteError(w, http.StatusBadRequest, "temporary conflicts with workspace or extraRoots")
+			return
+		}
+		dir, err := a.CreateTempWorkspace()
+		if err != nil {
+			apiWriteError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		body.Workspace = dir
+	} else if body.Workspace == "" {
 		cfg, err := a.getConfig()
 		if err != nil {
 			apiWriteError(w, http.StatusInternalServerError, err.Error())
@@ -821,6 +842,9 @@ func (a *App) apiHandleCreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	// Persist the workspace even if this session ages out of the bounded index before its first turn.
 	if err := a.SaveSession(entry); err != nil {
+		if body.Temporary {
+			_ = a.DeleteTempWorkspace(entry.Workspace)
+		}
 		apiWriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1413,10 +1437,30 @@ func (a *App) apiHandleGetSkill(w http.ResponseWriter, r *http.Request) {
 
 // ── 会话扩展：完整消息、待办、压缩、删除 ──
 
+// Expose only the display fields of a completedTurnNotice to the Web transcript.
+func webTurnStats(content string) map[string]string {
+	text, ok := strings.CutPrefix(content, completedRunMarker)
+	if !ok || !strings.HasSuffix(text, "]") {
+		return nil
+	}
+	fields := strings.Split(strings.TrimSuffix(text, "]"), " | ")
+	if len(fields) != 4 {
+		return nil
+	}
+	input, output, ok := strings.Cut(fields[3], " input / ")
+	if !ok || !strings.HasSuffix(output, " output tokens") {
+		return nil
+	}
+	steps, _, _ := strings.Cut(fields[2], " ")
+	return map[string]string{"time": fields[0], "duration": fields[1], "steps": steps,
+		"input": input, "output": strings.TrimSuffix(output, " output tokens")}
+}
+
 // apiHandleSessionMessages 返回会话完整 UI 快照（含工具卡等展示字段），
 // 供外部工具取全量上下文。
 func (a *App) apiHandleSessionMessages(w http.ResponseWriter, r *http.Request) {
-	snapshot, ok := a.apiLoadSession(w, r.PathValue("id"))
+	web, _ := r.Context().Value(apiWebKey{}).(bool)
+	snapshot, ok := a.apiLoadSession(w, r.PathValue("id"), web)
 	if !ok {
 		return
 	}
@@ -1426,6 +1470,11 @@ func (a *App) apiHandleSessionMessages(w http.ResponseWriter, r *http.Request) {
 	// Execution facts belong to the result body, since call IDs can recur.
 	metadata := a.reasoningStash.toolHistoryMetadata(openAIResponsesPromptCacheKey(snapshot.ID))
 	for _, row := range snapshot.Messages {
+		if web && row["role"] == "user" {
+			if prompt, name := splitHistoryAttachments(stringValue(row["content"])); name != "" {
+				row["content"], row["hasAttachments"] = prompt, true
+			}
+		}
 		if row["role"] != "tool" || len(metadata) == 0 {
 			continue
 		}
@@ -1447,7 +1496,7 @@ func (a *App) apiHandleSessionMessages(w http.ResponseWriter, r *http.Request) {
 		"contextTokens": snapshot.ContextTokens,
 		"messages":      snapshot.Messages,
 	}
-	if web, _ := r.Context().Value(apiWebKey{}).(bool); web && snapshot.liveRunID != "" {
+	if web && snapshot.liveRunID != "" {
 		result["liveRunId"], result["liveFrom"] = snapshot.liveRunID, snapshot.liveFrom
 	}
 	apiWriteOK(w, result)

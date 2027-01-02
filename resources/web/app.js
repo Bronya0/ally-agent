@@ -22,8 +22,13 @@ function button(label, fn, cls = 'item') {
 const bind = (id, fn) => { $(id).onclick = action(fn); };
 const short = value => value >= 1000 ? +(value/1000).toFixed(1) + 'K' : String(value || 0);
 const basename = path => path?.split(/[/\\]/).filter(Boolean).pop() || path || '默认工作区';
-const title = s => s.title && s.title !== basename(s.workspace) && s.title !== 'Session'
-  ? s.title : s.firstPrompt || s.title || '新会话';
+const workspaceName = s => s?.temporary ? '临时工作区' : basename(s?.workspace || workspace);
+function title(s) {
+  const text = s.title && s.title !== basename(s.workspace) && s.title !== 'Session'
+    ? s.title : s.firstPrompt || (s.temporary ? '' : s.title);
+  // Older index previews have already flattened the attachment manifest.
+  return text?.replace(/(?:^|\s)Attached files: 1\. .*/,'').trim() || '新会话';
+}
 const enc = encodeURIComponent;
 const sessionPath = s => '/sessions/' + enc(s.id);
 const sshQuery = s => '?workspace=' + enc(s.workspace);
@@ -138,6 +143,11 @@ function resizeDraft() {
   draft.style.height = 'auto';
   draft.style.height = draft.scrollHeight + 'px';
 }
+draft.onkeydown = e => {
+  if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.keyCode === 229) return;
+  e.preventDefault();
+  if (!e.repeat) $('send').click();
+};
 draft.oninput = () => {
   if (current) {
     current.draft = draft.value;
@@ -185,8 +195,8 @@ function renderControls() {
   $('active').hidden = !working.length;
   $('active').textContent = working.length;
   $('active').classList.toggle('wait', working.some(x => x.waitingForAnswer));
-  $('title').textContent = s ? title(s) : 'Ally';
-  $('workspace').textContent = basename(s?.workspace || workspace);
+  $('title').textContent = s ? title(s) : '新会话';
+  $('workspace').textContent = workspaceName(s);
   $('model').textContent = model?.displayName || model?.model || '未配置模型';
   $('effort').textContent = s?.runningEffort || s?.effort || model?.reasoningEffort || 'auto';
   $('model').disabled = $('effort').disabled = !!(s?.runId || s?.sending || !s);
@@ -283,14 +293,15 @@ function copyButton(text,label = '复制') {
   },'copy');
 }
 function codeBlock(text) {
-  const box = node('div');
+  const box = node('div','code-block');
   box.append(copyButton(text),node('pre','',text));
   return box;
 }
 function markdown(text) {
   const el = node('div','assistant');
-  for (const [i,block] of text.split('```').entries()) {
-    if (i%2) { el.append(codeBlock(block.replace(/^[\w.+-]*\n/,''))); continue; }
+  for (const [i,raw] of text.split('```').entries()) {
+    if (i%2) { el.append(codeBlock(raw.replace(/^[\w.+-]*\r?\n/,''))); continue; }
+    const block = raw.replace(/^[\r\n]+|[\r\n]+$/g,'');
     for (const part of block.split(/(^#{1,4} [^\n]+|\*\*[^*\n]+\*\*|`[^`\n]+`)/m)) {
       if (/^#{1,4} /.test(part)) el.append(node('h2','',part.replace(/^#+ /,'')));
       else if (part.startsWith('**') && part.endsWith('**')) el.append(node('strong','',part.slice(2,-2)));
@@ -314,16 +325,44 @@ function toolInfo(m) {
   const purpose = m.purpose || (field && args[field]) || (m.name === 'run_code' && args.description) || '';
   return {args,purpose};
 }
-function toolCard(m) {
+function suggestions(items) {
+  const box = node('div','suggestions');
+  for (const text of items) {
+    box.append(button(text,() => {
+      if (!current || current.sending || current.preparing) return;
+      const sendNow = !draft.value && !current.photos.length && !current.runId && online;
+      draft.value += (draft.value ? '\n' : '') + text;
+      draft.oninput();
+      if (sendNow && !$('send').disabled) $('send').click();
+      else draft.focus();
+    },'chip'));
+  }
+  return box;
+}
+function toolCard(m, existing) {
   const {args,purpose} = toolInfo(m);
   const result = parse(m.result) ?? {};
   const failed = m.error || result.error || result.ok === false || Number(result.exitCode) > 0 || ['error','cancelled'].includes(m.status);
-  const el = node('details','tool'), head = node('summary',m.pending?'running':'');
+  if (m.name === 'suggest' && !m.pending && !failed &&
+      (m.status === 'success' || result.ok || result.items || result.data?.items || typeof result === 'string' && result.startsWith('// suggest | count='))) {
+    const items = result.data?.items || result.items || args.items;
+    if (Array.isArray(items)) {
+      const choices = items.filter(x => typeof x === 'string' && x.trim()).slice(0,4);
+      if (choices.length) return suggestions(choices);
+    }
+  }
+  // Keep the animated mark mounted while the streamed arguments change.
+  const el = existing || node('details','tool');
+  const head = existing?.firstChild || node('summary',m.pending?'running':'');
   const name = m.mcpTool || m.name || '工具';
-  head.append(node('span',failed?'mark error':'mark',m.pending?'':failed?'×':'✓'),
-    node('b','clip',name),node('span','clip grow',purpose || args.alias || m.mcpServer || (failed?'执行失败':'')));
+  if (!existing) {
+    head.append(node('span',failed?'mark error':'mark',m.pending?'':failed?'×':'✓'),
+      node('b','clip'),node('span','clip grow'));
+    el.append(head);
+  }
+  head.children[1].textContent = name;
+  head.lastChild.textContent = purpose || args.alias || m.mcpServer || (failed?'执行失败':'');
   if (!failed && !m.pending) el.classList.add('completed');
-  el.append(head);
   el.ontoggle = () => {
     if (!el.open || el.children.length > 1) return;
     if (purpose) el.append(node('div','note',purpose));
@@ -331,6 +370,10 @@ function toolCard(m) {
     if (m.error) el.append(node('div','error',m.error));
     if (m.result != null || m.truncated) el.append('结果',codeBlock(pretty(m.truncated ? '事件过长，任务结束后查看历史结果' : result)));
   };
+  if (existing && el.children.length > 1) {
+    while (el.lastChild !== head) el.lastChild.remove();
+    el.ontoggle();
+  }
   return el;
 }
 
@@ -354,6 +397,7 @@ function promptRow(m) {
   const box = node('div','prompt'), bubble = node('div','user');
   const text = node('div','',m.content);
   bubble.append(text);
+  if (m.hasAttachments) bubble.append(node('small','','含附件'));
   const actions = node('div','message-actions');
   if (m.content.length > 260 || m.content.split('\n',7).length > 6) {
     text.classList.add('folded');
@@ -362,11 +406,17 @@ function promptRow(m) {
     },'copy');
     actions.append(toggle);
   }
-  actions.append(copyButton(m.content,'复制'));
+  if (m.content) actions.append(copyButton(m.content,'复制'));
   box.append(bubble,actions);
   return box;
 }
+function turnFooter(turn) {
+  const input = turn.input === 'unknown' ? '–' : turn.input.replace(' (partial)','（部分）');
+  return node('div','turn', [turn.time.slice(11,16),turn.duration,turn.steps != null && turn.steps+' 步',
+    '输入 '+input,'输出 '+turn.output].filter(Boolean).join(' · '));
+}
 function row(m) {
+  if (m.role === 'turn') return turnFooter(m.turn);
   if (m.role === 'tool_call') return toolCard(m);
   if (m.role === 'user') return promptRow(m);
   if (m.role === 'thinking') {
@@ -388,7 +438,7 @@ bind('prompts',() => {
   }
   for (let i=prompts.length-1;i>=0;i--) {
     const {text,find} = prompts[i];
-    panel.append(button((i+1)+' · '+text.slice(0,160),() => {
+    panel.append(button((i+1)+' · '+(text || '附件').slice(0,160),() => {
       sheet.close();
       const target = source === historyPrompts && current === s && find();
       if (!target?.isConnected) { notice('对话已更新，请重新选择'); return; }
@@ -405,12 +455,18 @@ function historyRows(s, messages) {
       if (call) Object.assign(call, {result:m.content,purpose:m.purpose,status:m.status,durationMs:m.durationMs});
     } else if (m.role === 'tool_call') rows.push(m);
     else if (m.role === 'user' || m.role === 'assistant') {
-      if (m.content) rows.push(m);
+      if (m.content || m.hasAttachments) rows.push(m);
       for (const call of m.toolCalls || []) {
         const tool = {role:'tool_call',name:call.name,args:call.arguments};
         calls.set(call.id,tool);
         rows.push(tool);
       }
+    }
+    if (m.turn) rows.push({role:'turn',turn:m.turn});
+    else if (m.roundStats) {
+      const t = m.roundStats;
+      rows.push({role:'turn',turn:{time:t.completedAt || '',duration:t.durationMs && Math.ceil(t.durationMs/1000)+'s',
+        steps:t.steps,input:short(t.inputTokens),output:short(t.outputTokens)}});
     }
   }
   const history = $('history');
@@ -463,7 +519,9 @@ function renderLive(s) {
   for (const [index,m] of s.live.entries()) {
     const old = liveRows[index];
     if (old?.message === m && !m.dirty) continue;
-    if (old?.message === m && m.writing) {
+    if (old?.message === m && m.pending && m.role === 'tool_call') {
+      toolCard(m,old);
+    } else if (old?.message === m && m.writing) {
       const text = old.firstChild;
       text.appendData(m.content.slice(text.length));
     } else {
@@ -477,7 +535,14 @@ function renderLive(s) {
     m.dirty = false;
   }
   liveRows.length = s.live.length;
-  if (regroup) box.replaceChildren(...groupedRows(liveRows));
+  if (regroup) {
+    const rows = groupedRows(liveRows);
+    const keep = new Set(rows);
+    for (const el of Array.from(box.children)) if (!keep.has(el)) el.remove();
+    for (const [index,el] of rows.entries()) {
+      if (box.children[index] !== el) box.insertBefore(el,box.children[index] || null);
+    }
+  }
 }
 // A frame may contain both a text delta and a run state change.
 let frame, controlsDirty = false;
@@ -855,7 +920,7 @@ function drawList() {
     for (const s of group.slice(0,100)) {
       const el = button('',() => select(s),'item row'+(s === current?' selected':''));
       const info = node('div','grow');
-      info.append(node('div','clip',title(s)),node('small','',basename(s.workspace)+(s.runId && s.status ? ' · '+s.status : '')));
+      info.append(node('div','clip',title(s)),node('small','',workspaceName(s)+(s.runId && s.status ? ' · '+s.status : '')));
       el.append(info);
       if (s.unread || s.runId) el.append(node('span','dot alias'));
       items.push(el);
@@ -868,21 +933,24 @@ bind('menu',() => list(false));
 bind('active',() => list(true));
 function createSession() {
   const here = openSheet('新建会话');
-  const path = input('电脑上的工作区绝对路径',current?.workspace || workspace || '');
+  const path = input('电脑上的工作区绝对路径',(current?.temporary ? '' : current?.workspace) || workspace || '');
   const label = input('会话名称（可选）');
-  const create = button('新建会话',async () => {
-    create.disabled = true;
+  const create = button('新建会话',() => submit(false),'primary');
+  const temp = button('临时工作区',() => submit(true),'chip');
+  async function submit(temporary) {
+    create.disabled = temp.disabled = true;
     try {
-      const dir = path.value.trim();
+      const dir = temporary ? '' : path.value.trim();
       if (dir && !/^(?:\/|[a-z]:[\\/]|\\\\)/i.test(dir)) throw new Error('请填写电脑上的绝对路径');
-      const entry = await api('/sessions',{title:label.value.trim(),workspace:dir});
+      const entry = await api('/sessions',{title:label.value.trim(),workspace:dir,temporary});
       ++listVersion;
-      const s = Object.assign(session(entry.id),{updatedAt:entry.createdAt},entry);
+      const s = Object.assign(session(entry.id),{updatedAt:entry.createdAt,temporary},entry);
       if (here()) { select(s); draft.focus(); }
-    } finally { create.disabled = false; }
-  },'primary');
-  panel.append(label,path,create);
-  const recent = [...new Set([workspace,...[...sessions.values()].map(s => s.workspace)].filter(Boolean))];
+    } finally { create.disabled = temp.disabled = false; }
+  }
+  panel.append(label,path,create,temp);
+  const recent = [...new Set([workspace,...[...sessions.values()].filter(s => !s.temporary)
+    .sort((a,b) => b.updatedAt-a.updatedAt).map(s => s.workspace)].filter(Boolean))];
   if (recent.length) panel.append(node('div','note','最近的工作区'));
   for (const dir of recent.slice(0,12)) panel.append(button(dir,() => { path.value = dir; },'item clip'));
 }

@@ -43,7 +43,7 @@ func (a *App) apiSessionReadState(id string) apiSessionRead {
 func (a *App) apiStableSessionSnapshot(w http.ResponseWriter, id string) (apiSessionSnapshot, apiSessionRead, bool) {
 	for attempt := 0; attempt < 3; attempt++ {
 		before := a.apiSessionReadState(id)
-		snapshot, ok := a.apiLoadSession(w, id)
+		snapshot, ok := a.apiLoadSession(w, id, false)
 		if !ok {
 			return apiSessionSnapshot{}, apiSessionRead{}, false
 		}

@@ -35,19 +35,22 @@ main {display:flex;flex-direction:column;width:min(100%,820px);height:100%;min-h
 .grow {flex:1;min-width:0}
 header {padding:10px calc(var(--pad) - 8px);line-height:1.35}
 header small {font-size:12px;margin-top:3px}
-#title {font-size:16px}
+.brand {font-size:18px;letter-spacing:-.5px;margin-right:9px}
+#title {font-size:15px}
 #active {background:var(--tint);color:var(--accent);min-height:34px;border-radius:24px;min-width:46px}
 #active.wait {color:var(--warn)}
 #active:before,.dot:before {content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:7px;background:currentColor;vertical-align:2px}
 #offline {text-align:center;color:var(--warn);font-size:13px}
 #chat {flex:1;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;padding:0 var(--pad) 16px;scrollbar-width:thin;overflow-wrap:anywhere}
 .welcome {text-align:center;padding:clamp(28px,16vh,160px) 0 12px;display:grid;justify-items:center;gap:12px}
-.user {background:var(--soft);border-radius:18px 18px 4px 18px;width:fit-content;max-width:88%;padding:10px 15px;margin:20px 0 20px auto;white-space:pre-wrap}
-.assistant {margin:16px 0;line-height:1.75;white-space:pre-wrap}
+.user {background:var(--soft);border-radius:18px 18px 4px 18px;width:fit-content;max-width:88%;padding:10px 15px;margin:14px 0 0 auto;white-space:pre-wrap}
+.assistant {margin:6px 0;line-height:1.65;white-space:pre-wrap}
 .assistant h2 {margin-top:10px}
 code,pre,.arg {font:13px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace}
 code {border-radius:5px;padding:3px 5px;background:var(--soft)}
-pre {white-space:pre;overflow:auto;max-height:44dvh;margin:0 0 10px;background:var(--soft);border-radius:12px;padding:12px;tab-size:2}
+.code-block {margin:8px 0;position:relative;background:var(--soft);border-radius:12px;padding-right:48px}
+.code-block .copy {position:absolute;right:2px;top:1px;background:var(--soft)}
+pre {white-space:pre;overflow:auto;max-height:44dvh;margin:0;background:var(--soft);border-radius:12px;padding:10px 12px;tab-size:2}
 .copy {display:block;margin-left:auto;color:var(--muted);font-size:12px;min-height:34px}
 details {margin-block:8px;font-size:14px;color:var(--muted)}
 summary {cursor:pointer;list-style:none;align-items:flex-start;padding:6px 0}
@@ -55,20 +58,26 @@ summary::-webkit-details-marker {display:none}
 summary:after,.picker:after {content:"";border:solid currentColor;border-width:0 1.5px 1.5px 0;width:6px;height:6px;transform:rotate(45deg);margin:6px 4px 0;opacity:.6;display:inline-block;flex:none}
 details[open]>summary:after {transform:rotate(225deg);margin-top:10px}
 summary b {color:var(--ink);font-weight:550}
-.tool,.tools {font-size:13px;margin:0}
+.tool,.tools {font-size:14px;margin:0}
 .tool summary,.tools>summary {min-height:38px;align-items:center;gap:7px;padding:4px 0}
 .tool summary:after,.tools>summary:after {margin:0 5px}
 .tool summary b {max-width:45%;flex:none}
-.tools>summary {justify-content:space-between}
+.tools>summary {font-size:15px;font-weight:600;color:var(--ink);min-height:42px}
+.tools>summary:after {order:-1;opacity:1;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+.tools[open]>summary:after {transform:rotate(45deg);margin:0 5px}
+.turn {color:var(--muted);font-size:12px;line-height:1.6;margin:4px 0 14px}
+.suggestions {display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}
+.chip {color:var(--accent);background:var(--tint);border-radius:18px;min-height:36px;padding:6px 12px;max-width:100%;overflow-wrap:anywhere;text-align:left}
+#panel>.chip {text-align:center;min-height:42px;border-radius:12px}
 .tools .tool {margin-left:6px;padding-left:10px;border-left:1px solid var(--line)}
 .tool[open] summary b {white-space:normal}
 .prompt-link {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.5}
-.prompt .user {margin-bottom:0}
+.user small {margin-top:2px;text-align:right}
 .user .folded {display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden}
-.message-actions {display:flex;gap:2px;align-items:center;margin:3px 0 6px;white-space:normal}
+.message-actions {display:flex;gap:2px;align-items:center;margin:0;white-space:normal}
 .assistant:has(+ .tool, + .tools) .message-actions {display:none}
 .prompt .message-actions {justify-content:flex-end}
-.message-actions .copy {margin:0;padding:0 8px;min-height:36px}
+.message-actions .copy {margin:0;padding:0 8px;min-height:32px}
 #add {padding:0;width:38px;display:grid;place-items:center;flex:none}
 #photos {display:flex;gap:8px;align-items:center;overflow-x:auto}
 #photos:not(:empty) {padding:0 4px 8px}
@@ -113,6 +122,7 @@ dialog header {position:sticky;top:0;background:var(--bg);padding-left:20px;z-in
 #panel {display:grid;gap:8px;padding:0 15px calc(20px + env(safe-area-inset-bottom));overflow-wrap:anywhere;grid-template-columns:minmax(0,1fr)}
 .sessions .item {width:100%}
 .item {padding:10px 12px;text-align:left;min-height:46px;border-radius:12px;font-size:15px}
+.item.clip {display:block;white-space:nowrap}
 .item small {margin-top:2px}
 .item.done {color:var(--ok)}
 .note {padding:5px 10px;white-space:pre-wrap}
