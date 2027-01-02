@@ -36,6 +36,78 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// UiDataUpgradeProgress says "Migration progress"
+// in the language the app shows.
+func UiDataUpgradeProgress() string {
+	return Catalog.Say("ui_data_upgrade_progress", nil)
+}
+
+// UiDataUpgradeProgress says "Migration progress"
+// in the language of msgs.
+func (msgs Messages) UiDataUpgradeProgress() string {
+	return Catalog.Format(msgs.locale, "ui_data_upgrade_progress", nil)
+}
+
+// UiDataUpgradePreparing says "Preparing migration data…"
+// in the language the app shows.
+func UiDataUpgradePreparing() string {
+	return Catalog.Say("ui_data_upgrade_preparing", nil)
+}
+
+// UiDataUpgradePreparing says "Preparing migration data…"
+// in the language of msgs.
+func (msgs Messages) UiDataUpgradePreparing() string {
+	return Catalog.Format(msgs.locale, "ui_data_upgrade_preparing", nil)
+}
+
+// UiDataUpgradeWorkspaces says "Checking workspaces…"
+// in the language the app shows.
+func UiDataUpgradeWorkspaces() string {
+	return Catalog.Say("ui_data_upgrade_workspaces", nil)
+}
+
+// UiDataUpgradeWorkspaces says "Checking workspaces…"
+// in the language of msgs.
+func (msgs Messages) UiDataUpgradeWorkspaces() string {
+	return Catalog.Format(msgs.locale, "ui_data_upgrade_workspaces", nil)
+}
+
+// UiDataUpgradeSessions says "Migrating sessions…"
+// in the language the app shows.
+func UiDataUpgradeSessions() string {
+	return Catalog.Say("ui_data_upgrade_sessions", nil)
+}
+
+// UiDataUpgradeSessions says "Migrating sessions…"
+// in the language of msgs.
+func (msgs Messages) UiDataUpgradeSessions() string {
+	return Catalog.Format(msgs.locale, "ui_data_upgrade_sessions", nil)
+}
+
+// UiDataUpgradeVerifying says "Verifying databases…"
+// in the language the app shows.
+func UiDataUpgradeVerifying() string {
+	return Catalog.Say("ui_data_upgrade_verifying", nil)
+}
+
+// UiDataUpgradeVerifying says "Verifying databases…"
+// in the language of msgs.
+func (msgs Messages) UiDataUpgradeVerifying() string {
+	return Catalog.Format(msgs.locale, "ui_data_upgrade_verifying", nil)
+}
+
+// UiDataUpgradeCleaning says "Cleaning up legacy files…"
+// in the language the app shows.
+func UiDataUpgradeCleaning() string {
+	return Catalog.Say("ui_data_upgrade_cleaning", nil)
+}
+
+// UiDataUpgradeCleaning says "Cleaning up legacy files…"
+// in the language of msgs.
+func (msgs Messages) UiDataUpgradeCleaning() string {
+	return Catalog.Format(msgs.locale, "ui_data_upgrade_cleaning", nil)
+}
+
 // UiDataUpgradeRunning says "Upgrading data format…"
 // in the language the app shows.
 func UiDataUpgradeRunning() string {
@@ -96,13 +168,13 @@ func (msgs Messages) UiWorkspaceSessionLimit() string {
 	return Catalog.Format(msgs.locale, "ui_workspace_session_limit", nil)
 }
 
-// UiWorkspaceSessionLimitNote says "Default 200; 0 means unlimited. On a clean exit, older excess sessions are deleted, preserving open sessions and drafts."
+// UiWorkspaceSessionLimitNote says "Default 200; 0 means unlimited. After a clean exit, excess older sessions are removed during the next idle run, prese…"
 // in the language the app shows.
 func UiWorkspaceSessionLimitNote() string {
 	return Catalog.Say("ui_workspace_session_limit_note", nil)
 }
 
-// UiWorkspaceSessionLimitNote says "Default 200; 0 means unlimited. On a clean exit, older excess sessions are deleted, preserving open sessions and drafts."
+// UiWorkspaceSessionLimitNote says "Default 200; 0 means unlimited. After a clean exit, excess older sessions are removed during the next idle run, prese…"
 // in the language of msgs.
 func (msgs Messages) UiWorkspaceSessionLimitNote() string {
 	return Catalog.Format(msgs.locale, "ui_workspace_session_limit_note", nil)
@@ -21204,25 +21276,25 @@ func (msgs Messages) UiHistoryOperationQuit() string {
 	return Catalog.Format(msgs.locale, "ui_history_operation_quit", nil)
 }
 
-// UiCapabilitiesGlobalNote says "Global settings below; this session's overrides take precedence."
+// UiCapabilitiesGlobalNote says "Changes apply only to this session and override global settings."
 // in the language the app shows.
 func UiCapabilitiesGlobalNote() string {
 	return Catalog.Say("ui_capabilities_global_note", nil)
 }
 
-// UiCapabilitiesGlobalNote says "Global settings below; this session's overrides take precedence."
+// UiCapabilitiesGlobalNote says "Changes apply only to this session and override global settings."
 // in the language of msgs.
 func (msgs Messages) UiCapabilitiesGlobalNote() string {
 	return Catalog.Format(msgs.locale, "ui_capabilities_global_note", nil)
 }
 
-// UiCapabilitiesChatNote says "Chat mode disables all tools for this session. Global settings below."
+// UiCapabilitiesChatNote says "Chat mode disables all tools in this session."
 // in the language the app shows.
 func UiCapabilitiesChatNote() string {
 	return Catalog.Say("ui_capabilities_chat_note", nil)
 }
 
-// UiCapabilitiesChatNote says "Chat mode disables all tools for this session. Global settings below."
+// UiCapabilitiesChatNote says "Chat mode disables all tools in this session."
 // in the language of msgs.
 func (msgs Messages) UiCapabilitiesChatNote() string {
 	return Catalog.Format(msgs.locale, "ui_capabilities_chat_note", nil)
@@ -22246,6 +22318,42 @@ func UiWeb() string {
 // in the language of msgs.
 func (msgs Messages) UiWeb() string {
 	return Catalog.Format(msgs.locale, "ui_web", nil)
+}
+
+// UiServiceDeleteRecord says "Delete record"
+// in the language the app shows.
+func UiServiceDeleteRecord() string {
+	return Catalog.Say("ui_service_delete_record", nil)
+}
+
+// UiServiceDeleteRecord says "Delete record"
+// in the language of msgs.
+func (msgs Messages) UiServiceDeleteRecord() string {
+	return Catalog.Format(msgs.locale, "ui_service_delete_record", nil)
+}
+
+// UiServiceDeleteTitle says "Delete service record"
+// in the language the app shows.
+func UiServiceDeleteTitle() string {
+	return Catalog.Say("ui_service_delete_title", nil)
+}
+
+// UiServiceDeleteTitle says "Delete service record"
+// in the language of msgs.
+func (msgs Messages) UiServiceDeleteTitle() string {
+	return Catalog.Format(msgs.locale, "ui_service_delete_title", nil)
+}
+
+// UiServiceDeleteConfirm says "Remove the record and logs for “%s”? Workspace files will be kept."
+// in the language the app shows.
+func UiServiceDeleteConfirm() string {
+	return Catalog.Say("ui_service_delete_confirm", nil)
+}
+
+// UiServiceDeleteConfirm says "Remove the record and logs for “%s”? Workspace files will be kept."
+// in the language of msgs.
+func (msgs Messages) UiServiceDeleteConfirm() string {
+	return Catalog.Format(msgs.locale, "ui_service_delete_confirm", nil)
 }
 
 // UiWebEnabled says "Enable web access"

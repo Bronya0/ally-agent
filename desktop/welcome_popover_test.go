@@ -12,6 +12,11 @@ import (
 func TestWelcomeToolsShareOnePopover(t *testing.T) {
 	model := backend.ModelConfig{ProviderName: "Work", Model: "a-long-model-name-for-the-narrow-toolbar"}
 	conv := &conversation{ID: "welcome-switch", Workspace: t.TempDir(), Model: modelOption(model), ModelRef: modelIdentityPtr(model), Reasoning: "high"}
+	// The compact footer no longer has redundant task badges. Use a real
+	// repository status to keep the intended horizontal overflow scenario.
+	st := conv.uiState()
+	st.GitLoaded = true
+	st.Git = backend.GitStatus{IsRepo: true, Branch: "feature/long-branch-name-for-overflow", Added: 3, Modified: 6}
 	a := &desktop{page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, skills: []backend.SkillDefinition{{Name: "demo-skill"}},
 		mcpServers: []map[string]any{{"name": "demo.host", "status": "connected", "tools": []any{map[string]any{"name": "lookup", "disabled": true}}}},
 		config:     backend.ConfigState{Models: []backend.ModelConfig{model}}}

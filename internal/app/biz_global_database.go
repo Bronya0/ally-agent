@@ -204,10 +204,7 @@ func (a *App) closeGlobalDatabase() error {
 	delete(globalDatabaseHandles.stores, globalDatabasePath(a.AppDataDir()))
 	globalDatabaseHandles.Unlock()
 	a.globalDB = nil
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err := sqliteMaintain(ctx, db, true)
-	return errors.Join(err, db.Close())
+	return db.Close()
 }
 
 var globalDocumentKeys = map[string]string{

@@ -356,6 +356,7 @@ type chatUI struct {
 	HistoryIndex                       int
 	HistoryDraft                       string
 	WorkspaceHistory                   []string
+	historyLoading, historyRecall      bool
 	Timeline                           *transcriptTimeline
 	timelineRows                       chatRowsKey
 	ThinkingBytes                      int
@@ -701,6 +702,8 @@ type tasksForm struct {
 	tab, scope     viewValue[int]
 	data           viewData[taskViewData]
 	log            viewData[taskLogView]
+	detail         viewValue[taskDetailTarget]
+	DetailOpen     surfaceState
 	serviceDetails map[string]*ui.Signal[bool]
 	// ManualPending records a refresh click that arrived while a snapshot was
 	// in flight; the completion handler starts that load instead of dropping it.

@@ -489,6 +489,9 @@ func (a *desktop) activateTab(index int) {
 	previous := a.current()
 	next := a.tabs[index]
 	if previous != nil && previous != next {
+		if previous.UI != nil {
+			previous.UI.historyRecall = false
+		}
 		scope := editorScopeForTab(previous)
 		if state := a.editorStates[scope.key()]; state != nil && state.PreviewGroupSet {
 			if file := a.editorDocument(scope, state.PreviewFile); file != nil && workspaceFileKindForPath(file.Path).hasMediaPlayer() {
@@ -507,6 +510,7 @@ func (a *desktop) activateTab(index int) {
 		a.touchAttachmentImageCache(previous.ID)
 	}
 	a.active = index
+	a.syncTaskActivity(next)
 	a.rememberWorkspace(next.Workspace)
 	a.revealRailGroup(next.Workspace)
 	a.selectFileTree(next.Workspace)

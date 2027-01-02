@@ -72,7 +72,12 @@ func (a *App) PrepareNativePreferences() error {
 	return nil
 }
 
-func (a *App) PrepareNativeDataUpgrade(ctx context.Context) error {
+func (a *App) PrepareNativeDataUpgrade(ctx context.Context, report ...func(MigrationProgress)) error {
+	if len(report) > 0 && report[0] != nil {
+		progress := &migrationReporter{report: report[0]}
+		ctx = context.WithValue(ctx, migrationProgressKey{}, progress)
+		progress.begin(MigrationPreparing, 0)
+	}
 	if err := a.initializeGlobalDatabase(); err != nil {
 		return a.abortNativePreparation(err)
 	}
@@ -104,8 +109,8 @@ func (a *App) StartNative(ctx context.Context, send func(string, any)) error {
 	return nil
 }
 func (a *App) ShutdownNative(keepSessions ...string) error {
-	// Drain desktop HTTP writers before destructive maintenance, just as the
-	// headless host does on exit. No retention on an unsuccessful drain.
+	// Drain desktop HTTP writers before marking retention for the next startup,
+	// just as the headless host does. No retention on an unsuccessful drain.
 	if a.runtime.lock != nil {
 		apiSvc.opMu.Lock()
 		a.runtime.skipSessionRetention = drainApiListenerLocked() != nil

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"ally-dev/internal/tools/pathutil"
+	"golang.org/x/sync/errgroup"
 )
 
 const globalMigrationCleanupKey = "_migration_v1_cleanup"
@@ -225,6 +226,12 @@ func (a *App) finishMigrationCleanup(parent context.Context, store *sessionDatab
 	}
 	combined := migrationCleanup{Files: append(append([]migrationSource(nil), globalPlan.Files...), plan.Files...)}
 	if len(combined.Files) > 0 {
+		progress := migrationProgress(parent)
+		total := len(store.workspaces)
+		if a.globalDB != nil {
+			total++
+		}
+		progress.begin(MigrationVerifying, total)
 		// Sources are about to be permanently removed. Verify the actual
 		// committed databases, not only their deserialized business records.
 		ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
@@ -233,12 +240,22 @@ func (a *App) finishMigrationCleanup(parent context.Context, store *sessionDatab
 			if err := sqliteIntegrity(ctx, a.globalDB, false); err != nil {
 				return err
 			}
+			progress.advance(1)
 		}
+		group, verifyCtx := errgroup.WithContext(ctx)
+		group.SetLimit(4)
 		for _, w := range store.workspaces {
-			if err := sqliteIntegrity(ctx, w.db, true); err != nil {
-				return err
-			}
-			w.db.SetMaxIdleConns(0)
+			group.Go(func() error {
+				defer w.db.SetMaxIdleConns(0)
+				if err := sqliteIntegrity(verifyCtx, w.db, true); err != nil {
+					return err
+				}
+				progress.advance(1)
+				return nil
+			})
+		}
+		if err := group.Wait(); err != nil {
+			return err
 		}
 		// The verification opened every database. Do not carry that idle
 		// footprint into the live runtime.
@@ -246,6 +263,7 @@ func (a *App) finishMigrationCleanup(parent context.Context, store *sessionDatab
 		store.warm = nil
 		store.poolMu.Unlock()
 
+		progress.begin(MigrationCleaning, 0)
 		if err := cleanMigrationSources(a.AppDataDir(), combined); err != nil {
 			return err
 		}

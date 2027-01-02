@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"bytes"
 	"github.com/egoist/mygo/ui"
@@ -23,11 +24,20 @@ func TestStartupShellIsStatic(t *testing.T) {
 		if !bytes.Equal(before, tt.Image().Pix) {
 			t.Fatal("startup shell animated while waiting")
 		}
-		for _, text := range tt.Texts() {
-			if text == "正在启动…" {
-				t.Fatal("startup splash still visible")
-			}
+		if _, ok := tt.Find(locales.Text("正在加载…")); !ok {
+			t.Fatal("startup shell is empty")
 		}
+		a.tabs = []*conversation{{ID: "initial-chat", Workspace: t.TempDir()}}
+		a.ready = true
+		a.publishRoute()
+		tt.Advance(time.Millisecond)
+		if _, ok := tt.Find(locales.Text("消息输入框")); !ok {
+			t.Fatal("the first ready frame did not mount the usable composer")
+		}
+		if _, ok := tt.Find(locales.Text("正在加载…")); ok {
+			t.Fatal("startup status remained over the ready composer")
+		}
+		tt.Close()
 	}
 }
 func TestStartupFailureRemainsVisible(t *testing.T) {
@@ -47,6 +57,18 @@ func TestDataUpgradeUsesSameWindowAndHidesShell(t *testing.T) {
 	}
 	if a.route != nil {
 		t.Fatal("normal shell mounted during migration")
+	}
+	progress := backend.MigrationProgress{Phase: backend.MigrationSessions, Done: 2, Total: 3}
+	a.dataUpgradeProgress.Set(progress)
+	tt.Advance(time.Millisecond)
+	if _, ok := tt.Find(migrationProgressText(progress)); !ok {
+		t.Fatal("migration count did not update")
+	}
+	progress = backend.MigrationProgress{Phase: backend.MigrationVerifying, Done: 1, Total: 2}
+	a.dataUpgradeProgress.Set(progress)
+	tt.Advance(time.Millisecond)
+	if _, ok := tt.Find(migrationProgressText(progress)); !ok {
+		t.Fatal("verification phase did not update")
 	}
 	a.dataUpgrade.Set("")
 	tt.Advance(time.Millisecond)

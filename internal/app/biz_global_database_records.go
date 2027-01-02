@@ -357,16 +357,11 @@ func migrateGlobalRecords(tx globalRecordTx, root string) error {
 	return nil
 }
 
-// Import already retained records into the existing in-memory dashboard
-// snapshot. Database retention also removes fully evicted days, not just
-// files that happen to be discovered on a later startup.
+// Load the newest retained days only until the dashboard budget is full.
 func (s *statsRecorder) loadGlobalStats() error {
 	now := time.Now()
 	cutoff := now.AddDate(0, 0, -(statsRetentionDays - 1)).Format("2006-01-02")
-	if _, err := s.globalDB.Exec("DELETE FROM token_usage WHERE day<?", cutoff); err != nil {
-		return err
-	}
-	rows, err := s.globalDB.Query("SELECT DISTINCT day FROM token_usage WHERE day<=? ORDER BY day DESC", now.Format("2006-01-02"))
+	rows, err := s.globalDB.Query("SELECT DISTINCT day FROM token_usage WHERE day BETWEEN ? AND ? ORDER BY day DESC", cutoff, now.Format("2006-01-02"))
 	if err != nil {
 		return err
 	}
@@ -385,6 +380,12 @@ func (s *statsRecorder) loadGlobalStats() error {
 		return err
 	}
 	for _, day := range days {
+		s.mu.Lock()
+		remaining := statsMaxTotalRecords - totalStatsRecords(s.days)
+		s.mu.Unlock()
+		if remaining <= 0 {
+			break
+		}
 		records, err := readGlobalStatsDay(s.globalDB, day)
 		if err != nil {
 			return err

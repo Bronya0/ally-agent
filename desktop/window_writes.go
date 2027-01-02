@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -88,6 +90,39 @@ func (a *desktop) flushWindowWritesNow(timeout time.Duration) error {
 	return waitWindowWrites(ctx, a.captureWindowWrites(), &a.writeFailures)
 }
 
+// Keep only the small editable fields, never a second transcript. In-place
+// event edits invalidate this baseline even when the row count is unchanged.
+type sessionSaveState struct {
+	title, draft, workspace, mode string
+	created                       int64
+	rows, tokens                  int
+	historyRev                    uint64
+	roots                         []string
+	overrides                     map[string]bool
+}
+
+func (t *conversation) rememberSaveState() {
+	t.savedState = &sessionSaveState{
+		title: t.Title, draft: t.Draft, workspace: t.Workspace, mode: t.ToolMode, created: t.Created,
+		rows: len(t.Messages), tokens: t.ContextTokens, historyRev: t.historyRev,
+		roots: slices.Clone(t.ExtraRoots), overrides: maps.Clone(t.ToolOverrides),
+	}
+}
+
+func (t *conversation) needsWindowSave() bool {
+	if len(t.Messages) == 0 && t.Draft == "" && !t.SnapshotQueued {
+		return false
+	}
+	s := t.savedState
+	// A matching write in flight already has a tail in this barrier.
+	// Only retry it after it actually failed.
+	failed := t.snapshotWrite.unsaved() && t.snapshotWrite.pending.Load() == nil
+	return s == nil || failed || t.rootsWrite.unsaved() || t.Busy ||
+		s.rows != len(t.Messages) || s.historyRev != t.historyRev || s.tokens != t.ContextTokens ||
+		s.title != t.Title || s.draft != t.Draft || s.workspace != t.Workspace || s.mode != t.ToolMode ||
+		s.created != t.Created || !slices.Equal(s.roots, t.ExtraRoots) || !maps.Equal(s.overrides, t.ToolOverrides)
+}
+
 // captureWindowWrites queues what an exit must keep and returns the tails to
 // wait for. Call it on the UI thread: it reads the tabs' drafts and the
 // settings form.
@@ -107,7 +142,7 @@ func (a *desktop) captureWindowWrites() []<-chan struct{} {
 			return
 		}
 		seen[t.ID] = true
-		if len(t.Messages) > 0 || t.Draft != "" || t.SnapshotQueued {
+		if t.needsWindowSave() {
 			a.persist(t)
 		}
 	}
@@ -220,6 +255,9 @@ func (a *desktop) checkQuitTranscripts(drain *quitTranscriptDrain, done func()) 
 
 func (a *desktop) abortNormalQuit(message string) {
 	a.quitDrain, a.closing = nil, false
+	if a.core != nil && a.win != nil {
+		go a.publishSavedSessionIndex()
+	}
 	if a.win != nil && (!a.win.IsVisible() || a.win.IsMinimized()) {
 		a.showMainWindow()
 	}

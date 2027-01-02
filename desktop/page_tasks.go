@@ -96,6 +96,7 @@ func (a *desktop) loadTaskCenter(manual ...bool) {
 			a.tasksF.data.change(func(d *taskViewData) {
 				d.tasks, d.services, d.loading = tasks, services, false
 			})
+			a.syncTaskActivities()
 			if a.tasksF.ManualPending {
 				a.tasksF.ManualPending = false
 				a.loadTaskCenter(true)
@@ -156,7 +157,6 @@ func (a *desktop) taskPageView(d taskViewData, sel taskSelection) {
 	counts := (taskViewData{services: services, tasks: tasks}).counts()
 	empty := (sel.tab == 0 && len(services) == 0) || (sel.tab != 0 && len(tasks) == 0)
 	uikit.FilterBar(uikit.FilterBarOptions{Tabs: func() {
-
 		a.scrollSignalTabs("tasks-tabs", a.tasksF.tab.signal(), uikit.TabOptions{Style: uikit.DefaultTabStyle}, nil,
 			fmt.Sprintf(locales.Text("后台服务 (%d/%d)"), counts.services, len(services)),
 			fmt.Sprintf(locales.Text("定时任务 (%d/%d)"), counts.scheduled, len(tasks)))
@@ -208,13 +208,7 @@ func (f *tasksForm) serviceDetail(id string) *ui.Signal[bool] {
 }
 
 func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.ServiceInfo) {
-	if len(services) == 0 {
-		emptyState(locales.Text("暂无后台服务"), locales.Text("模型通过 service 工具启动的后台进程会出现在这里。"), a.secondaryInk())
-		return
-	}
-
 	for _, service := range services {
-		service := service
 		rowCard("service-"+service.ID, func() {
 			detailsOpen := a.tasksF.serviceDetail(service.ID)
 			name := service.Name
@@ -230,38 +224,15 @@ func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.
 					Style(style.NoShrink(true)).OnClick(func() {
 					detailsOpen.Set(!detailsOpen.Peek())
 				})
-			}, Actions: func() {
-				cardFlat(locales.Text("查看完整日志")).OnClick(func() { a.openServiceLog(service) })
-				if service.Status == "running" {
-					label := locales.Text("停止")
-					if d.stopBusy[service.ID] {
-						label = locales.Text("停止中…")
-					}
-					cardDanger(label).Disabled(d.stopBusy[service.ID]).OnClick(func() { a.stopService(service) })
-				}
-			}})
+			}, Actions: func() { a.serviceActions(d, service, false) }})
 
 			uikit.Reveal(detailsOpen, func() {
-
-				ui.Column().Style(style.Width(style.Fill), style.Gap(gapField)).Style(style.Padding(gapField, 0, 0)).Children(func() {
-					kv("ID", service.ID, a.secondaryInk())
-					kv("PID", fmt.Sprint(service.PID), a.secondaryInk())
-					kv(locales.Text("工作目录"), service.Cwd, a.secondaryInk())
-					if service.Command != "" {
-						codeBlock("service-cmd-"+service.ID, service.Command, 60, a.secondaryInk())
-					}
-					if service.Status == "running" {
-						kv(locales.Text("启动时间"), fmtTime(service.StartedAt), a.secondaryInk())
-					} else {
-						kv(locales.Text("退出码"), fmt.Sprint(service.ExitCode), a.secondaryInk())
-						kv(locales.Text("停止时间"), fmtTime(service.StoppedAt), a.secondaryInk())
-					}
-					kv(locales.Text("输出缓冲"), fmt.Sprintf(locales.Text("%s（保留最新部分）"), fmtBytes(service.OutputBytes)), a.secondaryInk())
+				ui.Column().Style(style.Width(style.Fill), style.Gap(gapField), style.Padding(gapField, 0, 0)).Children(func() {
+					a.serviceDetailFields(service, 60)
 				})
 			}).Key("service-details-" + service.ID)
 
 			if service.Description != "" {
-
 				uikit.EllipsisText(service.Description, uikit.EllipsisOptions{Size: fsSmall, Ink: []style.Color{a.secondaryInk()}})
 			}
 			if scope == 1 && service.Workspace != "" {
@@ -274,9 +245,13 @@ func (a *desktop) servicesSection(d taskViewData, scope int, services []backend.
 	}
 }
 
+// Keep the snapshot order so a status update does not move the row being read.
 func taskRowsInScope[T any](rows []T, sel taskSelection, workspace func(T) string) (out []T) {
+	if sel.scope != 0 {
+		return rows
+	}
 	for _, row := range rows {
-		if sel.scope != 0 || sameWorkspace(workspace(row), sel.workspace) {
+		if sameWorkspace(workspace(row), sel.workspace) {
 			out = append(out, row)
 		}
 	}
@@ -305,14 +280,15 @@ func (a *desktop) stopService(service backend.ServiceInfo) {
 	}
 	a.tasksF.data.change(func(d *taskViewData) { d.stopBusy = taskFlag(d.stopBusy, service.ID, true) })
 	go func() {
-		info, err := a.core.StopService(backend.StopServiceRequest{ID: service.ID})
+		_, err := a.core.StopService(backend.StopServiceRequest{ID: service.ID})
 		a.win.Update(func() {
 			a.tasksF.data.change(func(d *taskViewData) { d.stopBusy = taskFlag(d.stopBusy, service.ID, false) })
 			if err != nil {
 				a.notifyError(err.Error())
 				return
 			}
-			a.applyServiceInfo(info)
+			// The serialized service:update event owns the row. A late stop
+			// callback must not resurrect a deleted or evicted service.
 			a.notify(locales.Text("服务已停止"))
 		})
 	}()
@@ -391,18 +367,9 @@ func serviceMeta(service backend.ServiceInfo) string {
 
 func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.ScheduledTask) {
 	fieldNote(locales.Text("任务会持久保存，重新启动 Ally 后继续运行"), a.secondaryInk())
-	if len(tasks) == 0 {
-		emptyState(locales.Text("暂无定时任务"), locales.Text("可以让模型通过 scheduled_task 工具创建。"), a.secondaryInk())
-		return
-	}
-
 	for _, task := range tasks {
-		task := task
 		uikit.ListItemCard("task-"+task.ID, uikit.ListHeaderOptions{Title: task.Name, Metadata: func() {
-			status := task.LastStatus
-			if task.Running {
-				status = "running"
-			}
+			status := scheduledStatus(task)
 			statusBadge(taskStatusLabel(status), status)
 			if task.Command != "" {
 				neutralChip(locales.Text("命令"))
@@ -410,22 +377,9 @@ func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.Sc
 				neutralChip("Agent")
 			}
 			fieldNote(task.ID, a.secondaryInk())
-		}, Actions: func() {
-			if task.LastSummary != "" || task.LastError != "" {
-				cardFlat(locales.Text("查看运行结果")).OnClick(func() { a.openTaskLog(task) })
-			}
-			busy := d.deleteBusy[task.ID]
-			label := locales.Text("删除任务")
-			if busy {
-				label = locales.Text("删除中…")
-			}
-			cardDanger(label).Disabled(busy).OnClick(func() { a.deleteTask(task) })
-		}}, func() {
+		}, Actions: func() { a.scheduledActions(d, task, false) }}, func() {
 			schedule := scheduleText(task.Schedule)
-			next := locales.Text("不再触发")
-			if task.NextRunAt > 0 {
-				next = locales.Text("下次运行 ") + time.UnixMilli(task.NextRunAt).Local().Format("2006-01-02 15:04")
-			}
+			next := scheduledNextRun(task)
 			ui.Row().Style(style.Gap(gapSection)).Children(func() {
 				fieldNote(schedule, a.secondaryInk())
 				ui.Spacer()
@@ -438,10 +392,8 @@ func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.Sc
 			if content != "" {
 				open := d.instructionOpen[task.ID]
 				ui.Row().Style(style.Width(style.Fill), style.Gap(gapField), style.Align(style.Start)).Children(func() {
-
 					text := ui.Text(content).Style(style.FontSize(fsSmall), style.TextColor(a.secondaryInk()), style.MinWidth(0), style.Grow(1))
 					if !open {
-
 						text.Style(style.MaxLines(1))
 					}
 					label, icon := locales.Text("展开指令"), "chevron"
@@ -458,16 +410,7 @@ func (a *desktop) scheduledSection(d taskViewData, scope int, tasks []backend.Sc
 			if scope == 1 && task.Workspace != "" {
 				fieldNote(locales.Text("工作区 · ")+task.Workspace, a.secondaryInk())
 			}
-			facts := []string{fmt.Sprintf(locales.Text("上次运行 %s"), fmtTime(task.LastRunAt)), fmt.Sprintf(locales.Text("运行 %d 次"), task.RunCount)}
-			if task.ConsecutiveFailures > 0 {
-				facts = append(facts, fmt.Sprintf(locales.Text("连续失败 %d 次"), task.ConsecutiveFailures))
-			}
-			if task.Command != "" {
-				facts = append(facts, fmt.Sprintf("%s %ds", locales.Text("超时"), task.CommandTimeoutSeconds()))
-			} else if task.MaxSteps > 0 || task.TimeoutSeconds > 0 {
-				facts = append(facts, fmt.Sprintf(locales.Text("单次 %d 步 · %d 秒"), task.MaxSteps, task.TimeoutSeconds))
-			}
-			fieldNote(strings.Join(facts, "  ·  "), a.secondaryInk())
+			fieldNote(scheduledFacts(task), a.secondaryInk())
 		})
 	}
 }
@@ -646,35 +589,264 @@ func asciiStrip(s string) string {
 	return out.String()
 }
 
-func (a *desktop) taskPopupDialog() {
-	a.modalCard(&a.taskPopup, widthModalWide, func() {
-		ui.DynamicOn(a.taskSelection, func(sel taskSelection) {
-			a.tasksF.data.show(func(d taskViewData) { a.taskPopupContent(d, sel) })
+// Task resources belong to a workspace, rather than a particular chat session.
+// Reuse the task center's snapshot and actions; keep disclosure per chat.
+type taskActivityCount struct{ running, total int }
+type workspaceTaskActivity struct{ services, scheduled taskActivityCount }
+
+func (d taskViewData) activityFor(workspace string) (out workspaceTaskActivity) {
+	for _, service := range d.services {
+		if sameWorkspace(service.Workspace, workspace) {
+			out.services.total++
+			if service.Status == "running" {
+				out.services.running++
+			}
+		}
+	}
+	for _, task := range d.tasks {
+		if sameWorkspace(task.Workspace, workspace) {
+			out.scheduled.total++
+			if task.Running {
+				out.scheduled.running++
+			}
+		}
+	}
+	return
+}
+
+func (a *desktop) syncTaskActivity(t *conversation) {
+	d := a.tasksF.data.peek().activityFor(t.Workspace)
+	card := t.uiState().card
+	present, active := card.present.Peek(), card.active
+	present[activityServices], active[activityServices] = d.services.total > 0, d.services.running > 0
+	present[activityScheduled], active[activityScheduled] = d.scheduled.total > 0, d.scheduled.running > 0
+	card.setState(present, active)
+}
+
+func (a *desktop) syncTaskActivities() {
+	for _, t := range a.tabs {
+		a.syncTaskActivity(t)
+	}
+}
+
+// The chat activity pane is a summary, not a second management page. Reuse
+// action handlers and status labels; keep every resource on a single row.
+func (a *desktop) taskActivityBody(t *conversation, tab activityTab) {
+	size := ui.Current().Size()
+	sel := taskSelection{workspace: t.Workspace}
+	ui.ScrollView().Key(fmt.Sprintf("task-activity-%d", tab)).Style(
+		style.MaxHeight(func() float32 { return agentListHeightCap(size.Get().Height) }),
+		style.NoShrink(true), style.Width(style.Fill), style.Padding(0, 6, 4),
+	).Children(func() {
+		a.tasksF.data.show(func(d taskViewData) {
+			ui.Column().Style(style.Gap(gapTight)).Children(func() {
+				if tab == activityServices {
+					for _, service := range d.filteredServices(sel) {
+						name := service.Name
+						if name == "" {
+							name = service.ID
+						}
+						a.taskActivityRow("service-"+service.ID, name, serviceStatusLabel(service.Status), service.Status, "", func() {
+							a.openTaskDetails(activityServices, service.ID)
+						}, func() { a.serviceActions(d, service, true) })
+					}
+				} else {
+					for _, task := range d.filteredTasks(sel) {
+						status := scheduledStatus(task)
+						a.taskActivityRow("task-"+task.ID, task.Name, taskStatusLabel(status), status,
+							scheduleText(task.Schedule)+" · "+scheduledNextRun(task), func() { a.openTaskDetails(activityScheduled, task.ID) }, func() { a.scheduledActions(d, task, true) })
+					}
+				}
+			})
 		})
 	})
 }
 
-func (a *desktop) taskPopupContent(d taskViewData, sel taskSelection) {
-	title := locales.Text("后台服务")
-	if sel.tab == 1 {
-		title = locales.Text("定时任务")
-	}
-	ui.Row().Style(style.Align(style.Center)).Children(func() {
-		uikit.TitleText(title, uikit.TitleDialog)
-		ui.Spacer()
-		iconAction("task-popup-close", locales.Text("关闭"), "close", 24, func() { a.taskPopup.Set(false) })
-	})
-	ui.Row().Style(style.Gap(gapField), style.Align(style.Center)).Children(func() {
-		a.taskScopeControl("popup-task-scope", sel)
-		if sel.scope == 0 {
-			neutralChip(sel.workspace).Style(style.MinWidth(0), style.NoShrink(false), style.Shrink(1))
+func (a *desktop) taskActivityRow(key, name, label, status, detail string, open, actions func()) {
+	ui.Row().Key(key).Style(style.Width(style.Fill), style.MinWidth(0), style.NoShrink(true),
+		style.Height(uikit.ButtonHeightSmall), style.Padding(0, 4), style.Align(style.Center), style.Gap(gapInline)).Children(func() {
+		uikit.ListItemTitle(name).Style(style.MaxWidth(style.Percent(55)), style.MinWidth(0), style.Shrink(1))
+		statusBadge(label, status).Style(style.NoShrink(true))
+		if detail != "" {
+			uikit.EllipsisText(detail, uikit.EllipsisOptions{Size: fsTiny, Ink: []style.Color{a.secondaryInk()}}).
+				Style(style.MaxWidth(style.Percent(35)), style.MinWidth(0), style.Shrink(1))
 		}
 		ui.Spacer()
-		flat(locales.Text("刷新")).OnClick(func() { a.loadTaskCenter(true) })
+		iconAction(key+"-detail", locales.Text("详情"), "info", 24, open)
+		actions()
 	})
-	if sel.tab == 0 {
-		a.servicesSection(d, sel.scope, d.filteredServices(sel))
-	} else {
-		a.scheduledSection(d, sel.scope, d.filteredTasks(sel))
+}
+
+type taskDetailTarget struct {
+	tab activityTab
+	id  string
+}
+
+type taskDetailSnapshot struct {
+	service backend.ServiceInfo
+	task    backend.ScheduledTask
+}
+
+func (a *desktop) openTaskDetails(tab activityTab, id string) {
+	a.tasksF.detail.Set(taskDetailTarget{tab: tab, id: id})
+	a.tasksF.DetailOpen.Set(true)
+}
+
+func (a *desktop) closeTaskDetails() {
+	a.tasksF.DetailOpen.Set(false)
+	a.tasksF.detail.Set(taskDetailTarget{})
+}
+
+// Project the selected entry from the existing live snapshot; do not rebuild
+// the dialog merely because another task or the service log tail changed.
+func (a *desktop) taskDetailSnapshot() taskDetailSnapshot {
+	target := a.tasksF.detail.Get()
+	d := a.tasksF.data.get()
+	if target.tab == activityServices {
+		for _, service := range d.services {
+			if service.ID == target.id {
+				service.OutputTail = ""
+				return taskDetailSnapshot{service: service}
+			}
+		}
+	} else if target.tab == activityScheduled {
+		for _, task := range d.tasks {
+			if task.ID == target.id {
+				task.LastSummary = ""
+				return taskDetailSnapshot{task: task}
+			}
+		}
 	}
+	return taskDetailSnapshot{}
+}
+
+func (a *desktop) taskDetailDialog() {
+	a.modalCard(&a.tasksF.DetailOpen, 640, func() {
+		ui.DynamicOn(a.taskDetailSnapshot, func(detail taskDetailSnapshot) {
+			if service := detail.service; service.ID != "" {
+				name := service.Name
+				if name == "" {
+					name = service.ID
+				}
+				modalTitle(name, serviceStatusLabel(service.Status))
+				if service.Description != "" {
+					fieldNote(service.Description, a.secondaryInk())
+				}
+				kv(locales.Text("工作区"), service.Workspace, a.secondaryInk())
+				a.serviceDetailFields(service, 160)
+				inlineError("service-detail-error", service.Error)
+			} else if task := detail.task; task.ID != "" {
+				modalTitle(task.Name, taskStatusLabel(scheduledStatus(task)))
+				kv("ID", task.ID, a.secondaryInk())
+				kv(locales.Text("工作区"), task.Workspace, a.secondaryInk())
+				kv(locales.Text("调度"), scheduleText(task.Schedule), a.secondaryInk())
+				fieldNote(scheduledNextRun(task), a.secondaryInk())
+				fieldNote(scheduledFacts(task), a.secondaryInk())
+				if task.Command != "" {
+					fieldNote(locales.Text("命令"), a.secondaryInk())
+					codeBlock("task-detail-command", task.Command, 160, a.secondaryInk())
+				} else if task.Instruction != "" {
+					fieldNote("Agent", a.secondaryInk())
+					ui.Text(task.Instruction).Style(style.FontSize(fsSmall), style.Width(style.Fill)).Selectable()
+				}
+				inlineError("task-detail-error", task.LastError)
+			} else {
+				modalTitle(locales.Text("任务详情"), locales.Text("已删除"))
+			}
+		})
+		modalActions(func() { flat(locales.Text("关闭")).OnClick(a.closeTaskDetails) })
+	}, a.closeTaskDetails)
+}
+
+func (a *desktop) serviceDetailFields(service backend.ServiceInfo, commandHeight float32) {
+	kv("ID", service.ID, a.secondaryInk())
+	kv("PID", fmt.Sprint(service.PID), a.secondaryInk())
+	kv(locales.Text("工作目录"), service.Cwd, a.secondaryInk())
+	if service.Command != "" {
+		fieldNote(locales.Text("命令"), a.secondaryInk())
+		codeBlock("service-cmd-"+service.ID, service.Command, commandHeight, a.secondaryInk())
+	}
+	if service.Status == "running" {
+		kv(locales.Text("启动时间"), fmtTime(service.StartedAt*1000), a.secondaryInk())
+	} else {
+		kv(locales.Text("退出码"), fmt.Sprint(service.ExitCode), a.secondaryInk())
+		kv(locales.Text("停止时间"), fmtTime(service.StoppedAt*1000), a.secondaryInk())
+	}
+	kv(locales.Text("输出缓冲"), fmt.Sprintf(locales.Text("%s（保留最新部分）"), fmtBytes(service.OutputBytes)), a.secondaryInk())
+}
+
+func scheduledFacts(task backend.ScheduledTask) string {
+	facts := []string{fmt.Sprintf(locales.Text("上次运行 %s"), fmtTime(task.LastRunAt)), fmt.Sprintf(locales.Text("运行 %d 次"), task.RunCount)}
+	if task.ConsecutiveFailures > 0 {
+		facts = append(facts, fmt.Sprintf(locales.Text("连续失败 %d 次"), task.ConsecutiveFailures))
+	}
+	if task.Command != "" {
+		facts = append(facts, fmt.Sprintf("%s %ds", locales.Text("超时"), task.CommandTimeoutSeconds()))
+	} else if task.MaxSteps > 0 || task.TimeoutSeconds > 0 {
+		facts = append(facts, fmt.Sprintf(locales.Text("单次 %d 步 · %d 秒"), task.MaxSteps, task.TimeoutSeconds))
+	}
+	return strings.Join(facts, "  ·  ")
+}
+
+// Keep the same actions and accessible labels on both surfaces. The chat
+// pane uses icons so long names and schedules still have room.
+func taskAction(compact bool, key, label, icon string, danger bool, run func()) ui.Element {
+	if compact {
+		if danger {
+			return dangerIconAction(key, label, icon, 24, run)
+		}
+		return iconAction(key, label, icon, 24, run)
+	}
+	if danger {
+		return cardDanger(label).OnClick(run)
+	}
+	return cardFlat(label).OnClick(run)
+}
+
+func (a *desktop) serviceActions(d taskViewData, service backend.ServiceInfo, compact bool) {
+	id := service.ID
+	taskAction(compact, "service-log-"+id, locales.Text("查看完整日志"), "terminal", false, func() { a.openServiceLog(service) })
+	if service.Status == "running" {
+		label := locales.Text("停止")
+		if d.stopBusy[service.ID] {
+			label = locales.Text("停止中…")
+		}
+		taskAction(compact, "service-stop-"+id, label, "stop", true, func() { a.stopService(service) }).Disabled(d.stopBusy[id])
+	} else if service.Status == "stopped" || service.Status == "exited" {
+		taskAction(compact, "service-delete-"+id, locales.Text("删除记录"), "trash", true, func() {
+			name := service.Name
+			if name == "" {
+				name = id
+			}
+			a.confirmAction(locales.Text("删除服务记录"), fmt.Sprintf(locales.Text("将移除“%s”的记录和日志，不会删除工作区文件。"), name), func() error {
+				return a.core.DeleteFinishedService(id)
+			}, nil)
+		}).Disabled(d.stopBusy[id])
+	}
+}
+
+func scheduledStatus(task backend.ScheduledTask) string {
+	if task.Running {
+		return "running"
+	}
+	return task.LastStatus
+}
+
+func scheduledNextRun(task backend.ScheduledTask) string {
+	if task.NextRunAt > 0 {
+		return locales.Text("下次运行 ") + time.UnixMilli(task.NextRunAt).Local().Format("2006-01-02 15:04")
+	}
+	return locales.Text("不再触发")
+}
+
+func (a *desktop) scheduledActions(d taskViewData, task backend.ScheduledTask, compact bool) {
+	if task.LastSummary != "" || task.LastError != "" {
+		taskAction(compact, "task-result-"+task.ID, locales.Text("查看运行结果"), "file", false, func() { a.openTaskLog(task) })
+	}
+	busy := d.deleteBusy[task.ID]
+	label := locales.Text("删除任务")
+	if busy {
+		label = locales.Text("删除中…")
+	}
+	taskAction(compact, "task-delete-"+task.ID, label, "trash", true, func() { a.deleteTask(task) }).Disabled(busy)
 }

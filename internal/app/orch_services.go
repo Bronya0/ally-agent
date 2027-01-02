@@ -90,6 +90,32 @@ func (a *App) StopService(req StopServiceRequest) (ServiceInfo, error) {
 	return a.stopService(req)
 }
 
+// DeleteFinishedService forgets a terminal record and its output. It never
+// stops a process. A concurrent eviction has already achieved the same result.
+func (a *App) DeleteFinishedService(id string) error {
+	a.servicesMu.Lock()
+	svc := a.services[id]
+	a.servicesMu.Unlock()
+	if svc == nil {
+		return nil
+	}
+	// Match stopServiceLocked -> finalizeService lock order.
+	svc.stopMu.Lock()
+	defer svc.stopMu.Unlock()
+	svc.mu.Lock()
+	status := svc.info.Status
+	svc.mu.Unlock()
+	if status != "stopped" && status != "exited" {
+		return errors.New("only finished services can be deleted")
+	}
+	a.serviceEventMu.Lock()
+	defer a.serviceEventMu.Unlock()
+	if a.dropService(id) != nil {
+		a.emitServiceDeleted(id)
+	}
+	return nil
+}
+
 func (a *App) ListServices() ServiceListResult {
 	return a.listServices()
 }
@@ -834,7 +860,7 @@ func (a *App) loadServiceHistory() error {
 	if err != nil {
 		return err
 	}
-	// Completed services are no longer retained. Remove records written by
+	// Finished services are retained in memory only. Remove records written by
 	// older versions so they do not reappear after upgrading.
 	for _, entry := range entries {
 		if entry.IsDir() {

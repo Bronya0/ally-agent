@@ -11,11 +11,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"time"
 
 	"ally-dev/internal/tools/pathutil"
 	"github.com/google/uuid"
+	"golang.org/x/sync/errgroup"
+	"golang.org/x/sync/singleflight"
 	_ "modernc.org/sqlite"
 )
 
@@ -35,6 +38,7 @@ type sessionDatabase struct {
 	revision   uint64
 	poolMu     sync.Mutex
 	warm       []*workspaceDatabase
+	opening    singleflight.Group
 }
 
 type workspaceDatabase struct {
@@ -155,6 +159,10 @@ func storedWorkspaceKey(workspace string) string {
 }
 
 func openSessionDatabase(root string) (*sessionDatabase, error) {
+	return openSessionDatabaseWithProgress(root, nil)
+}
+
+func openSessionDatabaseWithProgress(root string, progress *migrationReporter) (*sessionDatabase, error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
@@ -163,6 +171,10 @@ func openSessionDatabase(root string) (*sessionDatabase, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Independent, metadata-only reads. Avoid batch barriers on slower
+	// directories; bound active SQLite caches and merge deterministically.
+	// Filter before counting so the displayed denominator is exact.
+	workspaces := dirs[:0]
 	for _, dir := range dirs {
 		if !dir.IsDir() || len(dir.Name()) != 64 {
 			continue
@@ -170,36 +182,39 @@ func openSessionDatabase(root string) (*sessionDatabase, error) {
 		if _, err := hex.DecodeString(dir.Name()); err != nil {
 			continue
 		}
-		path := filepath.Join(root, dir.Name(), "sessions.db")
-		if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-			continue
-		} else if err != nil {
-			s.close()
-			return nil, err
-		}
-		w, err := openWorkspaceDatabase(path, "", false)
-		if errors.Is(err, errUninitializedSessionDatabase) {
-			continue
-		}
-		if err != nil {
-			s.close()
-			return nil, fmt.Errorf("open workspace %s: %w", dir.Name(), err)
-		}
-		if storedWorkspaceKey(w.path) != dir.Name() {
-			_ = w.db.Close()
-			s.close()
-			return nil, fmt.Errorf("workspace database identity does not match directory %s", dir.Name())
-		}
-		s.workspaces[dir.Name()] = w
-		if err = s.loadRoutes(w); err != nil {
-			s.close()
-			return nil, err
-		}
-		// Close the cold handle before opening the next workspace. The startup
-		// scan must not transiently retain one SQLite cache per workspace.
-		w.db.SetMaxIdleConns(0)
+		workspaces = append(workspaces, dir)
 	}
-	// loadRoutes already identified older copies while choosing the highest
+	progress.begin(MigrationWorkspaces, len(workspaces))
+	results := make([]workspaceStartupScan, len(workspaces))
+	var group errgroup.Group
+	group.SetLimit(min(8, runtime.GOMAXPROCS(0)))
+	for i, dir := range workspaces {
+		group.Go(func() error {
+			results[i] = scanWorkspaceIndex(root, dir.Name())
+			if results[i].err == nil {
+				progress.advance(1)
+			}
+			return nil
+		})
+	}
+	_ = group.Wait()
+	// Own all successfully opened handles before returning a scan/merge error.
+	for i, result := range results {
+		if result.db != nil {
+			s.workspaces[workspaces[i].Name()] = result.db
+		}
+	}
+	for _, result := range results {
+		if result.err != nil {
+			_ = s.close()
+			return nil, result.err
+		}
+		if err := s.mergeRoutes(result.routes); err != nil {
+			_ = s.close()
+			return nil, err
+		}
+	}
+	// mergeRoutes already identified older copies while choosing the highest
 	// epoch. Only reopen databases that actually need interrupted-move cleanup.
 	for id, copies := range s.stale {
 		for _, w := range copies {
@@ -211,6 +226,40 @@ func openSessionDatabase(root string) (*sessionDatabase, error) {
 	}
 	clear(s.stale)
 	return s, nil
+}
+
+type workspaceStartupScan struct {
+	db     *workspaceDatabase
+	routes []databaseSession
+	err    error
+}
+
+func scanWorkspaceIndex(root, key string) workspaceStartupScan {
+	path := filepath.Join(root, key, "sessions.db")
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return workspaceStartupScan{}
+	} else if err != nil {
+		return workspaceStartupScan{err: err}
+	}
+	w, err := openWorkspaceDatabase(path, "", false)
+	if errors.Is(err, errUninitializedSessionDatabase) {
+		return workspaceStartupScan{}
+	}
+	if err != nil {
+		return workspaceStartupScan{err: fmt.Errorf("open workspace %s: %w", key, err)}
+	}
+	if storedWorkspaceKey(w.path) != key {
+		_ = w.db.Close()
+		return workspaceStartupScan{err: fmt.Errorf("workspace database identity does not match directory %s", key)}
+	}
+	routes, err := readWorkspaceRoutes(w)
+	if err != nil {
+		_ = w.db.Close()
+		return workspaceStartupScan{err: err}
+	}
+	// Do not retain an idle connection/cache per workspace after this scan.
+	w.db.SetMaxIdleConns(0)
+	return workspaceStartupScan{db: w, routes: routes}
 }
 
 func openWorkspaceDatabase(path, workspace string, create bool) (*workspaceDatabase, error) {
@@ -329,25 +378,32 @@ func (s *sessionDatabase) workspace(workspace string) (*workspaceDatabase, error
 	s.mu.RLock()
 	w := s.workspaces[key]
 	s.mu.RUnlock()
-	if w != nil {
-		s.warmPool(w)
-		return w, nil
+	if w == nil {
+		// Open different databases independently, while callers for the same
+		// path share one schema initialization.
+		value, err, _ := s.opening.Do(key, func() (any, error) {
+			s.mu.RLock()
+			existing := s.workspaces[key]
+			s.mu.RUnlock()
+			if existing != nil {
+				return existing, nil
+			}
+			opened, err := openWorkspaceDatabase(filepath.Join(s.root, key, "sessions.db"), workspace, true)
+			if err != nil {
+				return nil, err
+			}
+			s.mu.Lock()
+			s.workspaces[key] = opened
+			s.mu.Unlock()
+			return opened, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		w = value.(*workspaceDatabase)
 	}
-	s.mu.Lock()
-	if w = s.workspaces[key]; w != nil {
-		s.mu.Unlock()
-		s.warmPool(w)
-		return w, nil
-	}
-	w, err := openWorkspaceDatabase(filepath.Join(s.root, key, "sessions.db"), workspace, true)
-	if err == nil {
-		s.workspaces[key] = w
-	}
-	s.mu.Unlock()
-	if err == nil {
-		s.warmPool(w)
-	}
-	return w, err
+	s.warmPool(w)
+	return w, nil
 }
 
 func (s *sessionDatabase) close() error {
@@ -358,38 +414,47 @@ func (s *sessionDatabase) close() error {
 	return err
 }
 
-func (s *sessionDatabase) loadRoutes(w *workspaceDatabase) error {
+func readWorkspaceRoutes(w *workspaceDatabase) ([]databaseSession, error) {
 	rows, err := w.db.Query(`SELECT s.id,s.workspace,s.title,s.first_prompt,s.created_at,s.updated_at,s.message_count,
 	s.context_tokens,s.extra_roots,s.snapshot_json IS NOT NULL,s.epoch,s.import_verified,
 	EXISTS(SELECT 1 FROM contexts c WHERE c.session_id=s.id AND c.scope='main') FROM sessions s`)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
+	var routes []databaseSession
 	for rows.Next() {
 		var r databaseSession
 		var roots string
 		r.workspace = w
 		e := &r.entry
 		if err := rows.Scan(&e.ID, &e.Workspace, &e.Title, &e.FirstPrompt, &e.CreatedAt, &e.UpdatedAt, &e.MessageCount, &e.ContextTokens, &roots, &e.HasSnapshot, &r.epoch, &r.verified, &r.hasHistory); err != nil {
-			return err
+			return nil, err
 		}
 		if err := json.Unmarshal([]byte(roots), &e.ExtraRoots); err != nil {
-			return err
+			return nil, err
 		}
-		if prior, ok := s.routes[e.ID]; ok {
+		routes = append(routes, r)
+	}
+	return routes, rows.Err()
+}
+
+func (s *sessionDatabase) mergeRoutes(routes []databaseSession) error {
+	for _, r := range routes {
+		id, w := r.entry.ID, r.workspace
+		if prior, ok := s.routes[id]; ok {
 			if prior.epoch == r.epoch {
-				return fmt.Errorf("duplicate session ID %s at equal location epoch", e.ID)
+				return fmt.Errorf("duplicate session ID %s at equal location epoch", id)
 			}
 			if prior.epoch > r.epoch {
-				s.stale[e.ID] = append(s.stale[e.ID], w)
+				s.stale[id] = append(s.stale[id], w)
 				continue
 			}
-			s.stale[e.ID] = append(s.stale[e.ID], prior.workspace)
+			s.stale[id] = append(s.stale[id], prior.workspace)
 		}
-		s.routes[e.ID] = r
+		s.routes[id] = r
 	}
-	return rows.Err()
+	return nil
 }
 
 func (s *sessionDatabase) route(id string) (databaseSession, bool) {
@@ -598,6 +663,14 @@ func restoreDatabaseHistoryState(history, state json.RawMessage, replay []byte) 
 	return json.Marshal(rows)
 }
 
+func writeSessionMetadata(tx *sqliteWriteTx, meta SessionIndexEntry, roots string, epoch int64, verified bool) error {
+	_, err := tx.Exec(`INSERT INTO sessions(id,workspace,title,first_prompt,created_at,updated_at,message_count,context_tokens,extra_roots,epoch,import_verified)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET workspace=excluded.workspace,title=excluded.title,first_prompt=excluded.first_prompt,created_at=excluded.created_at,updated_at=excluded.updated_at,message_count=excluded.message_count,context_tokens=excluded.context_tokens,extra_roots=excluded.extra_roots,epoch=excluded.epoch,import_verified=excluded.import_verified
+ WHERE sessions.workspace IS NOT excluded.workspace OR sessions.title IS NOT excluded.title OR sessions.first_prompt IS NOT excluded.first_prompt OR sessions.created_at IS NOT excluded.created_at OR sessions.updated_at IS NOT excluded.updated_at OR sessions.message_count IS NOT excluded.message_count OR sessions.context_tokens IS NOT excluded.context_tokens OR sessions.extra_roots IS NOT excluded.extra_roots OR sessions.epoch IS NOT excluded.epoch OR sessions.import_verified IS NOT excluded.import_verified`,
+		meta.ID, meta.Workspace, meta.Title, meta.FirstPrompt, meta.CreatedAt, meta.UpdatedAt, meta.MessageCount, meta.ContextTokens, roots, epoch, verified)
+	return err
+}
+
 // A session operation holds its existing per-ID lock in the app. Serialize only
 // transactions targeting this database, not normalization or other workspaces.
 func (s *sessionDatabase) save(id, workspace string, entry *SessionIndexEntry, record *diskSessionRecord, run *apiRunRecord, options ...databaseSaveOptions) error {
@@ -699,10 +772,7 @@ func (s *sessionDatabase) save(id, workspace string, entry *SessionIndexEntry, r
 				return e
 			}
 		}
-		_, e = tx.Exec(`INSERT INTO sessions(id,workspace,title,first_prompt,created_at,updated_at,message_count,context_tokens,extra_roots,epoch,import_verified)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET workspace=excluded.workspace,title=excluded.title,first_prompt=excluded.first_prompt,created_at=excluded.created_at,updated_at=excluded.updated_at,message_count=excluded.message_count,context_tokens=excluded.context_tokens,extra_roots=excluded.extra_roots,epoch=excluded.epoch,import_verified=excluded.import_verified
- WHERE sessions.workspace IS NOT excluded.workspace OR sessions.title IS NOT excluded.title OR sessions.first_prompt IS NOT excluded.first_prompt OR sessions.created_at IS NOT excluded.created_at OR sessions.updated_at IS NOT excluded.updated_at OR sessions.message_count IS NOT excluded.message_count OR sessions.context_tokens IS NOT excluded.context_tokens OR sessions.extra_roots IS NOT excluded.extra_roots OR sessions.epoch IS NOT excluded.epoch OR sessions.import_verified IS NOT excluded.import_verified`,
-			id, meta.Workspace, meta.Title, meta.FirstPrompt, meta.CreatedAt, meta.UpdatedAt, meta.MessageCount, meta.ContextTokens, string(roots), epoch, !opt.importing)
+		e = writeSessionMetadata(tx, meta, string(roots), epoch, !opt.importing)
 		if e != nil {
 			return e
 		}
@@ -952,23 +1022,54 @@ func (s *sessionDatabase) historyModTime(id string) time.Time {
 	return time.UnixMilli(ms)
 }
 
-func (s *sessionDatabase) markImported(id string) error {
-	r, ok := s.route(id)
-	if !ok {
-		return errors.New("imported session missing")
+// Stamp only IDs whose committed records and run receipts were read back and
+// compared. A committed chunk survives interruption; unverified imports are
+// retried from the retained legacy files.
+func (s *sessionDatabase) markImported(ids []string) error {
+	groups := make(map[*workspaceDatabase][]string)
+	for _, id := range ids {
+		r, ok := s.route(id)
+		if !ok {
+			return errors.New("imported session missing")
+		}
+		groups[r.workspace] = append(groups[r.workspace], id)
 	}
-	r.workspace.writeMu.Lock()
-	ctx, cancel := context.WithTimeout(context.Background(), sqliteWriteTimeout)
-	defer cancel()
-	_, err := r.workspace.db.ExecContext(ctx, "UPDATE sessions SET import_verified=1 WHERE id=?", id)
-	r.workspace.writeMu.Unlock()
-	if err != nil {
-		return err
+	for w, group := range groups {
+		s.warmPool(w)
+		w.writeMu.Lock()
+		err := sqliteWrite(w.db, "verify session imports", func(tx *sqliteWriteTx) error {
+			stmt, err := tx.Prepare("UPDATE sessions SET import_verified=1 WHERE id=?")
+			if err != nil {
+				return err
+			}
+			defer stmt.Close()
+			for _, id := range group {
+				result, err := stmt.ExecContext(tx.ctx, id)
+				if err != nil {
+					return err
+				}
+				count, err := result.RowsAffected()
+				if err != nil {
+					return err
+				}
+				if count != 1 {
+					return errors.New("imported session missing")
+				}
+			}
+			return nil
+		})
+		w.writeMu.Unlock()
+		if err != nil {
+			return err
+		}
+		s.mu.Lock()
+		for _, id := range group {
+			r := s.routes[id]
+			r.verified = true
+			s.routes[id] = r
+		}
+		s.mu.Unlock()
 	}
-	s.mu.Lock()
-	r.verified = true
-	s.routes[id] = r
-	s.mu.Unlock()
 	return nil
 }
 func (s *sessionDatabase) allImportsVerified() bool {
@@ -985,7 +1086,7 @@ func (s *sessionDatabase) allImportsVerified() bool {
 // Maintenance is restricted to recently used workspaces, never opens all
 // cold databases just to reclaim a handful of pages. Free-page ratios are
 // durable across restarts; no transient "deleted" flag is needed.
-func (s *sessionDatabase) maintain(ctx context.Context, onlyIdle bool) error {
+func (s *sessionDatabase) maintain(ctx context.Context) error {
 	s.poolMu.Lock()
 	warm := append([]*workspaceDatabase(nil), s.warm...)
 	s.poolMu.Unlock()
@@ -993,12 +1094,8 @@ func (s *sessionDatabase) maintain(ctx context.Context, onlyIdle bool) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		if onlyIdle {
-			if w.db.Stats().InUse != 0 || !w.writeMu.TryLock() {
-				continue
-			}
-		} else {
-			w.writeMu.Lock()
+		if w.db.Stats().InUse != 0 || !w.writeMu.TryLock() {
+			continue
 		}
 		err := sqliteMaintain(ctx, w.db, true)
 		w.writeMu.Unlock()
@@ -1008,4 +1105,3 @@ func (s *sessionDatabase) maintain(ctx context.Context, onlyIdle bool) error {
 	}
 	return nil
 }
-func (s *sessionDatabase) reclaim(ctx context.Context) error { return s.maintain(ctx, false) }

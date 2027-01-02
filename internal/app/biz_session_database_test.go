@@ -347,6 +347,65 @@ func TestSessionDatabaseMigrationHistoryOnlyAndRetry(t *testing.T) {
 	}
 }
 
+func TestSessionDatabaseMigrationBatchVerification(t *testing.T) {
+	a := newMigrationLayoutTestApp(t)
+	var batch []migrationSession
+	for _, id := range []string{"first", "second"} {
+		snapshot := SessionSnapshot{ID: id, Workspace: a.config.Workspace, Title: id, Messages: []map[string]any{{"role": "assistant", "content": id}}}
+		if err := a.SaveSession(snapshot); err != nil {
+			t.Fatal(err)
+		}
+		item, err := a.loadMigrationSession(sessionIndexEntryFromSnapshot(snapshot))
+		if err != nil {
+			t.Fatal(err)
+		}
+		batch = append(batch, item)
+	}
+	root := filepath.Join(a.AppDataDir(), "workspaces")
+	store, err := openSessionDatabase(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.importFreshSessions(batch); err != nil {
+		_ = store.close()
+		t.Fatal(err)
+	}
+	// Simulate mismatch in the second readback: even the first session
+	// must not be stamped verified until the entire committed batch matches.
+	original := batch[1].record.Snapshot.Title
+	batch[1].record.Snapshot.Title = "mismatch"
+	if err = verifyMigrationBatch(store, batch); err == nil {
+		t.Fatal("mismatched readback was accepted")
+	}
+	for _, item := range batch {
+		route, ok := store.route(item.entry.ID)
+		if !ok || route.verified {
+			t.Fatal("unverified row lost or stamped", item.entry.ID)
+		}
+	}
+	batch[1].record.Snapshot.Title = original
+	if err = store.close(); err != nil {
+		t.Fatal(err)
+	}
+	// Actual startup retries the unverified imports from untouched legacy.
+	initTestSessionDatabase(t, a)
+	if !a.sessionDB.allImportsVerified() {
+		t.Fatal("retry left unverified sessions")
+	}
+	for _, item := range batch {
+		got, err := a.sessionDB.readRecord(item.entry.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = verifyMigratedSession(item.record, got); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(a.sessionSnapshotPath(item.entry.ID)); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("verified source survived retry", err)
+		}
+	}
+}
+
 // A database remains readable after all runtime handles are closed.
 func TestSessionDatabaseEngineVersion(t *testing.T) {
 	a := newIsolatedChatTestApp(t)

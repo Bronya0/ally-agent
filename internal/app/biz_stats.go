@@ -100,6 +100,7 @@ type statsRecorder struct {
 	stopped          chan struct{}
 	storageDir       string
 	globalDB         *sql.DB
+	globalLoadOnce   sync.Once
 	globalLoadFailed bool
 	persistedDays    map[string]statsDayState // only last successful flush, bounded by recorder cap
 }
@@ -160,6 +161,7 @@ func (s *statsRecorder) record(r statsRecord) {
 }
 
 func (s *statsRecorder) appendRecord(r statsRecord) {
+	s.ensureGlobalStats()
 	key := statsDateKey(r.Ts)
 	s.mu.Lock()
 	if len(s.days[key]) >= statsMaxRecordsPerDay {
@@ -206,16 +208,22 @@ func dropOldestStatsRecord(days map[string][]statsRecord) string {
 	return oldest
 }
 
-// start loads persisted data before entering the single recorder loop. The
-// lifecycle is owned here so shutdown can wait for the final queue drain and
-// flush instead of relying on process teardown timing.
+// Keep retention independent of whether this run ever needs the dashboard.
+// Only the legacy file recorder needs to preload before consuming its queue.
 func (s *statsRecorder) start(parent context.Context) {
 	s.startOnce.Do(func() {
 		ctx, cancel := context.WithCancel(parent)
 		s.cancel = cancel
 		GoSafe("stats recorder", func() {
 			defer close(s.done)
-			s.load()
+			if s.globalDB == nil {
+				s.load()
+			} else {
+				cutoff := time.Now().AddDate(0, 0, -(statsRetentionDays - 1)).Format("2006-01-02")
+				if _, err := s.globalDB.ExecContext(ctx, "DELETE FROM token_usage WHERE day<?", cutoff); err != nil && ctx.Err() == nil {
+					log.Printf("expire token usage: %v", err)
+				}
+			}
 			s.run(ctx)
 		})
 	})
@@ -343,11 +351,8 @@ func marshalStatsDay(buf *bytes.Buffer, records []statsRecord) ([]byte, error) {
 // flush writes all day files atomically (tmp + rename). Records added while
 // flushing stay in memory and are written on the next tick.
 func (s *statsRecorder) flush() {
-	if s.globalLoadFailed {
-		return
-	}
 	s.mu.Lock()
-	if len(s.dirtyDays) == 0 {
+	if s.globalLoadFailed || len(s.dirtyDays) == 0 {
 		s.mu.Unlock()
 		return
 	}
@@ -478,15 +483,28 @@ func recoverStatsBackups(dir string) {
 	}
 }
 
+// Queries and the first queued sample share one read. An empty shutdown
+// drain must never trigger it, and a failed read must not overwrite history.
+func (s *statsRecorder) ensureGlobalStats() {
+	if s.globalDB == nil {
+		return
+	}
+	s.globalLoadOnce.Do(func() {
+		if err := s.loadGlobalStats(); err != nil {
+			s.mu.Lock()
+			s.globalLoadFailed = true
+			s.mu.Unlock()
+			log.Printf("load global token usage: %v", err)
+		}
+	})
+}
+
 // load reads persisted day files within the retention window into memory.
 // Each file and decoded record count is bounded before it can affect process
 // memory. Called once at startup while memory is still empty.
 func (s *statsRecorder) load() {
 	if s.globalDB != nil {
-		if err := s.loadGlobalStats(); err != nil {
-			s.globalLoadFailed = true
-			log.Printf("load global token usage: %v", err)
-		}
+		s.ensureGlobalStats()
 		return
 	}
 	dir := s.storageDir
@@ -747,6 +765,7 @@ func (a *App) GetTokenStats() TokenStatsResult {
 	}
 	// Include telemetry still waiting in the non-blocking queue. This work is
 	// initiated by the dashboard request, never by the chat hot path.
+	s.ensureGlobalStats()
 	s.drainQueue()
 
 	now := time.Now()

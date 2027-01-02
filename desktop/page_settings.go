@@ -434,7 +434,7 @@ func parseCompactThresholdPercent(value string) (float64, bool) {
 
 func (a *desktop) settingsSessionRetention() {
 	a.settingsCard("settings-session-retention", locales.Text("会话保留"), "", func() {
-		a.settingsRow("session-retention-row", locales.Text("每工作区会话数量"), locales.Text("默认 200，0 表示不限。正常退出时自动删除超出数量的旧会话，保留打开的会话和草稿。"), settingsNumberWidth, func() ui.Element {
+		a.settingsRow("session-retention-row", locales.Text("每工作区会话数量"), locales.Text("默认 200，0 表示不限。正常退出后，下次运行空闲时自动清理超额旧会话，保留打开的会话和草稿。"), settingsNumberWidth, func() ui.Element {
 			status := uikit.FieldNormal
 			if n, err := strconv.Atoi(strings.TrimSpace(a.settings.SessionLimitInput)); err != nil || n < 0 {
 				status = uikit.FieldError

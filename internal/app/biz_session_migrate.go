@@ -3,6 +3,7 @@ package app
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +12,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+
+	"ally-dev/internal/tools/pathutil"
+	"golang.org/x/sync/errgroup"
 )
 
 const sessionMigrationComplete = "verified-v2\n"
@@ -23,7 +27,8 @@ func (a *App) initializeSessionDatabase(ctx context.Context) error {
 		return nil
 	}
 	root := filepath.Join(a.AppDataDir(), "workspaces")
-	store, err := openSessionDatabase(root)
+	progress := migrationProgress(ctx)
+	store, err := openSessionDatabaseWithProgress(root, progress)
 	if err != nil {
 		return err
 	}
@@ -31,6 +36,7 @@ func (a *App) initializeSessionDatabase(ctx context.Context) error {
 	var plan migrationCleanup
 	raw, err := os.ReadFile(marker)
 	if errors.Is(err, os.ErrNotExist) {
+		progress.begin(MigrationPreparing, 0)
 		plan, err = captureMigrationSources(a.AppDataDir(), false)
 		if err == nil {
 			err = a.migrateLegacySessions(ctx, store)
@@ -97,52 +103,168 @@ func (a *App) migrateLegacySessions(ctx context.Context, store *sessionDatabase)
 			entries = append(entries, normalizeSessionIndexEntry(SessionIndexEntry{ID: id, Title: "Session"}))
 		}
 	}
-	for _, entry := range entries {
-		if err = ctx.Err(); err != nil {
+	// The index is recency-sorted, often alternating unrelated workspaces.
+	// Import grouped by database to retain its SQLite cache and avoid
+	// repeatedly closing and checkpointing evicted workspace connections.
+	slices.SortStableFunc(entries, func(x, y SessionIndexEntry) int {
+		return cmp.Compare(x.Workspace, y.Workspace)
+	})
+	// Databases are independent. Keep each workspace sequential and bound
+	// concurrent import I/O, including durable SQLite commits.
+	migrationProgress(ctx).begin(MigrationSessions, len(entries))
+	group, ctx := errgroup.WithContext(ctx)
+	group.SetLimit(4)
+	for len(entries) > 0 && ctx.Err() == nil {
+		n := 1
+		for n < len(entries) && entries[n].Workspace == entries[0].Workspace {
+			n++
+		}
+		batch := entries[:n]
+		entries = entries[n:]
+		group.Go(func() error { return a.migrateWorkspaceSessions(ctx, store, batch) })
+	}
+	if err := group.Wait(); err != nil {
+		return err
+	}
+	if len(entries) != 0 {
+		return ctx.Err()
+	}
+	if !store.allImportsVerified() {
+		return errors.New("unverified session import remains")
+	}
+	return nil
+}
+
+// Bound both records and decoded payload held during a migration transaction;
+// exceptional large sessions are imported on their own.
+const migrationBatchMax = 8
+const migrationBatchBytes = 16 << 20
+
+type migrationSession struct {
+	entry    SessionIndexEntry
+	record   diskSessionRecord
+	run      apiRunRecord
+	prepared *databaseRecord
+	size     int
+}
+
+func (a *App) loadMigrationSession(entry SessionIndexEntry) (migrationSession, error) {
+	id := entry.ID
+	record, err := a.readSessionRecord(id)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return migrationSession{}, fmt.Errorf("session %s: %w", id, err)
+	}
+	if len(record.History) == 0 {
+		history, modified := a.readLegacySessionHistory(id)
+		if len(history) != 0 {
+			record.History = history
+			record.HistoryUpdatedAt = modified
+			record.HasHistory = true
+		} else if present, e := a.legacySessionHistoryExists(id); present || e != nil {
+			return migrationSession{}, fmt.Errorf("unreadable legacy history: %s", id)
+		}
+	}
+	record.Version = sessionRecordVersion
+	if record.Snapshot != nil {
+		// The authoritative workspace/index can be newer than an old UI
+		// record. Keep both original metadata values for faithful recovery.
+		if entry.Workspace == "" {
+			entry.Workspace = record.Snapshot.Workspace
+		}
+	}
+	entry.HasSnapshot = record.Snapshot != nil
+	run, err := a.readAPIRun(id)
+	if err != nil {
+		return migrationSession{}, fmt.Errorf("run %s: %w", id, err)
+	}
+	entry.Workspace = pathutil.NormalizeWorkspacePath(entry.Workspace)
+	item := migrationSession{entry: entry, record: record, run: run}
+	if record.Snapshot != nil || len(record.History) != 0 {
+		prepared, err := prepareDatabaseRecord(record, databaseAll)
+		if err != nil {
+			return migrationSession{}, fmt.Errorf("prepare import %s: %w", id, err)
+		}
+		item.prepared = prepared
+		item.size = len(record.History) + len(prepared.state) + len(prepared.replay)
+		if env, ok := prepared.snapshot.(string); ok {
+			item.size += len(env)
+		}
+		for _, rows := range [][]databaseRow{prepared.ui, prepared.model} {
+			for _, r := range rows {
+				item.size += 256 + len(r.payload) + len(r.body) + len(r.purpose) + len(r.resources) + len(r.receipt)
+			}
+		}
+	}
+	return item, nil
+}
+
+func (a *App) migrateWorkspaceSessions(ctx context.Context, store *sessionDatabase, entries []SessionIndexEntry) error {
+	progress := migrationProgress(ctx)
+	var pending []migrationSession
+	var bytes int
+	flush := func() error {
+		if len(pending) == 0 {
+			return nil
+		}
+		if err := store.importFreshSessions(pending); err != nil {
 			return err
 		}
-		id := entry.ID
-		// Verified imports and later live writes must never be overwritten if
-		// the marker disappeared, or a previous migration already completed
-		// this individual session.
-		if existing, ok := store.route(id); ok && existing.verified {
+		if err := verifyMigrationBatch(store, pending); err != nil {
+			return err
+		}
+		progress.advance(len(pending))
+		clear(pending)
+		pending = pending[:0]
+		bytes = 0
+		return nil
+	}
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		existing, exists := store.route(entry.ID)
+		// Never overwrite individually verified imports or newer live writes.
+		if exists && existing.verified {
+			progress.advance(1)
 			continue
 		}
-		record, err := a.readSessionRecord(id)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("session %s: %w", id, err)
-		}
-		if len(record.History) == 0 {
-			history, modified := a.readLegacySessionHistory(id)
-			if len(history) != 0 {
-				record.History = history
-				record.HistoryUpdatedAt = modified
-				record.HasHistory = true
-			} else if present, e := a.legacySessionHistoryExists(id); present || e != nil {
-				return fmt.Errorf("unreadable legacy history: %s", id)
-			}
-		}
-		record.Version = sessionRecordVersion
-		if record.Snapshot != nil {
-			// The authoritative workspace/index can be newer than an old UI
-			// record. Keep both original metadata values for faithful recovery.
-			if entry.Workspace == "" {
-				entry.Workspace = record.Snapshot.Workspace
-			}
-		}
-		entry.HasSnapshot = record.Snapshot != nil
-		run, err := a.readAPIRun(id)
+		item, err := a.loadMigrationSession(entry)
 		if err != nil {
-			return fmt.Errorf("run %s: %w", id, err)
+			return err
 		}
-		var recordPtr *diskSessionRecord
+		if len(pending) > 0 && (exists || pending[0].entry.Workspace != item.entry.Workspace || len(pending) == migrationBatchMax || bytes+item.size > migrationBatchBytes) {
+			if err := flush(); err != nil {
+				return err
+			}
+		}
+		if exists {
+			// Recover an interrupted import using the normal save/move path.
+			var record *diskSessionRecord
+			if item.prepared != nil {
+				record = &item.record
+			}
+			if err := store.save(entry.ID, item.entry.Workspace, &item.entry, record, &item.run, databaseSaveOptions{parts: databaseAll, importing: true}); err != nil {
+				return err
+			}
+			if err := verifyMigrationBatch(store, []migrationSession{item}); err != nil {
+				return err
+			}
+			progress.advance(1)
+			continue
+		}
+		pending = append(pending, item)
+		bytes += item.size
+	}
+	return flush()
+}
+
+// Commit raw imports first, then verify actual committed rows. A failed
+// verification never stamps the batch or permits deletion of legacy files.
+func verifyMigrationBatch(store *sessionDatabase, batch []migrationSession) error {
+	verified := make([]string, 0, len(batch))
+	for _, item := range batch {
+		id, record, run := item.entry.ID, item.record, item.run
 		if record.Snapshot != nil || len(record.History) != 0 {
-			recordPtr = &record
-		}
-		if err = store.save(id, entry.Workspace, &entry, recordPtr, &run, databaseSaveOptions{parts: databaseAll, importing: true}); err != nil {
-			return fmt.Errorf("import %s: %w", id, err)
-		}
-		if recordPtr != nil {
 			migrated, e := store.readRecord(id)
 			if e != nil {
 				return e
@@ -158,30 +280,76 @@ func (a *App) migrateLegacySessions(ctx context.Context, store *sessionDatabase)
 		if !sameDatabaseJSON(run, got) {
 			return fmt.Errorf("verify run %s: outcome or receipts differ", id)
 		}
-		if err = store.markImported(id); err != nil {
-			return err
+		verified = append(verified, id)
+	}
+	return store.markImported(verified)
+}
+
+func (s *sessionDatabase) importFreshSessions(batch []migrationSession) error {
+	target, err := s.workspace(batch[0].entry.Workspace)
+	if err != nil {
+		return err
+	}
+	routes := make([]databaseSession, len(batch))
+	target.writeMu.Lock()
+	err = sqliteWrite(target.db, "workspace migration batch", func(tx *sqliteWriteTx) error {
+		for i, item := range batch {
+			meta := item.entry
+			roots, err := json.Marshal(meta.ExtraRoots)
+			if err != nil {
+				return err
+			}
+			if err := writeSessionMetadata(tx, meta, string(roots), 1, false); err != nil {
+				return err
+			}
+			route := databaseSession{workspace: target, entry: meta, epoch: 1}
+			if item.prepared != nil {
+				if err := item.prepared.write(tx, meta.ID, &route.projections); err != nil {
+					return err
+				}
+				route.hasHistory = item.prepared.hasHistory
+			}
+			if err := writeDatabaseRun(tx, meta.ID, item.run); err != nil {
+				return err
+			}
+			routes[i] = route
 		}
+		return nil
+	})
+	target.writeMu.Unlock()
+	if err != nil {
+		return err
 	}
-	if !store.allImportsVerified() {
-		return errors.New("unverified session import remains")
+	s.mu.Lock()
+	for _, route := range routes {
+		s.routes[route.entry.ID] = route
 	}
+	s.revision += uint64(len(routes))
+	s.mu.Unlock()
 	return nil
 }
 
 func sameDatabaseJSON(a, b any) bool {
-	decode := func(value any) (any, error) {
-		raw, err := json.Marshal(value)
-		if err != nil {
-			return nil, err
-		}
+	left, err := json.Marshal(a)
+	if err != nil {
+		return false
+	}
+	right, err := json.Marshal(b)
+	if err != nil {
+		return false
+	}
+	if bytes.Equal(left, right) {
+		return true
+	}
+	decode := func(raw []byte) (any, error) {
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.UseNumber()
 		var out any
-		err = dec.Decode(&out)
+		err := dec.Decode(&out)
 		return out, err
 	}
-	x, e := decode(a)
-	y, f := decode(b)
+	x, e := decode(left)
+	y, f := decode(right)
 	return e == nil && f == nil && reflect.DeepEqual(x, y)
 }
 

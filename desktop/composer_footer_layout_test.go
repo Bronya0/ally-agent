@@ -2,7 +2,6 @@
 package desktop
 
 import (
-	"fmt"
 	"testing"
 
 	backend "ally-dev/internal/app"
@@ -190,9 +189,9 @@ func TestCrowdedComposerFooterStaysInsideInput(t *testing.T) {
 	chat.publishFooter()
 	tt.Frame()
 	tt.Frame()
-	service := find(fmt.Sprintf(locales.Text("后台服务 · 运行中 %d"), 1))
+	ssh := find(locales.Text("SSH 授权"))
 	terminal := find(locales.Text("在终端中打开工作区"))
-	if service.X-(terminal.X+terminal.W) <= gapField {
+	if ssh.X-(terminal.X+terminal.W) <= gapField {
 		t.Error("the status badges stayed with the left actions instead of using the free width")
 	}
 }

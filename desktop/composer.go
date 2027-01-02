@@ -213,6 +213,7 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 	}
 	input.OnPaste(func(string) bool { return pasteImage() })
 	input.OnChange(func() {
+		st.historyRecall = false
 		t.Draft = t.draftValue().Peek()
 		if st.HistoryIndex >= 0 {
 			history := inputHistory(t)
@@ -224,6 +225,9 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 	})
 	input.OnTextKey(func(k ui.TextKey) bool {
 		defer a.publishComposerPickers(t)
+		if k.Key != ui.KeyUp {
+			st.historyRecall = false
+		}
 		selectionStart, selectionEnd := input.TextSelection()
 		composing := input.Composing()
 		if k.Key == ui.KeyEscape && !composing && t.ptcProbe != nil {
@@ -338,6 +342,9 @@ func (a *desktop) composerKeys(t *conversation, input *ui.TextAreaElement) {
 			}
 		}
 		if !composing && k.Mods == 0 && (k.Key == ui.KeyUp || k.Key == ui.KeyDown) {
+			if k.Key == ui.KeyUp && a.recallWorkspaceInput(t, k.Text()) {
+				return true
+			}
 			if text, ok := navigateInputHistory(t, k.Text(), k.Key == ui.KeyUp); ok {
 				k.SetText(text)
 				// Recalling history puts the caret after the recalled text, so
@@ -1094,25 +1101,6 @@ func (a *desktop) composerInfoBarActions(t *conversation, available func() float
 }
 
 func (a *desktop) composerInfoBarBadges(t *conversation, width func() float32) {
-	ui.DynamicOn(func() taskCounts { return a.tasksF.data.signal().Get().counts() }, func(counts taskCounts) {
-		ink := a.secondaryInk()
-		tone := func(count int, active style.Color) style.Color {
-			if count == 0 {
-				return ink
-			}
-			return active
-		}
-		footerBadge("footer-services", "S", fmt.Sprint(counts.services), tone(counts.services, style.Hex("#6486d8")), fmt.Sprintf(locales.Text("后台服务 · 运行中 %d"), counts.services), func() {
-			a.tasksF.tab.Set(0)
-			a.taskPopup.Set(true)
-			a.loadTaskCenter()
-		}, ink)
-		footerBadge("footer-scheduled", "C", fmt.Sprint(counts.scheduled), tone(counts.scheduled, style.Hex("#b49143")), fmt.Sprintf(locales.Text("定时任务 · 运行中 %d"), counts.scheduled), func() {
-			a.tasksF.tab.Set(1)
-			a.taskPopup.Set(true)
-			a.loadTaskCenter()
-		}, ink)
-	})
 	footer := t.footerValue()
 	ui.DynamicOn(func() string { footer.Get(); return t.Workspace }, func(string) {
 		a.viewRegion("ssh-grants", func() { a.sshChip(t) })
@@ -2188,6 +2176,26 @@ func (a *desktop) composerSendRow(t *conversation) {
 			muted(locales.Text("正在处理附件…"), fsTiny, a.secondaryInk())
 		}
 	})
+}
+
+func applyWorkspaceHistory(t *conversation, history []string, recall bool) {
+	st := t.uiState()
+	// Workspace prompts precede local prompts. Keep a recalled local item
+	// selected even if the user navigated while the query was in flight.
+	local := len(inputHistory(t))
+	if history == nil {
+		history = []string{}
+	}
+	st.WorkspaceHistory = history
+	if st.HistoryIndex >= 0 {
+		st.HistoryIndex += len(inputHistory(t)) - local
+	}
+	if recall {
+		if text, ok := navigateInputHistory(t, t.Draft, true); ok {
+			t.setDraft(text)
+			st.moveDraftCaret(utf8.RuneCountInString(text))
+		}
+	}
 }
 
 func navigateInputHistory(t *conversation, draft string, up bool) (string, bool) {

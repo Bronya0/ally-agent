@@ -3,6 +3,7 @@ package desktop
 
 import (
 	"ally-dev/desktop/uikit"
+	backend "ally-dev/internal/app"
 	"ally-dev/locales"
 	"fmt"
 	"slices"
@@ -75,6 +76,14 @@ func (a *desktop) startupView() {
 	ui.DynamicOn(a.dataUpgrade.Get, func(state string) {
 		if state == "" {
 			a.view()
+			// The first actual chat frame gets priority over optional pet
+			// and voice windows. AfterFrame requests no animation frames.
+			ui.AfterFrame(func() {
+				if a.ready && a.startupExtrasPending && a.win != nil {
+					a.startupExtrasPending = false
+					a.win.Update(a.startDesktopExtras)
+				}
+			})
 			return
 		}
 		ui.Current().SetTheme(a.theme())
@@ -84,11 +93,39 @@ func (a *desktop) startupView() {
 				uikit.Action(locales.Text("关闭"), uikit.ActionOptions{}).OnClick(a.shutdown)
 				return
 			}
-			ui.Spinner().Style(s.Width(22), s.Height(22), s.TextColor(s.Palette.Accent))
 			ui.Text(locales.Text("数据格式升级中…")).Style(s.FontSize(16), s.TextColor(s.Palette.Text))
-			ui.Text(locales.Text("正在迁移并校验数据，请稍候。")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
+			ui.ProgressBar(func() float64 {
+				p := a.dataUpgradeProgress.Get()
+				if p.Total <= 0 {
+					return -1
+				}
+				return float64(p.Done) / float64(p.Total)
+			}).Label(locales.Text("迁移进度")).Style(s.Width(280), s.Height(6))
+			ui.Text(func() string { return migrationProgressText(a.dataUpgradeProgress.Get()) }).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
 		})
 	})
+}
+
+func migrationProgressText(p backend.MigrationProgress) string {
+	var text string
+	switch p.Phase {
+	case backend.MigrationPreparing:
+		text = locales.Text("正在准备迁移数据…")
+	case backend.MigrationWorkspaces:
+		text = locales.Text("正在检查工作区…")
+	case backend.MigrationSessions:
+		text = locales.Text("正在迁移会话…")
+	case backend.MigrationVerifying:
+		text = locales.Text("正在校验数据库…")
+	case backend.MigrationCleaning:
+		text = locales.Text("正在清理旧格式文件…")
+	default:
+		text = locales.Text("正在迁移并校验数据，请稍候。")
+	}
+	if p.Total > 0 {
+		return fmt.Sprintf("%s  %d / %d", text, p.Done, p.Total)
+	}
+	return text
 }
 
 // view composes the window: header, mode rail and the active page. Every
@@ -156,7 +193,7 @@ func (a *desktop) view() {
 	})
 	a.confirmation.Mount()
 	a.gitDiffDialog()
-	a.taskPopupDialog()
+	a.taskDetailDialog()
 	a.taskLogDialog()
 	a.viewRegion("ssh-auth", a.sshAuthDialog)
 	a.updateDialog()
@@ -180,12 +217,15 @@ func (a *desktop) view() {
 	})
 }
 
-// Startup uses the final window shell, without a second logo or animated scene.
+// Until the usable composer is ready, use a static status in the normal
+// shell instead of an empty main panel or a second animated splash.
 func (a *desktop) startupBody() {
-	ui.Column().Key("startup-body").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(padPage)).Children(func() {
+	ui.Column().Key("startup-body").Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(padPage), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		if a.startupError != "" {
 			notice("error", a.startupError, a.secondaryInk())
+			return
 		}
+		ui.Text(locales.Text("正在加载…")).Style(s.FontSize(fsSmall), s.TextColor(a.secondaryInk()))
 	})
 }
 

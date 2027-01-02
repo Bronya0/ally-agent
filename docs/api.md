@@ -263,7 +263,7 @@ Invoke-RestMethod -Uri "http://127.0.0.1:47821/api/v1/health" -Headers @{ Author
 
 ## 会话
 
-会话存储按主工作区划分 SQLite，裸会话 ID 和现有 API 路由保持不变。启动自动验证迁移旧会话、模型上下文和任务幂等回执；也可在 Ally 关闭后运行 `--migrate-sessions`。旧源文件在迁移时保留，新任务只写数据库。不要用旧版本写入保留的 JSON 备份后再期待自动合并。
+会话存储按主工作区划分 SQLite，裸会话 ID 和现有 API 路由保持不变。首次启动并发迁移及验证旧会话、模型上下文和任务幂等回执，完成后才接受请求；也可在 Ally 关闭后运行 `--migrate-sessions`。旧源文件仅在两类数据库验证通过后清理，新任务只写数据库。完成标记存在时不重复导入。
 
 ### `GET /api/v1/sessions` — 查询会话列表
 
@@ -721,7 +721,7 @@ GET 查询，PUT 至少提供一个可编辑字段，只修改提供的字段，
 | `toolConcurrency` | 单个模型响应内工具批次及批量读取的并发上限，范围 1–128，默认 4；不限制整个实例的并发会话数。文件读取仍有独立的实例级 IO 限流。 |
 | `subagentConcurrency` | 全实例委派模型执行槽数量，范围 1–1000，默认 4；聊天子代理、专用委派模型任务和模型定时任务共用。待处理任务数量不限，超出可用槽时排队；修改即时生效，缩小时不取消已启动任务。 |
 | `autoValidationPython`、`autoValidationGo`、`autoValidationJavaScript`、`autoValidationTypeScript`、`autoValidationVue`、`autoValidationJava`、`autoValidationJson`、`autoValidationYaml`、`autoValidationXml` | 各语言文件写入后的自动校验开关，布尔值。 |
-| `workspaceSessionLimit` | 每个工作区保留的最近会话数，非负整数、默认 200、0 表示不限。正常退出时被动清理旧会话，保留打开的会话和带草稿的记录。 |
+| `workspaceSessionLimit` | 每个工作区保留的最近会话数，非负整数、默认 200、0 表示不限。正常退出后下次运行空闲时自动清理旧会话，保留打开的会话和带草稿的记录。 |
 | `autoUpdate` | 桌面端自动下载更新的偏好，布尔值。无头模式不运行桌面更新检查或自动安装流程。 |
 
 设置保存在实例配置中；已启动的模型调用或任务沿用它启动时取得的配置。上下文加载、全局提示词和自动压缩仍通过下面的 `/context/settings` 管理。

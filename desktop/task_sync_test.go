@@ -4,6 +4,7 @@ import (
 	"ally-dev/locales"
 	"strings"
 	"testing"
+	"time"
 
 	backend "ally-dev/internal/app"
 
@@ -11,11 +12,14 @@ import (
 )
 
 func TestTaskCenterReceivesScheduledLifecycle(t *testing.T) {
-	a := &desktop{prefs: defaultPrefs()}
-	a.tasksF.tab.Set(1)
-	tt := ui.NewTester(a.taskPopupDialog, 960, 620)
+	chat := &conversation{ID: "task-lifecycle", Workspace: t.TempDir(), Messages: []map[string]any{{"role": "user", "content": "start task"}}}
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{chat}}
+	card := chat.uiState().card
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		a.view()
+	}, 1000, 670)
 	t.Cleanup(tt.Close)
-	a.taskPopup.Set(true)
 	for _, tc := range []struct {
 		event, status string
 		running       bool
@@ -27,13 +31,30 @@ func TestTaskCenterReceivesScheduledLifecycle(t *testing.T) {
 		{"scheduled:run_start", "running", true, 1},
 		{"scheduled:run_error", "failed", false, 2},
 	} {
-		a.applyEvent(tc.event, map[string]any{"task": map[string]any{"id": "task", "name": "daily index", "lastStatus": tc.status, "running": tc.running, "runCount": tc.count, "lastSummary": "current log"}})
+		a.applyEvent(tc.event, map[string]any{"task": map[string]any{"id": "task", "workspace": chat.Workspace, "name": "daily index", "command": "python daily.py", "lastStatus": tc.status, "running": tc.running, "runCount": tc.count, "lastSummary": "current log"}})
 		if len(a.tasksF.data.peek().tasks) != 1 {
 			t.Fatalf("task missing/duplicated after %s", tc.event)
 		}
 		tt.Frame()
-		if !tt.HasExactText("daily index") || !tt.HasExactText(taskStatusLabel(tc.status)) {
-			t.Fatalf("the open task popup did not follow %s: %v", tc.event, tt.Texts())
+		if card.open.Peek() != tc.running || len(card.tabs()) != 1 || card.tabs()[0] != activityScheduled {
+			t.Fatalf("scheduled activity lifecycle differs after %s: %v", tc.event, card.tabs())
+		}
+		if tc.running && (!tt.HasExactText("daily index") || !tt.HasExactText(taskStatusLabel(tc.status))) {
+			t.Fatalf("the open task tab did not follow %s: %v", tc.event, tt.Texts())
+		}
+		if tc.running && tc.count == 0 {
+			tt.Advance(time.Second)
+			if err := tt.Click(locales.Text("详情")); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !a.tasksF.DetailOpen.Peek() || !tt.HasText("python daily.py") {
+				t.Fatal("scheduled details must show the command")
+			}
+			tt.Key(0, ui.KeyEscape)
+			if a.tasksF.DetailOpen.Peek() || !card.open.Peek() {
+				t.Fatal("closing task details changed activity disclosure")
+			}
 		}
 		got := a.tasksF.data.peek().tasks[0]
 		if got.LastStatus != tc.status || got.Running != tc.running || got.RunCount != tc.count || got.LastSummary != "current log" {
@@ -42,7 +63,7 @@ func TestTaskCenterReceivesScheduledLifecycle(t *testing.T) {
 	}
 	a.applyEvent("scheduled:update", map[string]any{"deleted": "task"})
 	tt.Frame()
-	if len(a.tasksF.data.peek().tasks) != 0 || tt.HasExactText("daily index") {
+	if len(a.tasksF.data.peek().tasks) != 0 || len(card.tabs()) != 0 || tt.HasExactText("daily index") {
 		t.Fatal("deleted task still visible")
 	}
 }
@@ -60,14 +81,17 @@ func TestDeleteRunningScheduledTaskReleasesOnlyItsAvatar(t *testing.T) {
 	}
 }
 
-func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
+func TestTaskActivityAndLogFollowServiceEvents(t *testing.T) {
 	root := t.TempDir()
-	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{{Workspace: root}}}
-	tt := ui.NewTester(a.view, 1000, 670)
+	a := &desktop{ready: true, page: "chat", prefs: defaultPrefs(), tabs: []*conversation{{ID: "service-chat", Workspace: root, Messages: []map[string]any{{"role": "user", "content": "start service"}}}}}
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		a.view()
+	}, 1000, 670)
 	t.Cleanup(tt.Close)
 	update := func(status, tail string) {
 		a.applyEvent("service:update", map[string]any{"service": map[string]any{
-			"id": "svc", "name": "index worker", "workspace": root, "status": status, "pid": 731, "outputTail": tail,
+			"id": "svc", "name": "index worker", "workspace": root, "status": status, "pid": 731, "command": "python worker.py", "cwd": root, "outputTail": tail,
 		}})
 		tt.Frame()
 	}
@@ -76,15 +100,27 @@ func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
 		if err := tt.Click(label); err != nil {
 			t.Fatal(err)
 		}
+		tt.Advance(time.Second)
 	}
 	update("running", "starting index")
-	click("后台服务 · 运行中 1")
-	if !tt.HasExactText("index worker") {
-		t.Fatal("the popup did not show the running service")
+	tt.Advance(time.Second)
+	card := a.current().uiState().card
+	if !card.open.Peek() || !tt.HasExactText("index worker") {
+		t.Fatal("the activity did not show the running service")
+	}
+	if _, ok := tt.Find(locales.Text("删除记录")); ok {
+		t.Fatal("live service offers deletion")
+	}
+	if tt.HasExactText("731") || tt.HasText("python worker.py") {
+		t.Fatal("chat activity still renders management details")
 	}
 	click("详情")
-	if !tt.HasExactText("731") {
-		t.Fatal("service details did not expand")
+	if !tt.HasExactText("731") || !tt.HasText("python worker.py") || a.page != "chat" {
+		t.Fatal("service detail should show the command without leaving chat")
+	}
+	tt.Key(0, ui.KeyEscape)
+	if a.tasksF.DetailOpen.Peek() || !card.open.Peek() {
+		t.Fatal("detail dismissal changed the activity panel")
 	}
 	click("查看完整日志")
 	if !tt.HasText("starting index") {
@@ -107,12 +143,20 @@ func TestTaskPopupFooterAndLogFollowServiceEvents(t *testing.T) {
 		t.Fatal("the open log did not update on a service event")
 	}
 	tt.Key(0, ui.KeyEscape)
-	if a.tasksF.LogOpen.Peek() || a.tasksF.log.peek().body != "" || !a.taskPopup.Peek() || !tt.HasExactText("已停止") {
-		t.Fatal("dismissing the live log did not restore the updated service list")
+	if a.tasksF.LogOpen.Peek() || a.tasksF.log.peek().body != "" || card.open.Peek() {
+		t.Fatal("dismissing the log did not restore the collapsed activity")
 	}
-	tt.Key(0, ui.KeyEscape)
-	if a.taskPopup.Peek() || !tt.HasText("后台服务 · 运行中 0") {
-		t.Fatal("the footer still shows the old count after the service stopped")
+	click(locales.Text("后台服务"))
+	if !tt.HasExactText("已停止") {
+		t.Fatal("the stopped service cannot be reviewed")
+	}
+	if _, ok := tt.Find(locales.Text("删除记录")); !ok {
+		t.Fatal("finished record has no delete action")
+	}
+	a.applyEvent("service:update", map[string]any{"deleted": "svc"})
+	tt.Frame()
+	if len(card.tabs()) != 0 {
+		t.Fatal("the service tab did not disappear after deletion")
 	}
 }
 
@@ -222,5 +266,65 @@ func TestTasksDoNotShowEmptyStateBeforeLoadFinishes(t *testing.T) {
 	tt.Frame()
 	if tt.HasExactText(locales.Text("正在加载…")) || !tt.HasExactText(locales.Text("暂无后台服务")) {
 		t.Fatal("loaded empty list did not present its actual empty state")
+	}
+}
+
+func TestTaskActivitySharesDisclosureWithinWorkspace(t *testing.T) {
+	root := t.TempDir()
+	chat, peer, other := &conversation{Workspace: root}, &conversation{Workspace: root}, &conversation{Workspace: t.TempDir()}
+	a := &desktop{tabs: []*conversation{chat, peer, other}}
+	card := chat.uiState().card
+	chat.uiState().setPlan([]backend.PlanStep{{Title: "work", Status: "in_progress"}}, true)
+	service := backend.ServiceInfo{ID: "s", Workspace: root, Status: "running"}
+	a.applyServiceInfo(service)
+	a.applyScheduledUpdate(map[string]any{"task": backend.ScheduledTask{ID: "c", Workspace: root, Running: true}})
+	if !card.open.Peek() || len(card.tabs()) != 3 || card.tabs()[card.selected.Peek()] != activityPlan {
+		t.Fatal("new task displaced the active plan")
+	}
+	if !peer.uiState().card.open.Peek() || len(peer.uiState().card.tabs()) != 2 || len(other.uiState().card.tabs()) != 0 {
+		t.Fatal("workspace activity was not scoped correctly")
+	}
+	chat.uiState().setPlan(nil, false)
+	if card.tabs()[card.selected.Peek()] != activityServices {
+		t.Fatal("selection did not follow active service")
+	}
+	service.Status = "stopped"
+	a.applyServiceInfo(service)
+	if !card.open.Peek() || card.tabs()[card.selected.Peek()] != activityScheduled {
+		t.Fatal("stopping service interrupted scheduled work")
+	}
+	a.removeTask("c")
+	if card.open.Peek() || len(card.tabs()) != 1 || card.tabs()[0] != activityServices {
+		t.Fatal("last active task did not collapse while retaining history")
+	}
+	newChat := &conversation{Workspace: root}
+	a.syncTaskActivity(newChat)
+	if len(newChat.uiState().card.tabs()) != 1 || newChat.uiState().card.open.Peek() {
+		t.Fatal("new chat did not inherit existing workspace resources")
+	}
+}
+
+func TestTaskActivityFourTabsRemainAccessible(t *testing.T) {
+	chat := &conversation{ID: "four-tabs", Workspace: t.TempDir()}
+	a := &desktop{tabs: []*conversation{chat}, prefs: defaultPrefs()}
+	st := chat.uiState()
+	st.setPlan([]backend.PlanStep{{Title: "plan", Status: "in_progress"}}, true)
+	st.agents.publish(map[string]any{"subId": "A", "status": "running"})
+	a.applyServiceInfo(backend.ServiceInfo{ID: "svc", Workspace: chat.Workspace, Name: "worker", Status: "running"})
+	a.applyScheduledUpdate(map[string]any{"task": backend.ScheduledTask{ID: "job", Workspace: chat.Workspace, Name: "scheduled job", Running: true}})
+	tt := ui.NewTester(func() {
+		ui.Current().DisableAnimations()
+		a.activityPanel(chat)
+	}, 280, 500)
+	t.Cleanup(tt.Close)
+	tt.Advance(time.Second)
+	for _, label := range []string{"Plan", locales.Text("子代理"), locales.Text("后台服务"), locales.Text("定时任务")} {
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("four-tab header inaccessible: %s: %v; %v", label, err, tt.Texts())
+		}
+		tt.Advance(time.Second)
+	}
+	if !tt.HasExactText("scheduled job") {
+		t.Fatal("switching activity panes did not show scheduled job")
 	}
 }

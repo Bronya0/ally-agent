@@ -90,16 +90,25 @@ func (a *App) startRuntime(ctx context.Context) error {
 		}
 		return err
 	}
+	// Track storage accesses before admission, but keep deferred retention off
+	// the startup path. The first idle pass will protect every touched session.
+	a.sessionRecordsMu.beginRetention()
 	a.runtime.background.Add(1)
 	go func() {
 		defer a.runtime.background.Done()
-		ticker := time.NewTicker(5 * time.Minute)
+		defer a.sessionRecordsMu.endRetention()
+		retentionPending := true
+		ticker := time.NewTimer(15 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if retentionPending && a.sessionRetentionIdle() && a.runDeferredSessionRetention(ctx) {
+					a.sessionRecordsMu.endRetention()
+					retentionPending = false
+				}
 				maintenanceCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 				if a.globalDB != nil && a.globalDB.Stats().InUse == 0 {
 					if err := sqliteMaintain(maintenanceCtx, a.globalDB, true); err != nil && maintenanceCtx.Err() == nil {
@@ -107,11 +116,12 @@ func (a *App) startRuntime(ctx context.Context) error {
 					}
 				}
 				if a.sessionDB != nil {
-					if err := a.sessionDB.maintain(maintenanceCtx, true); err != nil && maintenanceCtx.Err() == nil {
+					if err := a.sessionDB.maintain(maintenanceCtx); err != nil && maintenanceCtx.Err() == nil {
 						a.logAppError("workspace SQLite maintenance", "error", err.Error())
 					}
 				}
 				cancel()
+				ticker.Reset(5 * time.Minute)
 			}
 		}
 	}()
@@ -140,7 +150,7 @@ func (a *App) startRuntime(ctx context.Context) error {
 		a.runStartupMaintenance(ctx, workspace)
 	}()
 
-	// Load persisted token stats in the background and start the async flusher.
+	// Start the async recorder. Historical usage loads on first use.
 	// Neither startup disk IO nor persistence can block normal chat handling.
 	if a.stats != nil {
 		a.stats.globalDB = a.globalDB
@@ -196,6 +206,10 @@ func (a *App) runStartupMaintenance(ctx context.Context, workspace string) {
 	}
 	a.cleanupStaleTempWorkspaces()
 	if ctx.Err() != nil {
+		return
+	}
+	// SQLite already reconciled routes at open. Repair would just clone and sort the entire index.
+	if a.sessionDB != nil {
 		return
 	}
 	if _, err := a.repairSessionIndex(ctx); err != nil && ctx.Err() == nil {
@@ -328,17 +342,18 @@ func (a *App) stopRuntime(timeout time.Duration, keepSessions ...string) error {
 	if shutdownErr == nil && servicesErr == nil && a.runtime.lock != nil {
 		if err == nil && !a.runtime.skipSessionRetention && deadline.Err() == nil {
 			if retentionErr := waitRuntimeShutdown(deadline, func() error {
-				a.pruneWorkspaceSessions(deadline, protected)
-				return nil
+				return a.deferSessionRetention(protected)
 			}); retentionErr != nil {
-				return retentionErr // retain the data lock while a deletion may still be finishing
+				if errors.Is(retentionErr, context.DeadlineExceeded) {
+					return retentionErr // retain the data lock while the write may still be finishing
+				}
+				err = errors.Join(err, retentionErr)
 			}
 		}
 		if a.sessionDB != nil {
-			dbErr := waitRuntimeShutdown(deadline, func() error {
-				reclaimErr := a.sessionDB.reclaim(deadline)
-				return errors.Join(reclaimErr, a.sessionDB.close())
-			})
+			// Closing SQLite connections performs SQLite's normal last-connection
+			// WAL checkpoint. Optional optimize/vacuum stays in the idle worker.
+			dbErr := waitRuntimeShutdown(deadline, a.sessionDB.close)
 			if errors.Is(dbErr, context.DeadlineExceeded) {
 				return errors.Join(err, dbErr)
 			}

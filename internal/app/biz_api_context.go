@@ -86,6 +86,7 @@ func (a *App) apiHandleSessionUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runID := strings.TrimSpace(r.URL.Query().Get("runId"))
+	a.stats.ensureGlobalStats()
 	a.stats.drainQueue()
 	var sessionRecords, runRecords []statsRecord
 	cutoff := time.Now().AddDate(0, 0, -(statsRetentionDays - 1)).Format("2006-01-02")

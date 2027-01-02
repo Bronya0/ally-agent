@@ -57,6 +57,7 @@ type conversation struct {
 	SnapshotQueued                                    bool
 	ExtraRoots                                        []string
 	snapshotHadDraft                                  bool
+	savedState                                        *sessionSaveState
 	snapshotWrite, rootsWrite                         *sessionWriteTicket
 	PendingAttachments                                []backend.AttachmentInput
 	AttachmentLoading                                 bool
@@ -165,7 +166,6 @@ type desktop struct {
 	noticeDeadlines               map[string]time.Time
 	noticeRecent                  map[string]time.Time
 	noticeSequence                uint64
-	taskPopup                     surfaceState
 	petals                        viewValue[bool]
 	welcomeAvatarHidden           viewValue[bool]
 	ShowAllMessages               bool
@@ -257,7 +257,10 @@ type desktop struct {
 	sessions                                            []backend.SessionIndexEntry
 	explorer                                            bool
 	startupError                                        string
+	startupInProgress                                   bool
 	dataUpgrade                                         viewValue[string]
+	dataUpgradeProgress                                 viewValue[backend.MigrationProgress]
+	startupExtrasPending                                bool
 	files                                               []backend.FileEntry
 	workspaceFiles                                      map[string]*workspaceFile // currently selected file by workspace
 	editorDocumentsByTab                                map[string]map[string]*workspaceFile
@@ -353,7 +356,7 @@ func Run() {
 		return
 	}
 	applyMemorySoftLimit()
-	a := &desktop{core: backend.NewApp(), page: "chat", modelEdit: -1, explorer: true, subRuns: map[string]*backend.SubagentRun{}, prefs: defaultPrefs(), sshAllowed: map[string][]string{}}
+	a := &desktop{startupInProgress: true, core: backend.NewApp(), page: "chat", modelEdit: -1, explorer: true, subRuns: map[string]*backend.SubagentRun{}, prefs: defaultPrefs(), sshAllowed: map[string][]string{}}
 	mygo.App.OnSecondInstance(func([]string, string) { a.showMainWindow() })
 	// MyGo keys its single-instance handoff by the application name. Include the
 	// data-directory identity for the lock, then restore the visible app name.
@@ -389,7 +392,14 @@ func Run() {
 	// The legacy preferences are safe to read for initial appearance. During
 	// migration the window only mounts the upgrade view; no write actions exist.
 	a.loadPrefs()
+	var prepared <-chan error
 	if a.dataUpgrade.Peek() == "" {
+		// Normal launches only load database metadata. Overlap that mandatory
+		// work with avatar and native-window construction; the first-time
+		// migration still waits on its dedicated upgrade screen below.
+		done := make(chan error, 1)
+		prepared = done
+		go func() { done <- a.core.PrepareNativeDataUpgrade(context.Background()) }()
 		a.prepareAvatar()
 	}
 	a.pet.lastActivity = time.Now()
@@ -480,6 +490,10 @@ func Run() {
 				mygo.App.Quit()
 				return
 			}
+			if a.startupInProgress {
+				e.PreventDefault()
+				return
+			}
 			if !a.quitReady {
 				e.PreventDefault()
 				if a.closeHidesToTray() {
@@ -500,6 +514,12 @@ func Run() {
 				return
 			}
 			if a.quitReady {
+				return
+			}
+			if a.startupInProgress {
+				if !e.SessionEnding {
+					e.PreventDefault()
+				}
 				return
 			}
 			if e.SessionEnding {
@@ -527,59 +547,50 @@ func Run() {
 				}
 			})
 			a.startAutoAppearance()
-			if icon, err := resources.Assets.ReadFile("icon.png"); err == nil {
-				if err := configureWindowIcon(a.win, icon); err != nil {
-					log.Printf("window icon unavailable: %v", err)
-				}
-				if trayIcon, template, err := systemTrayIcon(); err == nil {
-					if err := a.createSystemTray(trayIcon, template); err != nil {
-						log.Printf("system tray unavailable: %v", err)
-					}
-				} else {
-					log.Printf("system tray icon unavailable: %v", err)
-				}
-			} else {
-				log.Printf("system tray icon unavailable: %v", err)
-			}
 			prefs := a.prefs
-			if prefs.Avatar != "eye" && prefs.Avatar != "custom" {
-				id := a.avatarLoadID
-				go func() {
-					poses := decodeAvatarPoses(prefs.Avatar, avatarRemaining)
-					a.win.Update(func() {
-						if a.closing || id != a.avatarLoadID {
-							releaseAvatarPoses(poses)
-							return
-						}
-						for key, bm := range poses {
-							a.avatarPoses[key] = bm
-						}
-						a.avatarArtReady()
-					})
-				}()
-			}
 			go func() {
 				avatarPath := filepath.Join(a.core.AppDataDir(), "native-avatar")
 				_, avatarErr := os.Stat(avatarPath)
-				err := a.core.StartNative(context.Background(), a.onEvent)
+				var err error
+				if prepared != nil {
+					err = <-prepared
+				}
+				if err == nil {
+					err = a.core.StartNative(context.Background(), a.onEvent)
+				}
 				if err != nil {
 					log.Printf("start runtime: %v", err)
-					a.win.Update(func() { a.startupError = locales.Text("启动失败：") + err.Error(); a.publishRoute() })
+					a.win.Update(func() { a.finishStartupError(locales.Text("启动失败：") + err.Error()) })
 					return
 				}
 				cfg, err := a.core.GetConfig()
 				if err != nil {
 					log.Printf("load startup config: %v", err)
-					a.win.Update(func() { a.startupError = locales.Text("读取配置失败：") + err.Error(); a.publishRoute() })
+					a.win.Update(func() { a.finishStartupError(locales.Text("读取配置失败：") + err.Error()) })
 					return
 				}
-				autostart, autostartInitialized, autostartErr := initializeAutostart(a.core, prefs.AutostartInitialized)
+				// Settings reads the current OS value on entry. Only the first
+				// launch needs to apply the default before accepting edits.
+				var autostart, autostartInitialized bool
+				var autostartErr error
+				if !prefs.AutostartInitialized {
+					autostart, autostartInitialized, autostartErr = initializeAutostart(a.core, false)
+				}
 				sessions, revision, _ := a.core.SessionIndexSnapshot()
 				workspace := startupWorkspace(prefs.RecentWorkspaces, sessions, cfg.Workspace)
-				skills, skillErr := a.core.SkillStateForWorkspace(workspace, false)
+				if workspace == "" {
+					// Resolve the first temporary workspace before publishing the
+					// ready route: a ready chat must have its initial tab.
+					workspace, err = a.core.CreateTempWorkspace()
+					if err != nil {
+						a.win.Update(func() {
+							a.finishStartupError(locales.Text("启动失败：") + err.Error())
+						})
+						return
+					}
+				}
 				tools := a.core.ListBuiltinTools()
 				servers := a.core.GetMcpServers()
-				plugins, pluginErr := a.core.ListPlugins()
 				a.win.Update(func() {
 					a.config = cfg
 					a.syncChatBackground()
@@ -596,44 +607,38 @@ func Run() {
 					}
 					a.syncNativeAppearance()
 					a.customAvatarAvailable = avatarErr == nil
-					a.plugins = plugins
-					a.pluginsRevision++
-					if pluginErr != nil {
-						a.notifyError(locales.Text("插件列表加载失败：") + pluginErr.Error())
-					}
-					if skillErr == nil {
-						a.skillsWorkspace = workspace
-						a.publishSkillState(skills)
-					}
 					a.toolInventory = tools
 					a.builtinToolCount = enabledBuiltinToolCount(tools)
-					a.refreshMCPInventory()
 					a.setMCPServers(servers)
 					a.applySessionIndex(sessions, revision)
-					for _, tab := range a.tabs {
-						a.loadWorkspaceInputHistory(tab)
-					}
 					a.syncSettingsForm()
 					a.ready = true
-					defer a.publishRoute()
-					// Voice warm-up needs the platform recorder; elsewhere it can only fail. The
-					// device scan is skipped until dictation is actually enabled: it is a COM
-					// enumeration, and a user who never opens voice settings should not pay for it.
-					if voiceInputSupported() && a.prefs.VoiceInputEnabled {
-						a.refreshVoiceInputDevices()
-						a.configureVoiceInput()
-					}
-					if a.prefs.Pet.Enabled {
-						a.openPet()
-					}
+					a.startupInProgress = false
+					// Tab activation already loads skills and context in the
+					// background. Do not scan them before mounting the composer.
 					a.newConversation(workspace)
-					a.maybeShowReleaseNotes()
+					a.publishRoute()
+					a.startupExtrasPending = true
 					if a.installedRelease() {
 						go a.core.ConfirmUpdateStartup()
 					}
 					a.scheduleUpdateCheck(10 * time.Second)
 				})
 			}()
+			if icon, err := resources.Assets.ReadFile("icon.png"); err == nil {
+				if err := configureWindowIcon(a.win, icon); err != nil {
+					log.Printf("window icon unavailable: %v", err)
+				}
+				if trayIcon, template, err := systemTrayIcon(); err == nil {
+					if err := a.createSystemTray(trayIcon, template); err != nil {
+						log.Printf("system tray unavailable: %v", err)
+					}
+				} else {
+					log.Printf("system tray icon unavailable: %v", err)
+				}
+			} else {
+				log.Printf("system tray icon unavailable: %v", err)
+			}
 		}
 		a.win.OnReadyToShow(func() {
 			a.showMainWindow()
@@ -645,10 +650,13 @@ func Run() {
 				return
 			}
 			go func() {
-				err := a.core.PrepareNativeDataUpgrade(context.Background())
+				err := a.core.PrepareNativeDataUpgrade(context.Background(), func(progress backend.MigrationProgress) {
+					a.win.Update(func() { a.dataUpgradeProgress.Set(progress) })
+				})
 				a.win.Update(func() {
 					if err != nil {
 						log.Printf("data format upgrade: %v", err)
+						a.startupInProgress = false
 						a.startupError = locales.Text("数据格式升级失败：") + err.Error()
 						a.dataUpgrade.Set(dataUpgradeFailed)
 						return
@@ -668,6 +676,46 @@ func Run() {
 	}
 }
 
+func (a *desktop) finishStartupError(message string) {
+	a.startupInProgress = false
+	a.startupError = message
+	a.publishRoute()
+}
+
+// Optional native resources are warmed only after the first usable chat frame.
+func (a *desktop) startDesktopExtras() {
+	if a.closing || a.quitReady {
+		return
+	}
+	a.loadTaskCenter()
+	a.refreshPlugins()
+	prefs := a.prefs
+	if prefs.Avatar != "eye" && prefs.Avatar != "custom" {
+		id := a.avatarLoadID
+		go func() {
+			poses := decodeAvatarPoses(prefs.Avatar, avatarRemaining)
+			a.win.Update(func() {
+				if a.closing || id != a.avatarLoadID {
+					releaseAvatarPoses(poses)
+					return
+				}
+				for key, bm := range poses {
+					a.avatarPoses[key] = bm
+				}
+				a.avatarArtReady()
+			})
+		}()
+	}
+	if voiceInputSupported() && a.prefs.VoiceInputEnabled {
+		a.refreshVoiceInputDevices()
+		a.configureVoiceInput()
+	}
+	if a.prefs.Pet.Enabled {
+		a.openPet()
+	}
+	a.maybeShowReleaseNotes()
+}
+
 // closeHidesToTray reports whether the window's close button parks the app in the
 // tray instead of quitting. With no tray there is nothing to restore the window
 // from, so the button quits; otherwise the preference decides.
@@ -676,7 +724,7 @@ func (a *desktop) closeHidesToTray() bool {
 }
 
 func (a *desktop) shutdown() {
-	if a.dataUpgrade.Peek() == dataUpgradeRunning {
+	if a.startupInProgress || a.dataUpgrade.Peek() == dataUpgradeRunning {
 		return
 	}
 	if a.dataUpgrade.Peek() == dataUpgradeFailed {
@@ -822,8 +870,9 @@ func (a *desktop) newConversation(workspace string) {
 	if a.page == "settings" {
 		a.commitSettingsOnLeave()
 	}
+	hadTabs := len(a.tabs) > 0
 	t := a.freshConversation(workspace)
-	if len(a.tabs) > 0 && a.core != nil && t.ToolMode != backend.ChatMode {
+	if hadTabs && a.core != nil && t.ToolMode != backend.ChatMode {
 		a.core.RetryFailedMcpServers()
 	}
 	a.focusValue().Set(t.ID)
@@ -834,7 +883,9 @@ func (a *desktop) newConversation(workspace string) {
 	a.refreshFiles()
 	a.refreshSessionFooter(t)
 	a.refreshGit(t)
-	a.releaseMemory()
+	if hadTabs {
+		a.releaseMemory()
+	}
 }
 
 func (a *desktop) finishTempConversation(sequence uint64, root string, err error) {
@@ -876,7 +927,6 @@ func (a *desktop) freshConversation(workspace string) *conversation {
 		t.Reasoning = "auto"
 	}
 	t.SubagentModel = a.subagentModelDefault()
-	a.loadWorkspaceInputHistory(t)
 	return t
 }
 
@@ -1524,6 +1574,7 @@ func (a *desktop) persist(t *conversation) {
 	t.snapshotHadDraft = t.Draft != ""
 	s, captureErr := snapshotForPersistence(t)
 	write, roots := t.queueSnapshot(&s), t.rootsWrite
+	t.rememberSaveState()
 	id := t.ID
 	a.queueSessionWrite(id, "session:"+id, func() error {
 		defer write.pending.Store(nil)
@@ -1590,12 +1641,14 @@ func waitSessionWrites(tails []<-chan struct{}) {
 // Grant edits and snapshots for the same session must reach disk in order.
 func (a *desktop) queueSessionWrite(id, resource string, write func() error) {
 	previous, done := a.reserveSessionWrites(id)
+	closing := a.closing
 	go func() {
 		defer close(done)
 		waitSessionWrites(previous)
 		err := write()
 		a.writeFailures.record(resource, err)
-		if a.win == nil {
+		// The quit barrier reports errors and reloads the index once on abort.
+		if a.win == nil || closing {
 			return
 		}
 		if err != nil {
@@ -1754,6 +1807,9 @@ func (a *desktop) conversationFromSnapshot(s backend.SessionSnapshot) *conversat
 	t.SnapshotQueued = true
 	t.snapshotHadDraft = s.Draft != ""
 	t.uiState().agents.restore(t.Messages, s.DetachedSubagents, true)
+	if s.HasSnapshot {
+		t.rememberSaveState()
+	}
 	return t
 }
 
@@ -2230,20 +2286,38 @@ func (a *desktop) saveWorkspaceFileAsync(scope editorScope, file *workspaceFile,
 }
 
 // Load a bounded history outside the view; never perform disk IO in key handlers.
-func (a *desktop) loadWorkspaceInputHistory(t *conversation) {
-	if a.core == nil || a.win == nil {
-		return
+// Only read older prompts when Up reaches the beginning of this tab.
+func (a *desktop) recallWorkspaceInput(t *conversation, draft string) bool {
+	st := t.uiState()
+	if st.WorkspaceHistory != nil || a.core == nil || a.win == nil || st.HistoryIndex > 0 ||
+		st.HistoryIndex < 0 && (strings.TrimSpace(draft) != "" || len(inputHistory(t)) > 0) {
+		return false
+	}
+	if st.historyLoading {
+		return true
 	}
 	workspace := t.Workspace
 	entries, _ := a.workspaceSessions(workspace)
-	if len(entries) > 30 {
-		entries = entries[:30]
+	if len(entries) == 0 {
+		return false
 	}
+	ids := make([]string, 0, 30)
+	for _, entry := range entries[:min(30, len(entries))] {
+		if entry.ID != t.ID {
+			ids = append(ids, entry.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return false
+	}
+	st.historyLoading = true
+	st.historyRecall = true
+	index, count := st.HistoryIndex, len(t.Messages)
 	go func() {
 		var groups [][]string
 		total := 0
-		for _, entry := range entries {
-			prompts, err := a.core.LoadSessionPrompts(entry.ID, 200-total)
+		for _, id := range ids {
+			prompts, err := a.core.LoadSessionPrompts(id, 200-total)
 			if err != nil {
 				continue
 			}
@@ -2261,9 +2335,13 @@ func (a *desktop) loadWorkspaceInputHistory(t *conversation) {
 			history = history[len(history)-200:]
 		}
 		a.win.Update(func() {
-			if sameWorkspace(t.Workspace, workspace) {
-				t.uiState().WorkspaceHistory = history
+			st.historyLoading = false
+			if a.closing || t.UI != st || !sameWorkspace(t.Workspace, workspace) || !slices.Contains(a.tabs, t) {
+				return
 			}
+			recall := st.historyRecall && a.page == "chat" && a.current() == t && t.Draft == draft && st.HistoryIndex == index && len(t.Messages) == count
+			applyWorkspaceHistory(t, history, recall)
 		})
 	}()
+	return true
 }

@@ -170,3 +170,36 @@ func TestServiceExitClearsOnlyTransientStopError(t *testing.T) {
 		})
 	}
 }
+
+func TestDeleteFinishedServiceRejectsLiveAndIgnoresLateExit(t *testing.T) {
+	a := newApiTestApp(t)
+	a.ctx = t.Context()
+	var deleted string
+	updates := 0
+	a.events = apiSSHTestEventSink(func(name string, payload any) {
+		if name == "service:update" {
+			updates++
+			deleted, _ = payload.(map[string]any)["deleted"].(string)
+		}
+	})
+	svc := &managedService{info: ServiceInfo{ID: "worker", Status: "running"}, output: newRollingBuffer(serviceOutputLimit)}
+	a.services["worker"] = svc
+	if err := a.DeleteFinishedService("worker"); err == nil || a.services["worker"] != svc || updates != 0 {
+		t.Fatal("live process was removed")
+	}
+	svc.recordExit(nil)
+	a.finalizeService("worker", svc)
+	if err := a.DeleteFinishedService("worker"); err != nil {
+		t.Fatal(err)
+	}
+	a.finalizeService("worker", svc)
+	if err := a.DeleteFinishedService("worker"); err != nil {
+		t.Fatal(err)
+	}
+	if deleted != "worker" || updates != 2 || len(a.finishedQueue) != 0 || len(a.ListServices().Services) != 0 {
+		t.Fatalf("unexpected service state: %q, %d events, %v", deleted, updates, a.finishedQueue)
+	}
+	if _, err := a.GetServiceOutput("worker"); !errors.Is(err, errServiceNotFound) {
+		t.Fatalf("output retained: %v", err)
+	}
+}

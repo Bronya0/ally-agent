@@ -755,10 +755,9 @@ func (a *App) SaveSessionIndex(entry SessionIndexEntry) error {
 	return a.upsertSessionIndex(entry)
 }
 
-func (a *App) deleteSessionRecords(sessionID string) error {
-	// Skipped handoff records are logged after storage locks are released: the error
-	// logger takes a.mu, and nothing holding a.mu takes the storage locks. The logging
-	// defer is registered first, so it runs after the unlock defer.
+// The caller owns the session record lock; retention validates under this same
+// lock. Release the shared index/handoff locks before emitting cleanup errors.
+func (a *App) deleteSessionRecordsLocked(sessionID string) error {
 	var unreadable []string
 	defer func() {
 		for _, path := range unreadable {
@@ -766,7 +765,6 @@ func (a *App) deleteSessionRecords(sessionID string) error {
 		}
 	}()
 
-	defer a.sessionRecordsMu.lock(sessionID)()
 	defer a.beginSessionIndexMutation()()
 	a.sessionHandoffMu.Lock()
 	defer a.sessionHandoffMu.Unlock()
@@ -1599,6 +1597,7 @@ func (a *App) sessionHistorySnapshotWithPresence(sessionID string) ([]openai.Cha
 	if sessionID == "" {
 		return nil, nil, 0, false
 	}
+	a.sessionRecordsMu.noteRetentionAccess(sessionID)
 	for {
 		a.mu.Lock()
 		// Never repopulate from a file between dropping a session and unlinking it.

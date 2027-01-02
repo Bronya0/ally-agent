@@ -318,6 +318,8 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 		a.refreshSessionFooter(t)
 		return
 	}
+	// Streaming and tool events can mutate existing rows without a layout change.
+	t.savedState = nil
 	ui := t.uiState()
 	// A retry notice is about the attempt that just failed; it stays up only while
 	// the run waits for the next one. Every other event that reaches this tab
@@ -631,6 +633,9 @@ func (a *desktop) applyEvent(name string, p map[string]any) {
 			}
 		}
 		a.persist(t)
+		if a.closing {
+			return
+		}
 		a.refreshSessionFooter(t)
 		current := a.current()
 		if t == current {
@@ -995,6 +1000,7 @@ func (a *desktop) applyServiceInfo(service backend.ServiceInfo) {
 			a.tasksF.ServiceChanges[service.ID] = serviceChange{service: service}
 		}
 	})
+	a.syncTaskActivities()
 	log := a.tasksF.log.peek()
 	if log.service != service.ID || !a.tasksF.LogOpen.Peek() {
 		return
@@ -1016,6 +1022,7 @@ func (a *desktop) removeService(id string) {
 			a.tasksF.ServiceChanges[id] = serviceChange{deleted: true}
 		}
 	})
+	a.syncTaskActivities()
 }
 
 func upsertServiceInfo(services []backend.ServiceInfo, service backend.ServiceInfo) []backend.ServiceInfo {
@@ -1062,6 +1069,7 @@ func (a *desktop) applyScheduledUpdate(p map[string]any) {
 			a.tasksF.ScheduledChanges[task.ID] = scheduledTaskChange{task: task}
 		}
 	})
+	a.syncTaskActivities()
 }
 
 func (a *desktop) removeTask(id string) {
@@ -1072,6 +1080,7 @@ func (a *desktop) removeTask(id string) {
 			a.tasksF.ScheduledChanges[id] = scheduledTaskChange{deleted: true}
 		}
 	})
+	a.syncTaskActivities()
 }
 
 func upsertScheduledTask(tasks []backend.ScheduledTask, task backend.ScheduledTask) []backend.ScheduledTask {
@@ -1105,6 +1114,7 @@ func (a *desktop) applySubagentEvent(name string, p map[string]any) {
 	if id == "" {
 		return
 	}
+	t.savedState = nil
 	// A sub-agent row is a message so it keeps its chronological place among
 	// the parent's tool cards; the event stream keeps that row up to date.
 	index := t.subagentIndex(id)

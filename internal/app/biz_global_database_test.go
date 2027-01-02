@@ -267,3 +267,48 @@ func TestGlobalDatabaseRuntimeStatsFlush(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestGlobalStatsLazyStartupAndFirstSample(t *testing.T) {
+	db, err := openGlobalDatabase(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	sample := statsRecord{Ts: time.Now().UnixMilli(), Model: "prior", Requests: 1}
+	day := statsDateKey(sample.Ts)
+	if err = globalTransaction(db, func(tx *sqliteWriteTx) error { return replaceGlobalStatsDay(tx, day, []statsRecord{sample}) }); err != nil {
+		t.Fatal(err)
+	}
+	recorder := func() *statsRecorder {
+		s := newStatsRecorder(t.TempDir())
+		s.globalDB = db
+		s.start(t.Context())
+		return s
+	}
+	stop := func(s *statsRecorder) {
+		if err := s.stop(statsShutdownTimeout); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idle := recorder()
+	stop(idle)
+	if len(idle.days) != 0 {
+		t.Fatal("idle launch loaded usage history")
+	}
+	active := recorder()
+	sample.Model = "current"
+	active.record(sample)
+	stop(active)
+	rows, err := readGlobalStatsDay(db, day)
+	if err != nil || len(rows) != 2 || rows[0].Model != "prior" || rows[1].Model != "current" {
+		t.Fatalf("usage after first sample: %+v %v", rows, err)
+	}
+	queried := recorder()
+	app := &App{stats: queried}
+	app.GetTokenStats()
+	app.GetTokenStats()
+	stop(queried)
+	if !slices.Equal(queried.days[day], rows) {
+		t.Fatalf("dashboard history: %+v", queried.days)
+	}
+}

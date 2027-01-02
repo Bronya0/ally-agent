@@ -134,15 +134,18 @@ func TestWorkspaceSessionLimitAPI(t *testing.T) {
 	}
 }
 
-func TestWorkspaceSessionRetentionOnCleanShutdown(t *testing.T) {
+func TestWorkspaceSessionRetentionDeferredUntilIdle(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	initTestSessionDatabase(t, a)
 	if err := a.acquireRuntimeLock(); err != nil {
 		t.Fatal(err)
 	}
+	if err := a.initializeGlobalDatabase(); err != nil {
+		t.Fatal(err)
+	}
 	limit := 1
 	a.config.WorkspaceSessionLimit = &limit
-	for i, id := range []string{"old", "open", "new"} {
+	for i, id := range []string{"old", "opened-now", "modified-now", "active-now", "open", "new"} {
 		if err := a.SaveSession(SessionSnapshot{ID: id, Workspace: a.config.Workspace, CreatedAt: int64(i + 1), UpdatedAt: int64(i + 1)}); err != nil {
 			t.Fatal(err)
 		}
@@ -158,12 +161,46 @@ func TestWorkspaceSessionRetentionOnCleanShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer store.close()
-	if _, ok := store.route("old"); ok {
-		t.Fatal("old session not removed on shutdown")
+	if _, ok := store.route("old"); !ok {
+		t.Fatal("old session was deleted during shutdown rather than deferred")
 	}
-	for _, id := range []string{"open", "new"} {
-		if _, ok := store.route(id); !ok {
+	if err := store.close(); err != nil {
+		t.Fatal(err)
+	}
+	// Start a fresh runtime using the same storage and test configuration.
+	b := newAppState(a.AppDataDir())
+	b.initialized = true
+	b.config, b.configPath = a.config, a.configPath
+	b.sessionsDir, b.historiesDir = a.sessionsDir, a.historiesDir
+	if err := b.startRuntime(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.stopRuntime(time.Second) })
+	if _, ok := b.sessionDB.route("old"); !ok {
+		t.Fatal("startup blocked on retention instead of deferring it")
+	}
+	if _, err := b.LoadSession("opened-now"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.SaveSession(SessionSnapshot{ID: "modified-now", Workspace: b.config.Workspace, CreatedAt: 3, UpdatedAt: 3}); err != nil {
+		t.Fatal(err)
+	}
+	b.mu.Lock()
+	b.runSessions["active-run"] = "active-now"
+	b.mu.Unlock()
+	// Invoke the exact worker operation without waiting for the timer.
+	b.runDeferredSessionRetention(t.Context())
+	b.mu.Lock()
+	delete(b.runSessions, "active-run")
+	b.mu.Unlock()
+	if _, ok := b.sessionDB.route("old"); ok {
+		t.Fatal("old session not removed during idle retention")
+	}
+	if _, err := readGlobalSetting(b.globalDB, deferredSessionRetentionKey); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("completed retention was not consumed: %v", err)
+	}
+	for _, id := range []string{"open", "new", "opened-now", "modified-now", "active-now"} {
+		if _, ok := b.sessionDB.route(id); !ok {
 			t.Fatalf("%s was not preserved", id)
 		}
 	}

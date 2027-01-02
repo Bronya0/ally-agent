@@ -2096,6 +2096,11 @@ func (a *App) releaseSession(sessionID string, deleteHistory bool) error {
 }
 
 func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observed time.Time) error {
+	return a.releaseSessionRecord(sessionID, deleteHistory, observed, false)
+}
+
+// Retention already owns the record lock from its validation through deletion.
+func (a *App) releaseSessionRecord(sessionID string, deleteHistory bool, observed time.Time, recordLocked bool) error {
 	sessionID = strings.TrimSpace(sessionID)
 	if sessionID == "" {
 		return errors.New("session id is required")
@@ -2157,7 +2162,10 @@ func (a *App) releaseSessionIfIdle(sessionID string, deleteHistory bool, observe
 	a.subRunsMu.Unlock()
 
 	if deleteHistory {
-		if err := a.deleteSessionRecords(sessionID); err != nil {
+		if !recordLocked {
+			defer a.sessionRecordsMu.lock(sessionID)()
+		}
+		if err := a.deleteSessionRecordsLocked(sessionID); err != nil {
 			return err
 		}
 		// Generated images and persisted reference-image copies live in a

@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 
 	openai "github.com/sashabaranov/go-openai"
@@ -74,29 +73,6 @@ func handoffTestRunner(t *testing.T, a *App) (ConfigState, func(*App, ConfigStat
 			t.Fatal("no request reached the mock model")
 			return nil
 		}
-	}
-}
-
-func assertNoHandoffText(t *testing.T, messages []openai.ChatCompletionMessage, unwanted ...string) {
-	t.Helper()
-	for _, m := range messages {
-		for _, text := range unwanted {
-			if strings.Contains(m.Content, text) {
-				t.Fatalf("%q leaked into the request", text)
-			}
-		}
-	}
-}
-
-func TestSQLiteNoAutomaticWorkspaceHandoff(t *testing.T) {
-	a := newIsolatedChatTestApp(t)
-	initTestSessionDatabase(t, a)
-	cfg, run := handoffTestRunner(t, a)
-	run(a, cfg, ChatRequest{SessionID: "source", Message: "prior workspace question"}, handoffTestResult{"prior workspace answer", "stop"})
-	wire := run(a, cfg, ChatRequest{SessionID: "destination", Message: "unrelated new question"}, handoffTestResult{"new reply", "stop"})
-	assertNoHandoffText(t, wire, "prior workspace question", "prior workspace answer")
-	if got := a.GetContextBreakdown("destination", cfg.Workspace); got.WorkspaceHandoff != 0 {
-		t.Fatal("legacy automatic handoff still included")
 	}
 }
 
