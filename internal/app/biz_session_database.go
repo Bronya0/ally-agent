@@ -53,6 +53,7 @@ const (
 
 type databaseSaveOptions struct {
 	parts         databaseParts
+	titleOnly     bool
 	importing     bool
 	archiveKnown  bool
 	archiveDigest [32]byte
@@ -735,9 +736,14 @@ func (s *sessionDatabase) save(id, workspace string, entry *SessionIndexEntry, r
 		// Keep the snapshot envelope consistent with index-only edits without
 		// rebuilding conversation rows or advancing the context revision.
 		if metadataOnly && meta.HasSnapshot {
-			if _, e = tx.Exec(`UPDATE sessions SET snapshot_json=json_set(snapshot_json,
-				'$.title', ?, '$.workspace', ?, '$.extraRoots', json(?)) WHERE id=?`,
-				meta.Title, meta.Workspace, string(roots), id); e != nil {
+			if opt.titleOnly {
+				_, e = tx.Exec("UPDATE sessions SET snapshot_json=json_set(snapshot_json,'$.title',?) WHERE id=?", meta.Title, id)
+			} else {
+				_, e = tx.Exec(`UPDATE sessions SET snapshot_json=json_set(snapshot_json,
+					'$.title', ?, '$.workspace', ?, '$.extraRoots', json(?)) WHERE id=?`,
+					meta.Title, meta.Workspace, string(roots), id)
+			}
+			if e != nil {
 				return e
 			}
 		}

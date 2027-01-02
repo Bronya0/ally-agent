@@ -317,7 +317,7 @@ function toolInfo(m) {
 function toolCard(m) {
   const {args,purpose} = toolInfo(m);
   const result = parse(m.result) ?? {};
-  const failed = m.error || result.error || result.ok === false || ['error','cancelled'].includes(m.status);
+  const failed = m.error || result.error || result.ok === false || Number(result.exitCode) > 0 || ['error','cancelled'].includes(m.status);
   const el = node('details','tool'), head = node('summary',m.pending?'running':'');
   const name = m.mcpTool || m.name || '工具';
   head.append(node('span',failed?'mark error':'mark',m.pending?'':failed?'×':'✓'),
@@ -328,7 +328,8 @@ function toolCard(m) {
     if (!el.open || el.children.length > 1) return;
     if (purpose) el.append(node('div','note',purpose));
     if (m.args) el.append('参数',codeBlock(pretty(args)));
-    if (m.result != null || m.error || m.truncated) el.append('结果',codeBlock(pretty(m.error || (m.truncated ? '事件过长，任务结束后查看历史结果' : result))));
+    if (m.error) el.append(node('div','error',m.error));
+    if (m.result != null || m.truncated) el.append('结果',codeBlock(pretty(m.truncated ? '事件过长，任务结束后查看历史结果' : result)));
   };
   return el;
 }
@@ -380,7 +381,8 @@ let historyPrompts = [];
 bind('prompts',() => {
   const s = current;
   openSheet('提问导航');
-  const prompts = [...historyPrompts];
+  const source = historyPrompts;
+  const prompts = [...source];
   for (const m of s.live) {
     if (m.role === 'user') prompts.push({text:m.content,find:() => liveRows.find(el => el.message === m)});
   }
@@ -388,7 +390,7 @@ bind('prompts',() => {
     const {text,find} = prompts[i];
     panel.append(button((i+1)+' · '+text.slice(0,160),() => {
       sheet.close();
-      const target = find();
+      const target = source === historyPrompts && current === s && find();
       if (!target?.isConnected) { notice('对话已更新，请重新选择'); return; }
       s.follow = false;
       target.scrollIntoView({block:'start'});
@@ -507,7 +509,7 @@ function toolEvent(s,name,p) {
   if (name === 'tool:result' || name === 'tool:error') m.truncated = !!p.truncated;
   Object.assign(m,p,{dirty:true});
   if (name === 'tool:result' || name === 'tool:error') m.pending = false;
-  s.status = m.pending ? toolInfo(m).purpose || m.name || '正在执行…' : '正在工作…';
+  s.status = m.pending ? '' : '正在工作…';
 }
 function consume({name,payload:p}, replay) {
   if (name === 'ssh:clusters-changed') {

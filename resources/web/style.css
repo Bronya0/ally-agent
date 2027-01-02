@@ -3,7 +3,7 @@
   --bg:#fff; --ink:#222630; --muted:#657083; --line:#e5e8ed; --soft:#f4f6f9;
   --accent:#365cce; --tint:#edf2ff; --ok:#18815e; --bad:#be4145; --warn:#a26515;
   --shadow:0 3px 20px #1836640c; --pad:clamp(16px,4vw,28px);
-  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+  font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,"Microsoft YaHei",sans-serif;
   color:var(--ink); background:var(--bg); accent-color:var(--accent);
 }
 @media(prefers-color-scheme:dark) {

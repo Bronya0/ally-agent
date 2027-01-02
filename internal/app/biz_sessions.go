@@ -647,7 +647,7 @@ func (a *App) RenameSession(sessionID, title string) error {
 			return os.ErrNotExist
 		}
 		entry.Title = title
-		return a.upsertSessionIndex(entry)
+		return a.sessionDB.save(sessionID, entry.Workspace, &entry, nil, nil, databaseSaveOptions{titleOnly: true})
 	}
 	defer a.beginSessionIndexMutation()()
 	if _, found, err := a.sessionIndexEntry(sessionID); err != nil {
