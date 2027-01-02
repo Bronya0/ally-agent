@@ -1222,12 +1222,16 @@ func mcpToolCallTimeout(cfg McpServerConfig) time.Duration {
 // 而"重连之后要不要重放"本身就是副作用风险（请求可能已经发出去过）。断开的
 // 服务端由 RetryFailedMcpServers 在会话或用户动作触发时统一重拨一次。
 func (m *McpManager) CallTool(ctx context.Context, serverName, toolName string, args map[string]any) (string, error) {
+	return m.callTool(ctx, serverName, toolName, args, nil)
+}
+
+func (m *McpManager) callTool(ctx context.Context, serverName, toolName string, args map[string]any, overrides sessionOverrides) (string, error) {
 	if args == nil {
 		args = map[string]any{}
 	}
 	callCtx, cancel := context.WithTimeout(ctx, mcpToolCallTimeout(m.serverConfig(serverName)))
 	defer cancel()
-	return m.callToolOnce(callCtx, serverName, toolName, args)
+	return m.callToolOnce(callCtx, serverName, toolName, args, overrides)
 }
 
 // serverConfig 取某个服务端的当前配置（超时、cwd、env 都从这里读）；服务端已
@@ -1241,7 +1245,7 @@ func (m *McpManager) serverConfig(serverName string) McpServerConfig {
 	return McpServerConfig{}
 }
 
-func (m *McpManager) callToolOnce(ctx context.Context, serverName, toolName string, args map[string]any) (string, error) {
+func (m *McpManager) callToolOnce(ctx context.Context, serverName, toolName string, args map[string]any, overrides sessionOverrides) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -1251,7 +1255,7 @@ func (m *McpManager) callToolOnce(ctx context.Context, serverName, toolName stri
 		m.mu.RUnlock()
 		return "", mcpToolNotFound(mcpServerID(serverName) + "." + toolName)
 	}
-	tool, err := m.registeredToolLocked(serverName, toolName)
+	tool, err := m.resolveToolLocked(serverName, toolName, overrides)
 	if err == nil && handle.Status == "connected" {
 		err = tool.validateArguments(args)
 	}
@@ -1480,7 +1484,7 @@ func closeAll(closing []*client.Client, grace time.Duration) {
 func (m *McpManager) GetAllTools() []McpDiscoveredTool {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	return m.collectToolsLocked(false)
+	return m.collectToolsLocked(false, nil)
 }
 
 // collectTools 按"配置开了的 server 就注入"收敛：连接是无状态的，注入不能跟着
@@ -1489,7 +1493,7 @@ func (m *McpManager) GetAllTools() []McpDiscoveredTool {
 // （断连不清清单，见 handleConnectionLost）；连接在下一轮对话开头由
 // RetryFailedMcpServers 重拨，调用路径只报错、不重连也不重放。首次连接还没拿到
 // 清单时 ToolDefs 为空，自然无可注入。"disabled" 是用户显式关掉的 server，永不注入。
-func (m *McpManager) collectToolsLocked(enabledOnly bool) []McpDiscoveredTool {
+func (m *McpManager) collectToolsLocked(enabledOnly bool, overrides sessionOverrides) []McpDiscoveredTool {
 	n := 0
 	for _, handle := range m.clients {
 		if handle.Status != "disabled" {
@@ -1509,7 +1513,7 @@ func (m *McpManager) collectToolsLocked(enabledOnly bool) []McpDiscoveredTool {
 			disabled = disabledToolSet(handle.Config.DisabledTools)
 		}
 		for _, tool := range handle.ToolDefs {
-			if disabled[tool.Name] {
+			if enabledOnly && !overrides.mcpEnabled(handle.ServerName, tool.Name, disabled[tool.Name]) {
 				continue
 			}
 			all = append(all, tool)
@@ -1972,7 +1976,7 @@ func (m *McpManager) toolInventory() ([]McpDiscoveredTool, map[string]map[string
 			disabled[name] = disabledToolSet(handle.Config.DisabledTools)
 		}
 	}
-	return m.collectToolsLocked(false), disabled
+	return m.collectToolsLocked(false, nil), disabled
 }
 
 func (a *App) ListTools() []ToolDefinitionSummary {

@@ -235,15 +235,21 @@ func (a *desktop) openSessionToolSettings(t *conversation) {
 }
 
 func (a *desktop) saveSessionToolSettings(t *conversation) {
-	if a.toolModeLocked(t) {
-		return
-	}
 	st := t.uiState()
-	overrides := backend.NormalizeToolOverrides(st.ToolOverrideDraft)
+	if a.applySessionOverrides(t, st.ToolOverrideDraft) {
+		st.ToolSettingsOpen.Set(false)
+	}
+}
+
+func (a *desktop) applySessionOverrides(t *conversation, draft map[string]bool) bool {
+	if a.toolModeLocked(t) {
+		return false
+	}
+	overrides := backend.NormalizeToolOverrides(draft)
 	if a.core != nil {
 		if err := a.core.SetSessionToolOverrides(t.ID, overrides); err != nil {
 			a.notifyError(err.Error())
-			return
+			return false
 		}
 	}
 	if !maps.Equal(t.ToolOverrides, overrides) {
@@ -255,7 +261,112 @@ func (a *desktop) saveSessionToolSettings(t *conversation) {
 		}
 		a.refreshSessionFooter(t)
 	}
-	st.ToolSettingsOpen.Set(false)
+	return true
+}
+
+type sessionCapability struct {
+	key, label, detail string
+	enabled            bool
+}
+
+func (a *desktop) sessionCapabilities(kind string, defaults []string) []sessionCapability {
+	var items []sessionCapability
+	switch kind {
+	case "skills":
+		for _, sk := range a.skills {
+			items = append(items, sessionCapability{backend.SkillOverrideKey(sk.Name), sk.Name, "", !a.skillDisabled(sk.Name)})
+		}
+	case "mcp":
+		for _, server := range a.mcpServers {
+			if str(server, "status") == "disabled" {
+				continue
+			}
+			host := str(server, "name")
+			for _, raw := range list(server, "tools") {
+				if tool, ok := raw.(map[string]any); ok {
+					name := str(tool, "name")
+					items = append(items, sessionCapability{backend.McpOverrideKey(host, name), name, host, !boolOf(tool, "disabled")})
+				}
+			}
+		}
+	case "tools":
+		seen := map[string]bool{}
+		for _, tool := range toolshared.Builtins() {
+			if tool.Function == nil {
+				continue
+			}
+			name := toolshared.BuiltinDisableKey(tool.Function.Name)
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+			items = append(items, sessionCapability{name, builtinToolLabel(tool.Function.Name), name, !slices.ContainsFunc(defaults, builtinNameMatches(name))})
+		}
+	}
+	return items
+}
+
+func (a *desktop) capabilityRows(t *conversation, items []sessionCapability, live bool) {
+	if len(items) == 0 {
+		fieldNote(locales.Text("暂无工具"), a.secondaryInk())
+		return
+	}
+	values := t.uiState().ToolOverrideDraft
+	if live {
+		values = t.ToolOverrides
+	}
+	footer := t.footerValue()
+	locked := func() bool {
+		footer.Get()
+		return a.toolModeLocked(t)
+	}
+	for _, item := range items {
+		value, explicit := values[item.key]
+		if !explicit {
+			value = item.enabled
+		}
+		enabled := ui.NewSignal(value)
+		overridden := ui.NewSignal(explicit)
+		commit := func(inherit bool) {
+			draft := t.uiState().ToolOverrideDraft
+			if live {
+				draft = maps.Clone(t.ToolOverrides)
+				if draft == nil {
+					draft = map[string]bool{}
+				}
+			}
+			if inherit {
+				delete(draft, item.key)
+			} else {
+				draft[item.key] = enabled.Peek()
+			}
+			if live && !a.applySessionOverrides(t, draft) {
+				draft = t.ToolOverrides
+			}
+			v, ok := draft[item.key]
+			if !ok {
+				v = item.enabled
+			}
+			enabled.Set(v)
+			overridden.Set(ok)
+		}
+		inherited := locales.Text("跟随全局（启用）")
+		if !item.enabled {
+			inherited = locales.Text("跟随全局（禁用）")
+		}
+		ui.Row().Key(item.key).Style(style.Width(style.Fill), style.Height(32), style.Align(style.Center), style.Gap(gapInline)).Children(func() {
+			ui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(gapInline)).Children(func() {
+				ui.Text(item.label).Style(style.FontSize(fsSmall), style.SingleLine(true), style.MinWidth(0)).TooltipTruncated()
+				if item.detail != "" && item.detail != item.label {
+					ui.Text(item.detail).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.SingleLine(true), style.MinWidth(0), style.Shrink(1)).TooltipTruncated()
+				}
+			})
+			ui.Show(overridden.Get, func() {
+				mutedIconAction("inherit", inherited, "undo", 24, func() { commit(true) }).Disabled(locked)
+			})
+			uikit.SwitchSignal(enabled, item.label, uikit.SwitchOptions{Small: true}).Key("override-" + item.key).Disabled(locked).OnChange(func() { commit(false) })
+		})
+	}
 }
 
 func (a *desktop) sessionToolDialog(t *conversation) {
@@ -264,50 +375,13 @@ func (a *desktop) sessionToolDialog(t *conversation) {
 	a.formDialog(&st.ToolSettingsOpen, 520, 630, locales.Text("会话工具配置"),
 		locales.Text("会话配置优先于全局默认；聊天模式始终禁用全部工具。依赖及模型能力限制仍生效。"),
 		func() {
+			group := ui.NewSignal(0)
+			uikit.SegmentedSignal(group, []style.Color{a.secondaryInk()}, locales.Text("内置工具"), locales.Text("技能"), locales.Text("MCP 工具池"))
 			a.viewRegion(key, func() {
-				seen := map[string]bool{}
-				for _, tool := range toolshared.Builtins() {
-					if tool.Function == nil {
-						continue
-					}
-					name := toolshared.BuiltinDisableKey(tool.Function.Name)
-					if seen[name] {
-						continue
-					}
-					seen[name] = true
-					selected := "inherit"
-					if value, ok := st.ToolOverrideDraft[name]; ok {
-						selected = "off"
-						if value {
-							selected = "on"
-						}
-					}
-					inherited := locales.Text("跟随全局（启用）")
-					if slices.ContainsFunc(st.ToolDefaults, builtinNameMatches(name)) {
-						inherited = locales.Text("跟随全局（禁用）")
-					}
-					ui.Row().Key(name).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(gapField)).Children(func() {
-						ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							ui.Text(builtinToolLabel(tool.Function.Name)).Style(style.FontSize(fsSmall), style.SingleLine(true))
-							muted(name, fsTiny, a.secondaryInk())
-						})
-						uikit.SelectField(&selected, []uikit.Option{
-							{Value: "inherit", Label: inherited},
-							{Value: "on", Label: locales.Text("启用")},
-							{Value: "off", Label: locales.Text("禁用")},
-						}, a.secondaryInk()).Key("override-" + name).Label(builtinToolLabel(tool.Function.Name)).
-							Style(style.Width(176)).OnChange(func() {
-							switch selected {
-							case "on":
-								st.ToolOverrideDraft[name] = true
-							case "off":
-								st.ToolOverrideDraft[name] = false
-							default:
-								delete(st.ToolOverrideDraft, name)
-							}
-						})
-					})
-				}
+				ui.DynamicOn(group.Get, func(index int) {
+					kind := []string{"tools", "skills", "mcp"}[index]
+					a.capabilityRows(t, a.sessionCapabilities(kind, st.ToolDefaults), false)
+				})
 			})
 		}, func() {
 			uikit.Action(locales.Text("全部跟随全局"), uikit.ActionOptions{Style: uikit.Quaternary}).OnClick(func() {

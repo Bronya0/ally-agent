@@ -12,8 +12,9 @@ import (
 func TestWelcomeToolsShareOnePopover(t *testing.T) {
 	model := backend.ModelConfig{ProviderName: "Work", Model: "a-long-model-name-for-the-narrow-toolbar"}
 	conv := &conversation{ID: "welcome-switch", Workspace: t.TempDir(), Model: modelOption(model), ModelRef: modelIdentityPtr(model), Reasoning: "high"}
-	a := &desktop{page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, mcpSummary: "4", builtinToolCount: 37,
-		config: backend.ConfigState{Models: []backend.ModelConfig{model}}}
+	a := &desktop{page: "chat", prefs: defaultPrefs(), tabs: []*conversation{conv}, skills: []backend.SkillDefinition{{Name: "demo-skill"}},
+		mcpServers: []map[string]any{{"name": "demo.host", "status": "connected", "tools": []any{map[string]any{"name": "lookup", "disabled": true}}}},
+		config:     backend.ConfigState{Models: []backend.ModelConfig{model}}}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		c.SetTheme(a.theme())
@@ -50,13 +51,44 @@ func TestWelcomeToolsShareOnePopover(t *testing.T) {
 	if !visible("管理 MCP 服务") {
 		t.Fatal("the MCP section did not open")
 	}
+	toggle := func(name string) {
+		t.Helper()
+		control, ok := tt.AccessByRole(ui.RoleSwitch, name)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		tt.ClickAt(control.Bounds.Center())
+		tt.Frame()
+	}
+	toggle("lookup")
+	if !conv.ToolOverrides[backend.McpOverrideKey("demo.host", "lookup")] {
+		t.Fatalf("MCP override missing: %v", conv.ToolOverrides)
+	}
 	click("技能")
 	if visible("管理 MCP 服务") || !visible("管理技能") {
 		t.Fatal("selecting skills did not replace the MCP section")
 	}
+	toggle("demo-skill")
+	if len(a.enabledSkillNames(conv)) != 0 || a.skillDisabled("demo-skill") {
+		t.Fatal("skill override did not stay local")
+	}
+	click("跟随全局（启用）")
+	if control, ok := tt.AccessByRole(ui.RoleSwitch, "demo-skill"); !ok || !control.Checked {
+		t.Fatal("reset did not restore the mounted skill switch")
+	}
+	if len(a.enabledSkillNames(conv)) != 1 || len(conv.ToolOverrides) != 1 {
+		t.Fatal("inherit failed to clear only the skill override")
+	}
 	click("内置工具")
 	if visible("管理技能") || !visible("管理内置工具") {
 		t.Fatal("selecting built-in tools did not replace skills")
+	}
+	click("搜索")
+	tt.Type("edit")
+	tt.Frame()
+	toggle(builtinToolLabel("edit"))
+	if enabled, ok := conv.ToolOverrides["edit"]; !ok || enabled {
+		t.Fatalf("filtered edit override failed: %v", conv.ToolOverrides)
 	}
 	tt.Key(0, ui.KeyEscape)
 	if visible("管理内置工具") || visible("MCP 工具池") {

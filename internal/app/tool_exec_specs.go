@@ -447,6 +447,6 @@ func execMcpExec(a *App, call toolCall) (any, []string, error) {
 	if err != nil {
 		return nil, warnings, err
 	}
-	data, err := a.execMcpTool(call.ctx, req)
+	data, err := a.execMcpTool(call.ctx, req, call.cfg.sessionOverrides)
 	return data, warnings, err
 }

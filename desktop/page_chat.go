@@ -810,28 +810,33 @@ func (a *desktop) welcomeCapabilities(t *conversation) {
 	})
 	ui.PopoverBase(anchor, open, func(panel ui.Element) {
 		uikit.MenuPanel(panel.Style(style.Direction(style.Vertical), uikit.PopupTransition()), uikit.MenuOptions{
-			Width: 288, MaxHeight: 360, MaxHeightPercent: 60,
+			Width: 348, MaxHeight: 406, MaxHeightPercent: 70,
 		})
 		section := ui.NewSignal("")
 		footer := t.footerValue()
 		ui.Text(func() string {
 			footer.Get()
 			if backend.NormalizeToolMode(t.ToolMode) == backend.ChatMode {
-				return locales.Text("聊天模式已禁用当前会话的全部工具。以下为全局配置。")
+				return locales.Text("纯聊天模式下，所有工具均不可用。")
 			}
-			return locales.Text("以下为全局配置；当前会话的独立配置优先。")
+			return locales.Text("仅修改当前会话，优先于全局设置。")
 		}).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()), style.Padding(gapInline, padCard))
 		a.viewRegion("welcome-summary", func() {
 			for _, item := range []struct {
-				id, title, count, action, page string
+				id, title, action, page string
 			}{
-				{"mcp", locales.Text("MCP 工具池"), a.mcpPoolLabel(), locales.Text("管理 MCP 服务"), "mcp"},
-				{"skills", locales.Text("技能"), fmt.Sprintf(locales.Text("%d 个可用"), len(a.enabledSkillNames())), locales.Text("管理技能"), "skills"},
-				{"tools", locales.Text("内置工具"), fmt.Sprintf(locales.Text("%d 个可用"), a.builtinToolCount), locales.Text("管理内置工具"), "settings"},
+				{"mcp", locales.Text("MCP 工具池"), locales.Text("管理 MCP 服务"), "mcp"},
+				{"skills", locales.Text("技能"), locales.Text("管理技能"), "skills"},
+				{"tools", locales.Text("内置工具"), locales.Text("管理内置工具"), "settings"},
 			} {
+				defaults := a.config.DisabledTools
+				if item.id == "tools" && a.core != nil {
+					defaults = a.core.SessionToolDefaults(t.ID)
+				}
+				items := a.sessionCapabilities(item.id, defaults)
 				ui.Column().Key("welcome-metric-" + item.id).Style(style.Width(style.Fill)).Children(func() {
 					expanded := func() bool { return section.Get() == item.id }
-					row := uikit.MenuItemOn(ui.ButtonBase().Key("section"), item.title, uikit.MenuItemOptions{Trailing: item.count}, a.secondaryInk())
+					row := uikit.MenuItemOn(ui.ButtonBase().Key("section"), item.title, uikit.MenuItemOptions{}, a.secondaryInk())
 					row.OnClick(func() {
 						if expanded() {
 							section.Set("")
@@ -839,6 +844,17 @@ func (a *desktop) welcomeCapabilities(t *conversation) {
 							section.Set(item.id)
 						}
 					}).Children(func() {
+						ui.Text(func() string {
+							footer.Get()
+							count := 0
+							for _, capability := range items {
+								enabled, ok := t.ToolOverrides[capability.key]
+								if enabled || (!ok && capability.enabled) {
+									count++
+								}
+							}
+							return fmt.Sprintf("%d/%d", count, len(items))
+						}).Style(style.FontSize(fsTiny), style.TextColor(a.secondaryInk()))
 						ui.DynamicOn(expanded, func(shown bool) {
 							icon := "chevron"
 							if shown {
@@ -848,11 +864,7 @@ func (a *desktop) welcomeCapabilities(t *conversation) {
 						})
 					})
 					ui.Show(expanded, func() {
-						ui.ScrollView().Style(style.MaxHeight(144)).Children(func() {
-							ui.Column().Style(style.Padding(gapTight, padCard, gapInline), style.Gap(gapTight)).Children(func() {
-								a.welcomeCapabilityItems(item.id)
-							})
-						})
+						a.welcomeCapabilityList(t, items)
 						popoverItem("manage", item.action, "", false, func() {
 							open.Set(false)
 							a.changePage(item.page)
@@ -867,41 +879,40 @@ func (a *desktop) welcomeCapabilities(t *conversation) {
 	}, ui.Placement{Side: ui.SideTop, Align: style.End, Offset: gapTight})
 }
 
-func (a *desktop) welcomeCapabilityItems(kind string) {
-	switch kind {
-	case "mcp":
-		a.mcpPoolTools()
-	case "skills":
-		names := a.enabledSkillNames()
-		if len(names) == 0 {
-			fieldNote(locales.Text("当前没有可用技能"), a.secondaryInk())
-		}
-		for _, name := range names {
-			ui.Text(name).Style(style.FontSize(fsSmall))
-		}
-	case "tools":
-		shown := false
-		for _, tool := range a.toolInventory {
-			if tool.Source != "built-in" {
-				continue
-			}
-			shown = true
-			name := tool.Name
-			if !tool.Enabled {
-				name += locales.Text("（已停用）")
-			}
-			ui.Text(name).Style(style.FontSize(fsSmall))
-		}
-		if !shown {
-			fieldNote(locales.Text("暂无工具"), a.secondaryInk())
-		}
+func (a *desktop) welcomeCapabilityList(t *conversation, items []sessionCapability) {
+	query := ui.NewSignal("")
+	if len(items) > 4 {
+		ui.Box().Style(style.Width(style.Fill), style.Padding(gapInline, padCard)).Children(func() {
+			uikit.SearchFieldSignal(query).Key("capability-search").Label(locales.Text("搜索")).Placeholder(locales.Text("搜索")).Style(style.Width(style.Fill))
+		})
 	}
+	ui.ScrollView().Style(style.MaxHeight(160)).Children(func() {
+		ui.Column().Style(style.Padding(0, padCard)).Children(func() {
+			ui.DynamicOn(query.Get, func(raw string) {
+				filtered := items
+				if q := strings.ToLower(strings.TrimSpace(raw)); q != "" {
+					filtered = nil
+					for _, item := range items {
+						if strings.Contains(strings.ToLower(item.label), q) || strings.Contains(strings.ToLower(item.detail), q) {
+							filtered = append(filtered, item)
+						}
+					}
+					if len(filtered) == 0 {
+						fieldNote(locales.Text("无匹配结果"), a.secondaryInk())
+						return
+					}
+				}
+				a.capabilityRows(t, filtered, true)
+			})
+		})
+	})
 }
 
-func (a *desktop) enabledSkillNames() []string {
+func (a *desktop) enabledSkillNames(t *conversation) []string {
 	var names []string
 	for _, s := range a.skills {
-		if !a.skillDisabled(s.Name) {
+		enabled, ok := t.ToolOverrides[backend.SkillOverrideKey(s.Name)]
+		if enabled || (!ok && !a.skillDisabled(s.Name)) {
 			names = append(names, s.Name)
 		}
 	}

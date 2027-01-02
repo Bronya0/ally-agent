@@ -297,7 +297,7 @@ func (a *App) listCachedSkillsForConfig(cfg ConfigState) []SkillDefinition {
 	if err != nil {
 		return nil
 	}
-	return a.enabledSkillsFrom(skills)
+	return a.filterEnabledSkills(skills, cfg.sessionOverrides)
 }
 
 func (a *App) DeactivateSkill(name string) error {
@@ -360,15 +360,20 @@ func cloneStringSlice(values []string) []string {
 }
 
 func (a *App) enabledSkillsFrom(skills []SkillDefinition) []SkillDefinition {
+	return a.filterEnabledSkills(skills, nil)
+}
+
+func (a *App) filterEnabledSkills(skills []SkillDefinition, overrides sessionOverrides) []SkillDefinition {
 	a.mu.Lock()
 	disabled := append([]string(nil), a.config.DisabledSkills...)
 	a.mu.Unlock()
-	if len(disabled) == 0 {
+	if len(disabled) == 0 && len(overrides) == 0 {
 		return skills
 	}
 	out := make([]SkillDefinition, 0, len(skills))
 	for _, sk := range skills {
-		if !skillNameInList(disabled, sk.Name) {
+		enabled, explicit := overrides[SkillOverrideKey(sk.Name)]
+		if enabled || (!explicit && !skillNameInList(disabled, sk.Name)) {
 			out = append(out, sk)
 		}
 	}

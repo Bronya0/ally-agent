@@ -175,10 +175,15 @@ func SplitMcpToolID(id string) (string, string, bool) {
 }
 
 func (m *McpManager) registeredToolLocked(server, name string) (McpDiscoveredTool, error) {
+	return m.resolveToolLocked(server, name, nil)
+}
+
+func (m *McpManager) resolveToolLocked(server, name string, overrides sessionOverrides) (McpDiscoveredTool, error) {
 	id := mcpServerID(server) + "." + name
 	handle := m.clients[server]
 	if handle != nil {
-		if handle.Status == "disabled" || slices.ContainsFunc(handle.Config.DisabledTools, func(disabled string) bool { return strings.TrimSpace(disabled) == name }) {
+		disabled := slices.ContainsFunc(handle.Config.DisabledTools, func(disabled string) bool { return strings.TrimSpace(disabled) == name })
+		if handle.Status == "disabled" || !overrides.mcpEnabled(server, name, disabled) {
 			return McpDiscoveredTool{}, codedToolError("E_MCP_DISABLED", fmt.Errorf("MCP tool %q is disabled", id))
 		}
 		for _, tool := range handle.ToolDefs {
@@ -263,7 +268,7 @@ func mcpDefinitionMatch(tool McpDiscoveredTool) mcpSearchMatch {
 // serverToolsLocked expands one server to its enabled tool set. A bare server_id
 // is the only way to ask for the whole group without naming every tool, so it is
 // resolved literally: no description or title matching happens anywhere.
-func (m *McpManager) serverToolsLocked(id string) []McpDiscoveredTool {
+func (m *McpManager) serverToolsLocked(id string, overrides sessionOverrides) []McpDiscoveredTool {
 	for _, handle := range m.clients {
 		if handle.Status == "disabled" || mcpServerID(handle.ServerName) != id {
 			continue
@@ -271,7 +276,7 @@ func (m *McpManager) serverToolsLocked(id string) []McpDiscoveredTool {
 		disabled := disabledToolSet(handle.Config.DisabledTools)
 		out := make([]McpDiscoveredTool, 0, len(handle.ToolDefs))
 		for _, tool := range handle.ToolDefs {
-			if !disabled[tool.Name] {
+			if overrides.mcpEnabled(handle.ServerName, tool.Name, disabled[tool.Name]) {
 				out = append(out, tool)
 			}
 		}
@@ -313,7 +318,7 @@ func (a *App) searchMcpTools(ctx context.Context, cfg ConfigState, req mcpSearch
 		}
 		if manager != nil {
 			if server, name, ok := SplitMcpToolID(query); ok {
-				tool, err := manager.registeredToolLocked(server, name)
+				tool, err := manager.resolveToolLocked(server, name, cfg.sessionOverrides)
 				switch {
 				case err == nil:
 					appendTool(tool)
@@ -324,7 +329,7 @@ func (a *App) searchMcpTools(ctx context.Context, cfg ConfigState, req mcpSearch
 					continue
 				}
 			}
-			if group := manager.serverToolsLocked(query); len(group) > 0 {
+			if group := manager.serverToolsLocked(query, cfg.sessionOverrides); len(group) > 0 {
 				for _, tool := range group {
 					appendTool(tool)
 				}
@@ -352,7 +357,7 @@ func (a *App) searchMcpTools(ctx context.Context, cfg ConfigState, req mcpSearch
 	return pageMcpDefinitions(results, req.Offset)
 }
 
-func (a *App) execMcpTool(ctx context.Context, req mcpExecRequest) (any, error) {
+func (a *App) execMcpTool(ctx context.Context, req mcpExecRequest, overrides sessionOverrides) (any, error) {
 	server, name, ok := SplitMcpToolID(req.Name)
 	manager := a.activeMcpManager()
 	if !ok || manager == nil {
@@ -364,7 +369,7 @@ func (a *App) execMcpTool(ctx context.Context, req mcpExecRequest) (any, error) 
 	if err := decoder.Decode(&args); err != nil || args == nil {
 		return nil, codedToolError("E_BAD_ARGS", errors.New("ToolExec arguments must be a JSON object"))
 	}
-	result, err := manager.CallTool(ctx, server, name, args)
+	result, err := manager.callTool(ctx, server, name, args, overrides)
 	if err != nil {
 		return nil, retainToolTextError(toolWorkspace(ctx), err)
 	}
@@ -390,9 +395,15 @@ func (m *McpManager) toolCatalog(canSearch bool) string {
 	if m.catalogReady {
 		return content()
 	}
+	m.catalog, m.catalogExecOnly = buildMcpCatalog(m.collectToolsLocked(true, nil))
+	m.catalogReady = true
+	return content()
+}
+
+func buildMcpCatalog(tools []McpDiscoveredTool) (string, string) {
 	var catalog strings.Builder
 	server, exampleID := "", ""
-	for _, tool := range m.collectToolsLocked(true) {
+	for _, tool := range tools {
 		if catalog.Len() > AutomaticContextBudgetBytes {
 			break // Keep an over-budget preview; the request guard refuses it.
 		}
@@ -417,10 +428,7 @@ func (m *McpManager) toolCatalog(canSearch bool) string {
 		// server_id.tool_name ID the model passes to ToolExec.
 		appendAutomaticContextText(&catalog, fmt.Sprintf("- %s: %s\n", catalogToolName(tool.Name), html.EscapeString(shortMcpDescription(description))))
 	}
-	m.catalog = mcpCatalogContent(catalog.String(), exampleID, true)
-	m.catalogExecOnly = mcpCatalogContent(catalog.String(), exampleID, false)
-	m.catalogReady = true
-	return content()
+	return mcpCatalogContent(catalog.String(), exampleID, true), mcpCatalogContent(catalog.String(), exampleID, false)
 }
 
 func catalogToolName(name string) string {
@@ -489,7 +497,21 @@ func (a *App) mcpCatalogFor(ctx context.Context, cfg ConfigState) string {
 	if manager == nil {
 		return ""
 	}
-	return manager.toolCatalog(!builtinToolDisabled(ctx, cfg, mcpSearchName))
+	canSearch := !builtinToolDisabled(ctx, cfg, mcpSearchName)
+	// Session-specific catalogs must never enter the shared manager cache.
+	for key := range cfg.sessionOverrides {
+		if strings.HasPrefix(key, "mcp:") {
+			manager.mu.RLock()
+			tools := manager.collectToolsLocked(true, cfg.sessionOverrides)
+			manager.mu.RUnlock()
+			full, execOnly := buildMcpCatalog(tools)
+			if canSearch {
+				return full
+			}
+			return execOnly
+		}
+	}
+	return manager.toolCatalog(canSearch)
 }
 
 type mcpCatalogSnapshot struct {

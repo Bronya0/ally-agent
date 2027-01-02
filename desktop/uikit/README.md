@@ -332,7 +332,7 @@ Basic layout primitives and `Base` parts remain directly available from `ui`.
 - `Action(label, ActionOptions{Tone: Primary, Style: Secondary})`：次要（彩色浅底）、`Tertiary` 次次要（中性浅底）、`Ghost` 透明描边。支持 Small、Round、Circle、Disabled、Loading、Icon。返回原生按钮，可追加 OnClick、Tooltip、Label。
 - `ColorTag(label, TagOptions{Tone: Success})`：彩色标签，支持 Small、Round、Borderless、Disabled、Icon、OnClose。
 - `Radios(&state.Value, []RadioOption[T]{...}, buttons)`：原生单选组；buttons 为 true 时采用按钮选项外观。支持选项禁用及方向键。
-- `Switch(&state.Enabled, "名称")`：原生开关，支持链式 Disabled、Tooltip、OnChange。
+- `Switch(&state.Enabled, "名称")`：原生开关，支持链式 Disabled、Tooltip、OnChange。需要从外部重置开关时，使用 `SwitchSignal(value, label, options)` 绑定已有的布尔 Signal。
 - `Message(Success, "保存成功", 0)`：原生悬浮信息；返回 ID，可用 `ui.Current().CloseToast` 关闭。更复杂的加载、更新或操作提示使用 ui.Current().AddToast(ui.Toast{ID: ..., Type: "loading", Timeout: -1})。Type 支持 info/success/warning/error/loading。
 - `Notification(NotificationOptions{Title: "连接成功", Description: "服务器已连接", Tone: Success})`：窗口内通知卡片，支持操作、关闭和自动消失；负数 Timeout 保持显示。与 Message 共用一个 `Messages` 视口。
 - `Messages()`：每个窗口调用一次，负责悬浮提示的统一外观；超时、暂停和无障碍由 MyGo 管理。

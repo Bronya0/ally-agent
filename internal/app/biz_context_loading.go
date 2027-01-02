@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 )
 
 // ContextLoadingOption describes one optional automatic context source.
@@ -82,6 +83,7 @@ func (a *App) contextSettingsForSession(sid string, cfg ConfigState, freeze bool
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	cfg.sessionOverrides = a.sessionToolOverrides[sid]
 	snapshot, exists := a.sessionContextSettings[sid]
 	if !exists {
 		if !freeze {
@@ -115,6 +117,9 @@ func applySessionToolOverrides(base []string, overrides map[string]bool) []strin
 		off[toolshared.BuiltinDisableKey(name)] = true
 	}
 	for name, enabled := range overrides {
+		if !toolshared.IsBuiltinTool(name) {
+			continue
+		}
 		if enabled {
 			delete(off, name)
 		} else {
@@ -124,10 +129,39 @@ func applySessionToolOverrides(base []string, overrides map[string]bool) []strin
 	return slices.Sorted(maps.Keys(off))
 }
 
+type sessionOverrides map[string]bool
+
+func SkillOverrideKey(name string) string {
+	return "skill:" + strings.ToLower(strings.TrimSpace(name))
+}
+
+func McpOverrideKey(server, name string) string {
+	return "mcp:" + mcpServerID(server) + "." + name
+}
+
+func (o sessionOverrides) mcpEnabled(server, name string, disabled bool) bool {
+	if len(o) > 0 {
+		if enabled, ok := o[McpOverrideKey(server, name)]; ok {
+			return enabled
+		}
+	}
+	return !disabled
+}
+
 func NormalizeToolOverrides(overrides map[string]bool) map[string]bool {
 	out := make(map[string]bool, len(overrides))
 	// Sort aliases for deterministic normalization of legacy or imported data.
 	for _, name := range slices.Sorted(maps.Keys(overrides)) {
+		if skill, ok := strings.CutPrefix(name, "skill:"); ok && strings.TrimSpace(skill) != "" {
+			out[SkillOverrideKey(skill)] = overrides[name]
+			continue
+		}
+		if id, ok := strings.CutPrefix(name, "mcp:"); ok {
+			if _, _, valid := SplitMcpToolID(id); valid {
+				out[name] = overrides[name]
+			}
+			continue
+		}
 		key := toolshared.BuiltinDisableKey(name)
 		if toolshared.IsBuiltinTool(key) {
 			out[key] = overrides[name]

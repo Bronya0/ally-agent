@@ -522,6 +522,8 @@ type ModelConfig struct {
 }
 
 type ConfigState struct {
+	// Immutable per-request view. Never serialized into global settings.
+	sessionOverrides   sessionOverrides
 	defaultURLPresetID string           // request-only identity before URL expansion
 	chatGPTManager     *chatgpt.Manager // request-only backend dependency, excluded from JSON
 	AuthType           string           `json:"authType,omitempty"`

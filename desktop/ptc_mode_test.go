@@ -76,15 +76,11 @@ func TestToolModeLocalizedAndSessionOverride(t *testing.T) {
 	}
 	tt.Frame()
 	// The edit field is near the top of the actual settings dialog.
-	control, ok := tt.AccessByRole(ui.RolePopUpButton, builtinToolLabel("edit"))
+	control, ok := tt.AccessByRole(ui.RoleSwitch, builtinToolLabel("edit"))
 	if !ok {
 		t.Fatal("missing session tool selector")
 	}
 	tt.ClickAt(control.Bounds.Center())
-	tt.Frame()
-	if err := tt.Click("Enable"); err != nil {
-		t.Fatal(err)
-	}
 	tt.Frame()
 	if err := tt.Click("Save"); err != nil {
 		t.Fatal(err)

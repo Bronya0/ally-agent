@@ -297,6 +297,11 @@ type SwitchOptions struct {
 
 func SwitchWithOptions(on *bool, label string, o SwitchOptions) ui.Element {
 	value, commit := Bind(on)
+	return SwitchSignal(value, label, o).OnChange(commit)
+}
+
+// SwitchSignal lets an owner reset the switch without remounting it.
+func SwitchSignal(value *ui.Signal[bool], label string, o SwitchOptions) ui.Element {
 	w, h := float32(40), float32(22)
 	if o.Small {
 		w, h = 32, 18
@@ -306,7 +311,7 @@ func SwitchWithOptions(on *bool, label string, o SwitchOptions) ui.Element {
 		r = 3
 	}
 	// The name is for assistive technology; a native caption would not fit the fixed slot.
-	e := ui.Switch(value, "").Label(label).OnChange(commit).Disabled(o.Disabled || o.Loading).Style(s.Width(w), s.Height(h), s.Radius(r),
+	e := ui.Switch(value, "").Label(label).Disabled(o.Disabled || o.Loading).Style(s.Width(w), s.Height(h), s.Radius(r),
 		s.NoShrink(true), s.Cursor(s.CursorPointer))
 	if o.Tone != Default {
 		e.Style(s.Checked(s.Background(ToneColor(o.Tone))))

@@ -558,7 +558,7 @@ func (a *desktop) allCommands(t *conversation) []slashCommand {
 		}
 		descByName[s.Name] = desc
 	}
-	for _, name := range a.enabledSkillNames() {
+	for _, name := range a.enabledSkillNames(t) {
 		cmds = append(cmds, slashCommand{Label: name, Desc: descByName[name], Skill: name})
 	}
 	return cmds
