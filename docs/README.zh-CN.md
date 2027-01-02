@@ -37,7 +37,7 @@ Ally Agent 是一款轻量的原生桌面 AI 编程助手，使用 Go 与 [MyGo]
 电脑上跑着任务，离开桌面也能看进度。用手机发一张报错截图、追加一句要求，或切到另一个工作区，看看 SSH 排查到了哪一步。
 
 <p align="center">
-  <a href="imgs/mobile-preview.png"><img src="imgs/mobile-preview.png" width="800" alt="Ally 手机 Web 端示例对话，左侧展开订单修复的工具调用，右侧查看 SSH 排查进度"></a>
+  <a href="imgs/mobile-preview.png"><img src="imgs/mobile-preview.png" width="460" alt="Ally 手机 Web 端示例对话，左侧展开订单修复的工具调用，右侧查看 SSH 排查进度"></a>
 </p>
 
 在电脑的「设置 → Web 端」开启服务，用同一可信局域网内的手机扫码。先核对浏览器中的证书 SHA-256 指纹与电脑显示的一致，再输入 API Token。无法核对时请勿继续。
