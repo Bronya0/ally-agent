@@ -24,6 +24,7 @@
       <button id="menu" aria-label="会话列表"><svg viewBox="0 0 24 24"><path d="M3 6h18M3 12h14M3 18h10"/></svg></button>
       <div class="grow"><strong id="title"></strong><small id="workspace"></small></div>
       <button id="active" aria-label="正在工作"></button>
+      <button id="prompts" aria-label="提问导航" hidden><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h1M3 12h1M3 18h1"/></svg></button>
       <button id="new" aria-label="新建会话"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
     </header>
     <div id="offline" role="status" hidden>连接中断，正在重连…</div>
@@ -38,8 +39,11 @@
       <button id="plan" hidden></button>
       <div id="retry" class="note" role="status" hidden>发送未确认。再次发送将重试原任务，修改内容后会作为新消息发送。</div>
       <div id="composer">
+        <input type="file" id="files" accept="image/*" multiple hidden>
+        <div id="photos"></div>
         <textarea rows="1" id="draft" aria-label="任务" placeholder="给 Ally 安排任务…"></textarea>
         <div class="row">
+          <button id="add" aria-label="图片和快捷消息"><svg viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></svg></button>
           <button id="model" class="picker"></button>
           <button id="effort" class="picker"></button>
           <span class="grow"></span>

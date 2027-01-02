@@ -96,7 +96,7 @@ $('login').onsubmit = async event => {
 // Only active runs retain live rows. History is paged into the DOM for the
 // selected conversation, never mounted for the other sessions.
 function session(id) {
-  if (!sessions.has(id)) sessions.set(id, {id, draft:'', follow:true, plan:[], live:[]});
+  if (!sessions.has(id)) sessions.set(id, {id, draft:'', photos:[], follow:true, plan:[], live:[]});
   return sessions.get(id);
 }
 function setRun(s, id) {
@@ -109,7 +109,7 @@ function setRun(s, id) {
   s.attempt = 0;
   s.status = id ? '正在工作…' : '';
   s.runningModel = s.runningEffort = null;
-  if (s === current && id) $('live').replaceChildren();
+  if (s === current && id) { liveRows = []; $('live').replaceChildren(); }
 }
 async function refreshList(reload = false, signal) {
   const version = ++listVersion;
@@ -117,7 +117,7 @@ async function refreshList(reload = false, signal) {
   if (version !== listVersion) return;
   const indexed = new Set(list.sessions.map(entry => entry.id));
   for (const [id,s] of sessions) {
-    if (!indexed.has(id) && s !== current && !s.draft && !s.runId && !s.sending) sessions.delete(id);
+    if (!indexed.has(id) && s !== current && !s.draft && !s.photos.length && !s.preparing && !s.runId && !s.sending) sessions.delete(id);
   }
   for (const entry of list.sessions) {
     const s = session(entry.id);
@@ -168,8 +168,10 @@ window.visualViewport?.addEventListener('resize',fitKeyboard);
 window.visualViewport?.addEventListener('scroll',fitKeyboard);
 fitKeyboard();
 function renderSend(s,model) {
-  $('send').hidden = !!s?.runId && !draft.value.trim();
-  $('send').disabled = !online || !model || !s || s.sending || s.compacting || !draft.value.trim();
+  const empty = !draft.value.trim() && !s?.photos.length;
+  $('add').disabled = !s || s.preparing || s.sending;
+  $('send').hidden = !!s?.runId && empty;
+  $('send').disabled = !online || !model || !s || s.sending || s.compacting || s.preparing || empty;
   $('send').ariaLabel = s?.retry ? '重试原任务' : s?.runId ? '追加发送' : '发送';
   $('retry').hidden = !s?.retry;
 }
@@ -215,6 +217,9 @@ function select(s) {
   if (current) current.scroll = chat.scrollTop;
   current = s;
   displayedSnapshot = null;
+  historyPrompts = [];
+  $('prompts').hidden = true;
+  renderPhotos();
   if (s) {
     s.unread = false;
     try { sessionStorage.setItem('ally-session',s.id); } catch { /* Storage disabled. */ }
@@ -225,6 +230,7 @@ function select(s) {
   $('bottom').hidden = true;
   $('history').replaceChildren();
   $('live').replaceChildren();
+  liveRows = [];
   renderControls();
   if (s) { renderLive(s); action(() => load(s))(); }
   else welcome();
@@ -270,12 +276,15 @@ function renderSavedHistory(s) {
 }
 
 // Basic Markdown is built with text nodes. Code, links and HTML are inert.
-function codeBlock(text) {
-  const box = node('div');
-  box.append(button('复制', async () => {
+function copyButton(text,label = '复制') {
+  return button(label,async () => {
     await navigator.clipboard.writeText(text);
     notice('已复制');
-  },'copy'), node('pre','',text));
+  },'copy');
+}
+function codeBlock(text) {
+  const box = node('div');
+  box.append(copyButton(text),node('pre','',text));
   return box;
 }
 function markdown(text) {
@@ -289,6 +298,9 @@ function markdown(text) {
       else el.append(part);
     }
   }
+  const actions = node('div','message-actions');
+  actions.append(copyButton(text,'复制回答'),button('快捷消息',() => quickMessages(),'copy'));
+  el.append(actions);
   return el;
 }
 function parse(value) {
@@ -297,40 +309,65 @@ function parse(value) {
 }
 const pretty = value => typeof value === 'string' ? value : JSON.stringify(value,null,2);
 function toolInfo(m) {
-  const args = parse(m.args) || {}, result = parse(m.result) || {};
+  const args = parse(m.args) || {};
   const field = m.purposeField || (!m.mcpServer && !m.name?.startsWith('mcp') ? 'purpose' : '');
   const purpose = m.purpose || (field && args[field]) || (m.name === 'run_code' && args.description) || '';
-  return {args,result,purpose};
+  return {args,purpose};
 }
-const elapsed = ms => ms < 1000 ? ms+'ms' : (ms/1000).toFixed(1)+'s';
 function toolCard(m) {
-  const {args,result,purpose} = toolInfo(m);
-  const failed = m.error || result.error || result.ok === false || m.status === 'error' || m.status === 'cancelled';
+  const {args,purpose} = toolInfo(m);
+  const result = parse(m.result) ?? {};
+  const failed = m.error || result.error || result.ok === false || ['error','cancelled'].includes(m.status);
   const el = node('details','tool'), head = node('summary',m.pending?'running':'');
-  const info = node('div','grow');
-  const name = node('div','clip');
-  name.append(node('b','',m.mcpTool || m.name || '工具'));
-  if (args.alias || m.mcpServer) name.append(node('span','alias',' · '+(args.alias || m.mcpServer)));
-  if (result.exitCode != null) name.append('  exit '+result.exitCode);
-  info.append(name);
-  if (purpose) info.append(node('div','purpose',purpose));
-  if (failed) info.append(node('div','error clip',m.error || result.error || (m.status === 'cancelled' ? '已取消' : '执行失败')));
-  const timing = node('span','',m.durationMs == null ? '' : elapsed(m.durationMs));
-  if (m.pending && m.startedAtMs) timing.dataset.start = m.startedAtMs;
-  head.append(node('span',failed?'mark error':'mark',m.pending?'':failed?'×':'✓'),info,timing);
+  const name = m.mcpTool || m.name || '工具';
+  head.append(node('span',failed?'mark error':'mark',m.pending?'':failed?'×':'✓'),
+    node('b','clip',name),node('span','clip grow',purpose || args.alias || m.mcpServer || (failed?'执行失败':'')));
+  if (!failed && !m.pending) el.classList.add('completed');
   el.append(head);
   el.ontoggle = () => {
     if (!el.open || el.children.length > 1) return;
+    if (purpose) el.append(node('div','note',purpose));
     if (m.args) el.append('参数',codeBlock(pretty(args)));
-    if (m.result || m.error || m.truncated) el.append('结果',codeBlock(pretty(m.error || (m.truncated ? '事件过长，任务结束后查看历史结果' : result))));
+    if (m.result != null || m.error || m.truncated) el.append('结果',codeBlock(pretty(m.error || (m.truncated ? '事件过长，任务结束后查看历史结果' : result))));
   };
   return el;
 }
-setInterval(() => {
-  for (const el of document.querySelectorAll('[data-start]')) el.textContent = elapsed(Math.max(0,Date.now()-Number(el.dataset.start)));
-},1000);
+
+// Keep active and failed calls visible. Group only adjacent completed calls.
+function groupedRows(elements) {
+  const out = [];
+  for (let i=0;i<elements.length;) {
+    let end = i;
+    while (end<elements.length && elements[end].classList.contains('completed')) end++;
+    if (end-i < 3) { out.push(elements[i++]); continue; }
+    const group = node('details','tools');
+    group.open = !!elements[i].closest('.tools')?.open || elements.slice(i,end).some(e => e.open);
+    group.append(node('summary','', (end-i)+' 次工具调用'));
+    for (let k=i;k<end;k+=256) group.append(...elements.slice(k,Math.min(k+256,end)));
+    out.push(group);
+    i = end;
+  }
+  return out;
+}
+function promptRow(m) {
+  const box = node('div','prompt'), bubble = node('div','user');
+  const text = node('div','',m.content);
+  bubble.append(text);
+  const actions = node('div','message-actions');
+  if (m.content.length > 260 || m.content.split('\n',7).length > 6) {
+    text.classList.add('folded');
+    const toggle = button('展开提问',() => {
+      toggle.textContent = text.classList.toggle('folded') ? '展开提问' : '收起提问';
+    },'copy');
+    actions.append(toggle);
+  }
+  actions.append(copyButton(m.content,'复制'));
+  box.append(bubble,actions);
+  return box;
+}
 function row(m) {
   if (m.role === 'tool_call') return toolCard(m);
+  if (m.role === 'user') return promptRow(m);
   if (m.role === 'thinking') {
     const el = node('details');
     el.append(node('summary','','思考摘要'),node('div','',m.content));
@@ -339,6 +376,25 @@ function row(m) {
   if (m.role === 'assistant' && !m.writing) return markdown(m.content);
   return node('div',m.role,m.content);
 }
+let historyPrompts = [];
+bind('prompts',() => {
+  const s = current;
+  openSheet('提问导航');
+  const prompts = [...historyPrompts];
+  for (const m of s.live) {
+    if (m.role === 'user') prompts.push({text:m.content,find:() => liveRows.find(el => el.message === m)});
+  }
+  for (let i=prompts.length-1;i>=0;i--) {
+    const {text,find} = prompts[i];
+    panel.append(button((i+1)+' · '+text.slice(0,160),() => {
+      sheet.close();
+      const target = find();
+      if (!target?.isConnected) { notice('对话已更新，请重新选择'); return; }
+      s.follow = false;
+      target.scrollIntoView({block:'start'});
+    },'item prompt-link'));
+  }
+});
 function historyRows(s, messages) {
   const rows = [], calls = new Map();
   for (const m of messages) {
@@ -358,11 +414,28 @@ function historyRows(s, messages) {
   const history = $('history');
   history.replaceChildren();
   let end = rows.length;
+  historyPrompts = [];
+  rows.forEach((m,index) => {
+    if (m.role !== 'user') return;
+    historyPrompts.push({text:m.content,find:() => {
+      if (index < end) {
+        history.querySelector('.more')?.remove();
+        earlier(index);
+      }
+      return history.querySelector('[data-prompt="'+index+'"]');
+    }});
+  });
   // A phone returning from the background reloads its snapshot. Keep the
   // same first row so the saved scroll offset still refers to the same text.
   function earlier(start = Math.max(0,end-80)) {
     s.historyStart = start;
-    history.prepend(...rows.slice(start,end).map(row));
+    const elements = rows.slice(start,end).map((m,i) => {
+      const el = row(m);
+      if (m.role === 'user') el.dataset.prompt = start+i;
+      return el;
+    });
+    const batch = groupedRows(elements);
+    for (let i=batch.length;i>0;i-=256) history.prepend(...batch.slice(Math.max(0,i-256),i));
     end = start;
     if (end) {
       const more = button('查看更早消息',() => {
@@ -370,7 +443,7 @@ function historyRows(s, messages) {
         more.remove();
         earlier();
         chat.scrollTop += chat.scrollHeight-height;
-      },'copy');
+      },'copy more');
       history.prepend(more);
     }
   }
@@ -380,10 +453,13 @@ function historyRows(s, messages) {
 
 // One authenticated SSE stream serves all sessions. Only the changed live
 // rows are patched each frame. Never replay a POST on reconnect.
+let liveRows = [];
 function renderLive(s) {
   const box = $('live');
+  $('prompts').hidden = !historyPrompts.length && !s.live.some(m => m.role === 'user');
+  let regroup = liveRows.length !== s.live.length;
   for (const [index,m] of s.live.entries()) {
-    const old = box.children[index];
+    const old = liveRows[index];
     if (old?.message === m && !m.dirty) continue;
     if (old?.message === m && m.writing) {
       const text = old.firstChild;
@@ -392,12 +468,14 @@ function renderLive(s) {
       const el = row(m);
       el.message = m;
       if (old?.open && old.message === m) el.open = true;
+      if (old?.message !== m || old.classList.contains('completed') !== el.classList.contains('completed')) regroup = true;
       if (old) old.replaceWith(el);
-      else box.append(el);
+      liveRows[index] = el;
     }
     m.dirty = false;
   }
-  while (box.children.length > s.live.length) box.lastChild.remove();
+  liveRows.length = s.live.length;
+  if (regroup) box.replaceChildren(...groupedRows(liveRows));
 }
 // A frame may contain both a text delta and a run state change.
 let frame, controlsDirty = false;
@@ -566,23 +644,141 @@ window.addEventListener('online',() => { if (!main.hidden) connect(); });
 document.addEventListener('visibilitychange',() => {
   if (!document.hidden && !main.hidden) connect();
 });
+const shortcuts = [
+  ['继续','继续'],
+  ['说人话','请说人话，去掉套话和术语，直接讲结论和原因。'],
+  ['代码审查','请审查当前工作区最近的改动，指出真实缺陷与回归风险。'],
+  ['保持代码整洁','请清理这轮改动中的调试残留、死代码和多余注释，保留无关代码。'],
+  ['记录教训','请总结这一轮中值得复用的教训，维护 LESSONS.md 索引和 .ally/lessons/ 中对应的正文。'],
+  ['记录项目结论','请把本轮已确认、长期有用的结论补充到合适的项目文档，排除猜测和凭据。'],
+  ['提交并推送','请检查改动并提交，然后推送到远端。']
+];
+function quickMessages(withPhotos = false) {
+  openSheet(withPhotos ? '添加' : '快捷消息');
+  if (withPhotos) {
+    panel.append(button('选择图片或拍照',() => {
+      sheet.close();
+      $('files').click();
+    },'primary'),node('div','note','快捷消息'));
+  }
+  for (const [label,text] of shortcuts) panel.append(button(label,() => {
+    sheet.close();
+    draft.value += (draft.value ? '\n' : '') + text;
+    draft.oninput();
+    draft.focus();
+  }));
+}
+bind('add',() => quickMessages(true));
+
+function renderPhotos() {
+  const s = current, box = $('photos');
+  box.replaceChildren();
+  if (!s) return;
+  for (const photo of s.photos) {
+    const remove = button('',() => {
+      if (s.sending) return;
+      s.photos = s.photos.filter(p => p !== photo);
+      s.retry = null;
+      renderPhotos();
+      renderControls();
+    },'photo');
+    remove.ariaLabel = '移除 '+photo.input.name;
+    remove.append(photo.preview,node('span','','×'));
+    box.append(remove);
+  }
+  if (s.preparing) box.append(node('small','','处理图片中…'));
+}
+// Encode sequentially and keep previews small. No file paths, persistent
+// storage or changes to the page's image source policy are needed.
+async function preparePhoto(file) {
+  const bitmap = await createImageBitmap(file);
+  const canvas = node('canvas'), ctx = canvas.getContext('2d');
+  try {
+    const longest = Math.max(bitmap.width,bitmap.height);
+    const draw = size => {
+      const scale = Math.min(1,size/longest);
+      canvas.width = Math.max(1,Math.round(bitmap.width*scale));
+      canvas.height = Math.max(1,Math.round(bitmap.height*scale));
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(bitmap,0,0,canvas.width,canvas.height);
+    };
+    draw(1920);
+    let dataUrl = canvas.toDataURL('image/jpeg',0.86);
+    if (dataUrl.length > 1800000) {
+      draw(1440);
+      dataUrl = canvas.toDataURL('image/jpeg',0.78);
+    }
+    draw(128);
+    const padding = dataUrl.endsWith('==') ? 2 : dataUrl.endsWith('=') ? 1 : 0;
+    const size = (dataUrl.length-dataUrl.indexOf(',')-1)*3/4-padding;
+    return {preview:canvas,input:{name:file.name.replace(/\.[^.]+$/,'')+'.jpg',kind:'image',type:'image/jpeg',size,dataUrl}};
+  } finally { bitmap.close(); }
+}
+async function addPhotos(files) {
+  const s = current;
+  if (!s || s.preparing || s.sending || !files.length) return;
+  s.preparing = true;
+  renderPhotos();
+  renderControls();
+  try {
+    for (const file of files) {
+      if (s.photos.length >= 4) { notice('每次最多添加 4 张图片'); break; }
+      try {
+        const photo = await preparePhoto(file);
+        if (s.photos.reduce((n,p) => n+p.input.dataUrl.length,photo.input.dataUrl.length) > 4000000) {
+          notice('图片总大小超限，请分批发送');
+          break;
+        }
+        s.photos = [...s.photos,photo];
+        s.retry = null;
+      } catch { notice('无法读取图片，请尝试 JPEG 或 PNG'); }
+    }
+  } finally {
+    s.preparing = false;
+    if (s === current) { renderPhotos(); renderControls(); }
+  }
+}
+$('files').onchange = e => {
+  const files = Array.from(e.target.files);
+  e.target.value = '';
+  addPhotos(files);
+};
+draft.onpaste = e => {
+  const images = Array.from(e.clipboardData.files).filter(f => f.type.startsWith('image/'));
+  if (images.length) { e.preventDefault(); addPhotos(images); }
+};
+
 bind('send',async () => {
   const s = current, text = draft.value;
   // The server may have accepted a task even if the phone lost its response.
   // An explicit retry must reuse the original request, even during a live run.
   const retry = s.retry, run = retry ? '' : s.runId;
-  if (!text.trim() || s.sending || !online) return;
+  if ($('send').disabled) return;
+  const photos = s.photos;
   s.sending = true;
   s.follow = true;
   renderControls();
   const body = retry?.body || {message:text.trim()};
+  if (!retry && photos.length) {
+    body.attachments = photos.map(photo => photo.input);
+    if (!body.message) body.message = '请查看图片';
+  }
   if (!run && !retry) {
     body.modelId = modelFor(s).modelId;
     if (s.effort) body.reasoningEffort = s.effort;
   }
   const key = run ? null : retry?.key || crypto.getRandomValues(new Uint32Array(4)).join('-');
   try {
+    if (body.attachments && new Blob([JSON.stringify(body)]).size > 4*1024*1024) {
+      notice('消息超过 4 MB，请减少图片或文字');
+      return;
+    }
     const reply = await api(sessionPath(s)+'/messages'+(run?'?runId='+enc(run):''),body,'POST',{key});
+    if (photos === s.photos) {
+      s.photos = [];
+      if (s === current) renderPhotos();
+    }
     if (s.draft === text) {
       s.retry = null;
       s.draft = '';
