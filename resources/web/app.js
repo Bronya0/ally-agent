@@ -47,11 +47,11 @@ async function request(path, options = {}) {
   if (res.status === 401 && !main.hidden) disconnect();
   return res;
 }
-async function api(path, body, method = body === undefined ? 'GET' : 'POST', key) {
+async function api(path, body, method = body === undefined ? 'GET' : 'POST', {key,signal} = {}) {
   const headers = {};
   if (key) headers['Idempotency-Key'] = key;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const res = await request(path, {method, headers, body:JSON.stringify(body)});
+  const res = await request(path, {method, headers, signal, body:JSON.stringify(body)});
   const result = await res.json();
   if (res.status === 409 && path.startsWith('/ssh/authorizations')) throw new Error('其他设备已更新授权，请重新打开 SSH 列表');
   if (!res.ok || !result.ok) {
@@ -111,9 +111,9 @@ function setRun(s, id) {
   s.runningModel = s.runningEffort = null;
   if (s === current && id) $('live').replaceChildren();
 }
-async function refreshList(reload = false) {
+async function refreshList(reload = false, signal) {
   const version = ++listVersion;
-  const list = await api('/sessions?indexOnly=true');
+  const list = await api('/sessions?indexOnly=true',undefined,'GET',{signal});
   if (version !== listVersion) return;
   const indexed = new Set(list.sessions.map(entry => entry.id));
   for (const [id,s] of sessions) {
@@ -266,7 +266,7 @@ function renderSavedHistory(s) {
   const snapshot = displayedSnapshot;
   if (!snapshot || current !== s) return;
   const liveOwnsTurn = s.liveStarted && s.runId && snapshot.liveRunId === s.runId;
-  historyRows(liveOwnsTurn ? snapshot.messages.slice(0,snapshot.liveFrom) : snapshot.messages);
+  historyRows(s, liveOwnsTurn ? snapshot.messages.slice(0,snapshot.liveFrom) : snapshot.messages);
 }
 
 // Basic Markdown is built with text nodes. Code, links and HTML are inert.
@@ -339,7 +339,7 @@ function row(m) {
   if (m.role === 'assistant' && !m.writing) return markdown(m.content);
   return node('div',m.role,m.content);
 }
-function historyRows(messages) {
+function historyRows(s, messages) {
   const rows = [], calls = new Map();
   for (const m of messages) {
     if (m.role === 'tool') {
@@ -358,8 +358,10 @@ function historyRows(messages) {
   const history = $('history');
   history.replaceChildren();
   let end = rows.length;
-  function earlier() {
-    const start = Math.max(0,end-80);
+  // A phone returning from the background reloads its snapshot. Keep the
+  // same first row so the saved scroll offset still refers to the same text.
+  function earlier(start = Math.max(0,end-80)) {
+    s.historyStart = start;
     history.prepend(...rows.slice(start,end).map(row));
     end = start;
     if (end) {
@@ -372,7 +374,8 @@ function historyRows(messages) {
       history.prepend(more);
     }
   }
-  earlier();
+  const latest = Math.max(0,end-80);
+  earlier(s.follow ? latest : Math.min(s.historyStart ?? latest,latest));
 }
 
 // One authenticated SSE stream serves all sessions. Only the changed live
@@ -505,13 +508,19 @@ async function connect(initial = false) {
   clearTimeout(reconnect);
   connection?.abort();
   const controller = connection = new AbortController();
+  // Wi-Fi changes can leave a fetch pending without an error. The server
+  // sends a heartbeat every 15s. Only reconnect the read stream, never a POST.
+  let lastData = Date.now();
+  const watchdog = setInterval(() => {
+    if (Date.now()-lastData >= 45000) controller.abort();
+  },15000);
   const headers = cursor ? {'Last-Event-ID':cursor} : {};
   try {
     const res = await request('/events',{headers,signal:controller.signal});
     if (controller !== connection) return;
     if (!res.ok) throw new Error('无法接收事件');
     const firstLive = Number(res.headers.get('X-Ally-Live-From'));
-    await refreshList(!initial);
+    await refreshList(!initial,controller.signal);
     if (controller !== connection) return;
     online = true;
     $('offline').hidden = true;
@@ -521,6 +530,7 @@ async function connect(initial = false) {
     while (controller === connection) {
       const {value,done} = await reader.read();
       if (controller !== connection || done) break;
+      lastData = Date.now();
       buffer += decoder.decode(value,{stream:true});
       let next;
       while ((next = buffer.indexOf('\n\n')) >= 0) {
@@ -531,7 +541,7 @@ async function connect(initial = false) {
         if (event.resyncRequired) {
           cursor = '';
           for (const s of sessions.values()) {s.live = [];s.liveStarted = false;s.attempt = 0;}
-          await refreshList(true);
+          await refreshList(true,controller.signal);
           if (controller !== connection) return;
           continue;
         }
@@ -542,6 +552,7 @@ async function connect(initial = false) {
   } catch (err) {
     if (err.name === 'AbortError') return;
   } finally {
+    clearInterval(watchdog);
     controller.abort();
     if (controller === connection && token) {
       online = false;
@@ -551,6 +562,7 @@ async function connect(initial = false) {
     }
   }
 }
+window.addEventListener('online',() => { if (!main.hidden) connect(); });
 document.addEventListener('visibilitychange',() => {
   if (!document.hidden && !main.hidden) connect();
 });
@@ -570,7 +582,7 @@ bind('send',async () => {
   }
   const key = run ? null : retry?.key || crypto.getRandomValues(new Uint32Array(4)).join('-');
   try {
-    const reply = await api(sessionPath(s)+'/messages'+(run?'?runId='+enc(run):''),body,'POST',key);
+    const reply = await api(sessionPath(s)+'/messages'+(run?'?runId='+enc(run):''),body,'POST',{key});
     if (s.draft === text) {
       s.retry = null;
       s.draft = '';

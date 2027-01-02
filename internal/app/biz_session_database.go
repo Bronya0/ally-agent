@@ -607,6 +607,7 @@ func (s *sessionDatabase) save(id, workspace string, entry *SessionIndexEntry, r
 			opt.parts = databaseAll
 		}
 	}
+	metadataOnly := entry != nil && record == nil && !opt.importing
 	old, exists := s.route(id)
 	meta := old.entry
 	if entry != nil {
@@ -647,6 +648,8 @@ func (s *sessionDatabase) save(id, workspace string, entry *SessionIndexEntry, r
 		}
 		if record == nil {
 			record = &previous
+			// The move already copies the context and its revision.
+			opt.parts = databasePresentation
 		}
 		prior, e = prepareDatabaseRecord(previous, databaseModel)
 		if e != nil {
@@ -726,6 +729,15 @@ func (s *sessionDatabase) save(id, workspace string, entry *SessionIndexEntry, r
 		}
 		if prepared != nil {
 			if e = prepared.write(tx, id, &states); e != nil {
+				return e
+			}
+		}
+		// Keep the snapshot envelope consistent with index-only edits without
+		// rebuilding conversation rows or advancing the context revision.
+		if metadataOnly && meta.HasSnapshot {
+			if _, e = tx.Exec(`UPDATE sessions SET snapshot_json=json_set(snapshot_json,
+				'$.title', ?, '$.workspace', ?, '$.extraRoots', json(?)) WHERE id=?`,
+				meta.Title, meta.Workspace, string(roots), id); e != nil {
 				return e
 			}
 		}

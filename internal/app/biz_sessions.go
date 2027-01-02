@@ -647,21 +647,7 @@ func (a *App) RenameSession(sessionID, title string) error {
 			return os.ErrNotExist
 		}
 		entry.Title = title
-		record, err := a.loadSessionRecordForSave(sessionID)
-		if err != nil {
-			return err
-		}
-		if snapshot, e := record.presentation(); e == nil {
-			snapshot.Title = title
-			if e = record.setPresentation(snapshot); e != nil {
-				return e
-			}
-		}
-		var ptr *diskSessionRecord
-		if record.Snapshot != nil || len(record.History) != 0 {
-			ptr = &record
-		}
-		return a.sessionDB.save(sessionID, entry.Workspace, &entry, ptr, nil)
+		return a.upsertSessionIndex(entry)
 	}
 	defer a.beginSessionIndexMutation()()
 	if _, found, err := a.sessionIndexEntry(sessionID); err != nil {

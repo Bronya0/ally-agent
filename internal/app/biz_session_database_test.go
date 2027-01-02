@@ -158,6 +158,46 @@ func TestSessionDatabaseMigrationAndRecall(t *testing.T) {
 	}
 }
 
+func TestSessionDatabaseMetadataOnly(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
+	const id = "metadata"
+	view := SessionSnapshot{ID: id, Workspace: a.config.Workspace, Title: "old", Draft: "keep", Messages: []map[string]any{{"role": "user", "content": "question"}}}
+	if err := a.SaveSession(view); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.saveHistory(id, []openai.ChatCompletionMessage{{Role: "user", Content: "question"}}); err != nil {
+		t.Fatal(err)
+	}
+	route, _ := a.sessionDB.route(id)
+	revision := func() int {
+		var n int
+		if err := route.workspace.db.QueryRow("SELECT revision FROM contexts WHERE session_id=? AND scope='main'", id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := revision()
+	if err := a.RenameSession(id, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if after := revision(); after != before {
+		t.Errorf("rename changed context revision: %d -> %d", before, after)
+	}
+	entry, _, _ := a.sessionIndexEntry(id)
+	if entry.Title != "new" {
+		t.Fatal(entry)
+	}
+	entry.Workspace = t.TempDir()
+	if err := a.SaveSessionIndex(entry); err != nil {
+		t.Fatal(err)
+	}
+	got, err := a.LoadSession(id)
+	if err != nil || got.Workspace != entry.Workspace || got.Title != "new" || got.Draft != "keep" || len(got.Messages) != 1 || got.Messages[0]["content"] != "question" {
+		t.Fatalf("moved snapshot: %+v %v", got, err)
+	}
+}
+
 func TestSessionDatabaseCompactionMoveAndTruncate(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	initTestSessionDatabase(t, a)
