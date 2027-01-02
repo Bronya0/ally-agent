@@ -822,7 +822,7 @@ func mustListSkills(t *testing.T, app *App) []SkillDefinition {
 func TestBuiltinSkillsCoexistWithUnprefixedUserSkills(t *testing.T) {
 	home := redirectAppStateDir(t)
 	a := newApiTestApp(t)
-	names := []string{"anydoc", "md2other", "playwright-cli"}
+	names := []string{"anydoc", "md2other", "playwright-cli", "bob"}
 	for _, name := range names {
 		writeSkillTestFile(t, home, ".agents/skills/"+name+"/SKILL.md", "---\nname: "+name+"\ndescription: external\n---\nuser body")
 	}
