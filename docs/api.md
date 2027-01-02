@@ -783,7 +783,7 @@ PUT 至少提供一个可写字段。未提供的字段保留；三个数组是*
 | `project_lessons` | `LESSONS.md` 近期条目的索引，正文按需读取。 |
 | `code_graph` | `CODEGRAPH.md` 中的项目导航。 |
 
-旧 `workspace_handoff` ID 仍可接收以兼容客户端，但不再执行自动历史注入；当前工作区的历史正文与 Explore 信息通过 `memory_search` / `memory_read` 按需获取。
+旧 `workspace_handoff` ID 仍可接收以兼容客户端，但不再执行自动历史注入；当前工作区的历史正文与 Explore 信息通过 `memory` 按需获取，传 `keywords` 数组搜索，传 `id` 和可选的 `offset` 分页读取。
 
 **生效时机：** 三个禁用列表在会话首次构建请求时冻结，压缩重建仍沿用；释放会话内存才清掉该快照。修改 `customPrompt` 不会替换当前已构建的前缀，后续按新配置重建前缀时才读取新文字。自动压缩设置用于后续启动的任务，运行中沿用启动时配置。要立即验证更改，用新会话。
 

@@ -424,7 +424,7 @@ func (r ptcResult) toolOutcome() toolOutcomeState {
 // opaque except a small literal git-status form used in the SDK example.
 func ptcParallelSafe(c openai.ToolCall) bool {
 	switch normalizeToolName(c.Function.Name) {
-	case "read", "remote_read", "calculate", "toolsearch", "ssh_cluster", "memory_search", "memory_read":
+	case "read", "remote_read", "calculate", "toolsearch", "ssh_cluster", "memory":
 		return true
 	case "command":
 		var args struct {

@@ -51,9 +51,10 @@ func TestSanitizeDisabledTools(t *testing.T) {
 		" WAIT ", "wait", // dedupe, normalize
 		"read", "command", // core tools are ordinary built-ins
 		"not_a_tool", "", // unknown/blank: dropped
-		"screenshot", // kept
+		"screenshot",                   // kept
+		"memory_read", "memory_search", // either former opt-out disables the merged tool
 	})
-	want := []string{"wait", "read", "command", "screenshot"}
+	want := []string{"wait", "read", "command", "screenshot", "memory"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got %v want %v", got, want)
 	}

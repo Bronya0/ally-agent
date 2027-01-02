@@ -370,7 +370,7 @@ var builtinToolLabels = map[string]string{
 	"remote_create_file": "远程创建", "remote_delete_path": "远程删除", "remote_run_command": "远程命令",
 	"remote_transfer": "远程传输", "ssh_cluster": "列出 SSH 节点", "calculate": "计算器", "render_html": "渲染 HTML",
 	"plan": "计划", "subagent": "子代理", "skill": "技能",
-	"memory_search": "检索记忆", "memory_read": "读取记忆",
+	"memory":   "检索记忆",
 	"ToolExec": "执行 MCP 工具", "ToolSearch": "查找 MCP 工具", "micro_compact": "微压缩",
 }
 

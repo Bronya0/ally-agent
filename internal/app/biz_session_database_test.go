@@ -85,7 +85,7 @@ func TestSessionDatabaseMigrationAndRecall(t *testing.T) {
 		if err != nil || len(hits) != 1 {
 			t.Fatalf("%q hits=%+v err=%v", q, hits, err)
 		}
-		if result, err := store.readMemory(t.Context(), ws, hits[0].ID); err != nil || len(result.Records) == 0 {
+		if result, err := store.readMemory(t.Context(), ws, hits[0].ID, 0); err != nil || !strings.Contains(result.Content, q) {
 			t.Fatalf("read %q: %+v %v", q, result, err)
 		}
 	}
@@ -433,10 +433,12 @@ func TestSessionDatabaseActualRecallTool(t *testing.T) {
 	if err := a.SaveSession(SessionSnapshot{ID: "source", Title: "USER_TITLE_SECRET", Workspace: ws, Messages: []map[string]any{
 		{"role": "user", "content": "USER_MESSAGE_SECRET"},
 		{"role": "assistant", "content": `包含 "引号" 的历史发现，具体结论 tested-protocol`},
+		{"role": "assistant", "content": "历史发现 tested-protocol 不含短词"},
+		{"role": "assistant", "content": "引号 tested-protocol 不含另一个长词"},
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	result := a.executeTool(t.Context(), a.config, "current", "memory_search", []byte(`{"query":"tested-protocol","purpose":"回查历史"}`))
+	result := a.executeTool(t.Context(), a.config, "current", "memory", []byte(`{"keywords":["引号","历史发现","tested-protocol"],"purpose":"回查历史"}`))
 	if !result.OK {
 		t.Fatal(result.Error)
 	}
@@ -449,25 +451,30 @@ func TestSessionDatabaseActualRecallTool(t *testing.T) {
 		t.Fatal("recall exposed excluded user text")
 	}
 	readArgs, _ := json.Marshal(map[string]string{"id": data.Hits[0].ID, "purpose": "读取结论"})
-	read := a.executeTool(t.Context(), a.config, "current", "memory_read", readArgs)
+	read := a.executeTool(t.Context(), a.config, "current", "memory", readArgs)
 	if !read.OK {
 		t.Fatal(read.Error)
 	}
 	raw, _ = json.Marshal(read.Data)
-	if !bytes.Contains(raw, []byte("tested-protocol")) || bytes.Contains(raw, []byte("USER_TITLE_SECRET")) {
+	if !bytes.Contains(raw, []byte("tested-protocol")) || bytes.Contains(raw, []byte("USER_TITLE_SECRET")) || bytes.Contains(raw, []byte("不含")) {
 		t.Fatal("recall result wrong")
 	}
 	other := a.config
 	other.Workspace = t.TempDir()
-	if cross := a.executeTool(t.Context(), other, "current", "memory_read", readArgs); cross.OK {
+	if cross := a.executeTool(t.Context(), other, "current", "memory", readArgs); cross.OK {
 		t.Fatal("cross-workspace recall allowed")
 	}
-	for _, q := range []string{`"引号"`, "引号", "不存在", "%_"} {
+	for _, args := range []string{`{}`, `{"keywords":[" "]}`, `{"keywords":["词"],"id":"other"}`, `{"keywords":["词"],"offset":1}`, `{"id":"bad","offset":-1}`} {
+		if got := a.executeTool(t.Context(), a.config, "current", "memory", []byte(args)); got.OK || got.ErrorCode != "E_BAD_ARGS" {
+			t.Fatalf("invalid memory arguments accepted: %s", args)
+		}
+	}
+	for q, want := range map[string]int{`"引号"`: 1, "引号": 2, "不存在": 0, "%_": 0} {
 		hits, err := a.sessionDB.search(t.Context(), ws, q)
 		if err != nil {
 			t.Fatal(q, err)
 		}
-		if (q == "引号" || q == `"引号"`) && len(hits) != 1 {
+		if len(hits) != want {
 			t.Fatal(q, hits)
 		}
 	}
@@ -500,11 +507,33 @@ func TestSessionDatabaseResumeUnverifiedImport(t *testing.T) {
 	}
 }
 
+func TestSessionDatabaseRecallSearchBudget(t *testing.T) {
+	a := newIsolatedChatTestApp(t)
+	initTestSessionDatabase(t, a)
+	snapshot := SessionSnapshot{ID: "matches", Workspace: a.config.Workspace}
+	for i := range 7 {
+		text := fmt.Sprintf("%d 关键短语 %s", i, strings.Repeat("长正文", 500))
+		snapshot.Messages = append(snapshot.Messages, map[string]any{"role": "assistant", "content": text})
+	}
+	if err := a.SaveSession(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	hits, err := a.sessionDB.search(t.Context(), snapshot.Workspace, "关键", "短语")
+	if err != nil || len(hits) != 5 {
+		t.Fatalf("hits=%d err=%v", len(hits), err)
+	}
+	for _, hit := range hits {
+		if !strings.Contains(hit.Excerpt, "关键短语") || estimateTokensFromText(hit.Excerpt) > 81 {
+			t.Fatalf("unexpected excerpt: %q", hit.Excerpt)
+		}
+	}
+}
+
 func TestSessionDatabaseRecallPagination(t *testing.T) {
 	a := newIsolatedChatTestApp(t)
 	initTestSessionDatabase(t, a)
 	ws := a.config.Workspace
-	message := strings.Repeat("历史内容", 1600) + "长文本中的唯一命中" + strings.Repeat("后续正文", 1600)
+	message := strings.Repeat("历史内容🌏", 1600) + "长文本中的唯一命中" + strings.Repeat("后续正文", 1600)
 	if err := a.SaveSession(SessionSnapshot{ID: "long", Workspace: ws, Messages: []map[string]any{{"role": "assistant", "content": message}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -513,16 +542,17 @@ func TestSessionDatabaseRecallPagination(t *testing.T) {
 		t.Fatal(hits, err)
 	}
 	result, err := a.sessionDB.readMemory(t.Context(), ws, hits[0].ID, hits[0].Offset)
-	if err != nil || len(result.Records) != 1 || !strings.Contains(result.Records[0].Content, "唯一命中") || result.Records[0].NextOffset == nil {
+	if err != nil || !strings.Contains(result.Content, "唯一命中") || result.NextOffset == nil {
 		t.Fatal("hit page missing", err)
 	}
 	var restored strings.Builder
 	for offset := 0; ; {
-		result, err = a.sessionDB.readMemory(t.Context(), ws, hits[0].ID, offset)
-		if err != nil || len(result.Records) != 1 {
-			t.Fatal(err)
+		args, _ := json.Marshal(map[string]any{"id": hits[0].ID, "offset": offset, "purpose": "读取历史结论"})
+		read := a.executeTool(t.Context(), a.config, "current", "memory", args)
+		part, ok := read.Data.(memoryPage)
+		if !read.OK || !ok || estimateTokensFromText(part.Content) > 1000 {
+			t.Fatalf("invalid page: %s, %d bytes", read.Error, len(part.Content))
 		}
-		part := result.Records[0]
 		restored.WriteString(part.Content)
 		if part.NextOffset == nil {
 			break
@@ -670,6 +700,9 @@ func TestSessionDatabaseAPIExploreRecall(t *testing.T) {
 	}
 	if err := a.syncSessionIndexFromHistory(id); err != nil {
 		t.Fatal(err)
+	}
+	if hits, err := a.sessionDB.search(t.Context(), ws, "检查配置入口", "config-entry.go"); err != nil || len(hits) != 1 {
+		t.Fatalf("cross-field match: %v %v", hits, err)
 	}
 	for _, query := range []string{"检查配置入口", "config-entry.go"} {
 		hits, err := a.sessionDB.search(t.Context(), ws, query)
