@@ -94,9 +94,13 @@ func (a *desktop) settingsWeb() {
 				settingsAction(locales.Text("刷新")).Disabled(v.busy).OnClick(func() { a.updateWeb(nil) })
 				return
 			}
-			ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(gapField)).Children(func() {
-				settingsAction(locales.Text("在浏览器打开")).OnClick(func() { c.OpenURL(v.URL) })
-				settingsAction(locales.Text("复制 API Token")).OnClick(func() {
+			ui.Row().Style(s.Wrap(true), s.Align(s.Center), s.Gap(gapField), s.Padding(gapField, 0)).Children(func() {
+				uikit.Action(locales.Text("在浏览器打开"), uikit.ActionOptions{
+					Style: uikit.Solid, Icon: iconImage("external"),
+				}).Key("web-open").OnClick(func() { c.OpenURL(v.URL) })
+				uikit.Action(locales.Text("复制 API Token"), uikit.ActionOptions{
+					Tone: uikit.Primary, Style: uikit.Ghost, Icon: iconImage("copy"),
+				}).Key("web-copy-token").OnClick(func() {
 					if state, err := a.core.GetApiServiceState(); err == nil && state.Enabled {
 						c.WriteClipboard(state.Token)
 						c.Toast(locales.Text("Token 已复制"))
